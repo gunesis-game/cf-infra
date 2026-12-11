@@ -7,7 +7,8 @@
     "pnpm": ">=12 <13"
   },
   "scripts": {
-    "test": "node --test packages/cf-kernel/test/*.test.ts",
+    "test": "node --test packages/cf-kernel/test/*.test.ts packages/pnpm-plugin-cf-kernel/test/*.test.ts",
     "check:toolchain": "node scripts/check-toolchain.ts"
-  }
+  },
+  "packageManager": "pnpm@12.29.0"
 }

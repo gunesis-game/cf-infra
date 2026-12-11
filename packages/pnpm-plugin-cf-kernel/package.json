@@ -1,0 +1,10 @@
+{
+  "name": "@gunesis-game/pnpm-plugin-cf-kernel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26 <27",
+    "pnpm": ">=12 <13"
+  }
+}

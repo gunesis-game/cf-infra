@@ -1,2 +1,11 @@
 packages:
   - packages/*
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - '@gunesis-game/*'
+minimumReleaseAgeStrict: true
+trustPolicy: no-downgrade
+trustLockfile: false
+blockExoticSubdeps: true
+strictDepBuilds: true
+allowBuilds: {}
