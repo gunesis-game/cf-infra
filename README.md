@@ -28,3 +28,5 @@ Plugin synchronization uses `kernel.grants.json` in the app root and generates a
 - Publish Kernel packages: explicitly confirmed manual release from main, with matching package versions. Prepares native JavaScript, checks both versions, then publishes with the candidate tag. Public visibility and promotion require review. No release has been initiated.
 
 Worker deployment transport: `scripts/deploy-worker.ts` uploads a reviewed, prebuilt directory of native JavaScript ES modules using the REST API. It requires an existing Google-only Access application and policy, sets the Access bindings, disables workers.dev and preview URLs, and reconciles the hourly cron. Public custom-domain attachment and the application build workflow are not enabled yet.
+
+- Deploy Worker: manually confirmed main-branch staged upload. Inputs: reviewed `apps/<application>` directory containing `worker.ts`, managed Worker name, existing Access hostname and policy. Builds a restricted native module graph in a secret-free job, then uploads in a separate job. No public domain attachment. External app repositories and general package resolution are not yet supported.

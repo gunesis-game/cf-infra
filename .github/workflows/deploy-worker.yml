@@ -1,0 +1,81 @@
+name: Deploy Worker
+on:
+  workflow_dispatch:
+    inputs:
+      application:
+        description: Reviewed application directory under apps/
+        required: true
+        type: string
+      worker:
+        description: Managed Worker name (cf-infra- prefix)
+        required: true
+        type: string
+      hostname:
+        description: Existing protected Access hostname
+        required: true
+        type: string
+      policy:
+        description: Existing Google-only reusable policy name
+        required: true
+        type: string
+      confirm:
+        description: Confirm live staged Worker upload and hourly cron
+        required: true
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: cf-infra-deploy
+  cancel-in-progress: false
+jobs:
+  build:
+    if: inputs.confirm && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Prepare reviewed modules
+        env:
+          APP: ${{ inputs.application }}
+        run: |
+          node --input-type=module -e 'if(!/^[a-z0-9][a-z0-9-]*$/.test(process.env.APP))throw Error("Invalid app name")'
+          pnpm exec node scripts/prepare-worker.ts "apps/$APP" "$RUNNER_TEMP/worker-modules"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker-modules
+          path: ${{ runner.temp }}/worker-modules
+          retention-days: 1
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-modules
+          path: ${{ runner.temp }}/worker-modules
+      - name: Upload staged Worker
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
+          WORKER_NAME: ${{ inputs.worker }}
+          ACCESS_HOSTNAME: ${{ inputs.hostname }}
+          ACCESS_POLICY: ${{ inputs.policy }}
+        run: pnpm exec node scripts/deploy-worker.ts "$RUNNER_TEMP/worker-modules"
