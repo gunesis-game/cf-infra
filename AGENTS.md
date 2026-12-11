@@ -4,14 +4,23 @@ Guidance for AI coding agents (Claude Code, Codex, Copilot, etc.) working in thi
 
 ## North star: zero cost, far below quotas
 
-**Every solution MUST cost nothing on Cloudflare and stay WAY below the free-tier limits.** This comes before every other concern in this file: features, convenience, performance and elegance are all secondary to it.
+**Every solution MUST add zero cost on Cloudflare and stay WAY below the free-tier limits.** This comes before every other concern in this file: features, convenience, performance and elegance are all secondary to it.
 
 - **Applies to everything:** research, design, development, workflows and deployments. When comparing options, cost and quota usage are the first criteria, not an afterthought.
-- **Free plan only:** assume the Workers Free plan and the free tiers of R2, D1, KV, etc. Never pick a product or feature that requires a paid plan or add-on (for example Workers Paid, Containers, Argo, Load Balancing, paid Access seats).
-- **Stay far from limits:** treat **50% of any free-tier limit** (requests, CPU time, storage, reads/writes, operations, builds) as the working ceiling. Design so normal use sits well below that.
-- **Check current limits:** read the live Cloudflare docs for free-tier limits and pricing before relying on a product; don't rely on remembered numbers. State the relevant limits and your estimated usage when proposing a design.
+- **Free tier first:** design for the free tiers of Workers, R2, D1, KV, etc. A free-tier solution always wins over one that needs a paid feature, even if it is less convenient.
+- **Stay far from limits:** treat **50% of any limit** (requests, CPU time, storage, reads/writes, operations, builds) as the working ceiling. Design so normal use sits well below that.
+- **Check current limits:** read the live Cloudflare docs for limits and pricing before relying on a product; don't rely on remembered numbers. State the relevant limits and your estimated usage when proposing a design.
 - **Reduce usage by design:** cache aggressively (Cache API, CDN caching, `Cache-Control`), serve static content rather than computing it, batch writes, avoid polling and cron jobs that run more often than needed, and keep workflows from making unnecessary API calls or deployments.
-- **No silent billing:** never enable anything that can incur charges or overage (paid plans, usage-based add-ons, billing settings), even if it seems small.
+- **No new billing:** never enable anything that adds charges beyond the existing subscription (other paid plans, usage-based add-ons, billing settings), even if it seems small.
+
+### Workers Paid subscription (last resort)
+
+The account has the **Workers Paid plan ($5 USD/month)**. Its paid-only features and included usage are a **last resort**, not a default:
+
+- Use a Workers Paid feature or allowance **only when every free-tier option has been exhausted** and there is a good, documented reason. In the proposal, name the feature, list the free-tier options tried or considered, and explain why each one fails.
+- Usage must stay **within the plan's included amounts**, under the same 50% ceiling. Anything beyond the included usage is billed automatically (the paid plan has no free-tier hard stop), so it counts as a new cost and needs authorization (see below).
+- Products billed separately from the $5 subscription (for example Containers beyond its included usage, Argo, Load Balancing, paid Access seats) are new costs and need authorization.
+- Never assume the subscription will continue: prefer designs that would still work if the account went back to the Free plan.
 
 ### Exceptions require authorization
 
