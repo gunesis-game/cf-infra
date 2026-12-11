@@ -14,7 +14,7 @@ A **base setup** for any Cloudflare application, into which **plugins** are inst
 | --- | --- | --- |
 | **Base app** (`@scope/cf-base`) | **A package.** Provides the Cloudflare entry points (`fetch`, `scheduled`, `queue`, `email`, `tail`, Durable Object / Workflow classes), JWT authentication, plugin composition, the `plugins:sync` tool, and the contract. | app: `pnpm add` (regular dependency) |
 | **Contract** (`@scope/cf-base/contract`) | The TypeScript interfaces every plugin must implement. **A subpath export of the base app package**, versioned with it. | plugins: `peerDependency` on `@scope/cf-base` (type-only imports) |
-| **`pnpm-plugin-cf-base`** | The **only** pnpm plugin (config dependency). Enforces the workspace rules. Owned by us. | app: `pnpm add --config` |
+| **`@scope/pnpm-plugin-cf-base`** | The **only** pnpm plugin (config dependency). Enforces the workspace rules. Owned by us. | app: `pnpm add --config` |
 | **Plugin** (e.g. `@scope/plugin-car`) | **One package** containing the plugin's runtime code **and** its adapter files. | app: `pnpm add` (regular dependency) |
 | **App** | A thin pnpm project per deployed Worker: its choice of plugins and the committed `plugins/` folder. No Cloudflare configuration: cf-infra owns that. Little or no code of its own. | created per application |
 
@@ -26,6 +26,41 @@ A **base setup** for any Cloudflare application, into which **plugins** are inst
 - **The app's Worker entry point is a one-liner** that hands the generated plugin registration to the base app, for example `export default createApp(plugins)`. All entry-point, authentication and composition logic lives in the base package.
 - **The sync tool ships in the base package** as a `bin`; the app's own `postinstall` script calls it. (This is the app's root script, not a dependency's lifecycle script, so it doesn't need the build-script allowlist.)
 - **Breaking contract changes are a new major version** of `@scope/cf-base`. Plugins declare which majors they support through their peer dependency range.
+
+### cf-infra owns and publishes the base app
+
+**Decided:** both base packages live in **this repository** (cf-infra) and are published by **cf-infra's workflows**:
+
+- `@scope/cf-base`, the base app;
+- `@scope/pnpm-plugin-cf-base`, the pnpm plugin that enforces the workspace rules. (Scoped plugin names must match `@*/pnpm-plugin-*` for pnpm to auto-load the pnpmfile.)
+
+This keeps the top-down flow in one place: the same repository that provisions Cloudflare also defines the capabilities the base app offers on top of it and the rules apps install under, so none of them can drift apart.
+
+**Layout (planned):** this repository becomes a pnpm workspace.
+
+```
+cf-infra/
+  pnpm-workspace.yaml
+  packages/
+    cf-base/                # @scope/cf-base: entry points, auth, composition, contract, plugins:sync
+    pnpm-plugin-cf-base/    # @scope/pnpm-plugin-cf-base: pnpmfile.mjs + workspace rules
+  .github/workflows/        # provision, setup, publish, deploy
+```
+
+**Released together:** the two packages share one version number and are always published together, so an app's base package and its rules plugin always match.
+
+**The rules plugin is a config dependency**, so it can have no dependencies and no lifecycle scripts, and pnpm loads its `pnpmfile.mjs` from `node_modules/.pnpm-config/`, where Node won't strip types. The publish workflow therefore produces its `.js`/`.mjs` files itself; the package's `package.json` has no `prepack` or other scripts.
+
+**Publish workflow (planned):**
+
+1. Runs on Node 26 when a release is made (for example a `cf-base-v*` tag), and can be run by hand.
+2. Installs with a frozen lockfile and the workspace rules.
+3. Runs both packages' tests, the base app's conformance suite, and `pnpm audit`.
+4. Strips types into `.js` with `module.stripTypeScriptTypes()` for both packages (a workflow step, not a package script).
+5. Refuses to publish a version that already exists, and refuses a breaking contract change without a new major version.
+6. Publishes both packages to the registry (still to decide, see [Open questions](#open-questions)), with the registry credential as a GitHub Actions secret, or short-lived OIDC credentials if the registry supports them. If either publish fails, the release is marked failed so the pair is fixed before apps update.
+
+Apps then take the new version with `pnpm update`, subject to the package-age rule.
 
 ### The base app owns the contract
 
@@ -100,6 +135,126 @@ A plugin's runtime code and its adapters must live together in one package. pnpm
 - The `@scope/cf-base` peer dependency range is the contract version range the adapters were written against. Being a peer dependency, the plugin always uses the app's single copy of the base package and never bundles its own.
 - A plugin package contains no infrastructure or deployment information (see [Capabilities flow top-down](#capabilities-flow-top-down-cf-infra--base-app--plugins)).
 
+## Contract v1 (`@scope/cf-base/contract`)
+
+**Decided.** The interfaces below are the contract's first major version. Exact field names may still be refined while implementing, but the structure is decided.
+
+### The adapter's export
+
+The adapter entry (`adapters/index.ts`) default-exports a plain object. It uses no classes or decorators, so it stays strip-only safe:
+
+```ts
+import type { Plugin } from "@scope/cf-base/contract";
+
+export default {
+  name: "@scope/plugin-car",       // must equal the package name (checked by plugins:sync)
+  contract: 1,                     // contract major; must match the installed base app
+  uses: ["kv", "logger"],          // neutral capability names, never Cloudflare ones
+  schedule: "hourly",              // optional: "hourly" | "daily"
+  onRequest(request, ctx) { ... }, // optional
+  onSchedule(event, ctx) { ... },  // optional
+} satisfies Plugin;
+```
+
+### Hooks
+
+Hooks are platform-neutral and all optional. The base app translates Cloudflare invocations into them:
+
+| Hook | Called when (base translates from) | Returns |
+| --- | --- | --- |
+| `onRequest(request, ctx)` | an authenticated HTTP request under the plugin's mount (`fetch`) | `Response` |
+| `onSchedule(event, ctx)` | the plugin's `schedule` interval is due (`scheduled`) | `void` |
+
+- `onMessage` (from `queue`) is added in a later minor version, only when a plugin needs it and cf-infra provisions a queue.
+- `email` and `tail` are not in v1.
+- New optional hooks are minor versions. Changing or removing a hook is a major version.
+
+### Context
+
+Each invocation gets one frozen `ctx` object:
+
+```ts
+interface Context {
+  identity: Identity;                  // verified by the base app before the plugin runs
+  caps: GrantedCapabilities;           // only the capabilities this plugin was granted, already scoped
+  defer(work: Promise<unknown>): void; // neutral name for waitUntil
+}
+```
+
+### Identity
+
+The identity is a read-only discriminated union, so plugin code cannot confuse the three kinds:
+
+```ts
+type Identity =
+  | { kind: "user"; subject: string; email: string; groups: readonly string[]; expiresAt: number }
+  | { kind: "service"; clientId: string; expiresAt: number }
+  | { kind: "system"; trigger: "schedule" };
+```
+
+- `user` and `service` come from the verified Access JWT (see [Authentication and authorization](#authentication-and-authorization)); `system` is used for scheduled invocations.
+- `groups` is empty when the JWT doesn't carry groups. The base app doesn't make an extra identity lookup per request to fill it, because that would add a subrequest.
+
+### Request routing: path mounts
+
+**Decided:** there is no middleware chain between plugins.
+
+- The app assigns each plugin a **mount prefix** (for example `/car`).
+- The base app authenticates the request, then sends it to **exactly one** plugin, the one with the longest matching prefix. A request with no matching mount gets `404` from the base app.
+- The plugin receives the request with its mount prefix still in the URL, so its links stay correct, plus `ctx`. Routing inside the plugin is its own business.
+- Plugins never see, change or wrap each other's requests. A plugin may deny a request through its identity checks, but never sees another plugin's traffic.
+
+### Capabilities: declared by the plugin, granted by the app
+
+**Decided:** a plugin declares the capabilities it needs in `uses`. The app grants them explicitly:
+
+- The app keeps a grant list, with each plugin's mount and granted capabilities, for example:
+
+  ```json
+  {
+    "plugins": {
+      "@scope/plugin-car": { "mount": "/car", "grants": ["kv", "logger"] }
+    }
+  }
+  ```
+
+  It contains only neutral names, never Cloudflare configuration. The file name and location are still to be chosen when implementing.
+- `plugins:sync` **fails** when a plugin's `uses` contains a capability not in its grants, or one the base app doesn't offer. When a plugin upgrade asks for a new capability, the owner therefore has to approve it in a reviewed diff.
+- `ctx.caps` contains only the granted capabilities. Anything else is absent, not merely forbidden.
+
+**v1 catalogue**, kept small and free-tier only:
+
+| Capability | Backed by (provisioned by cf-infra) | Scoping |
+| --- | --- | --- |
+| `logger` | console / Workers Logs | every entry tagged with the plugin name |
+| `kv` | Workers KV | automatic key prefix per plugin |
+
+Planned for later versions, each added only after cf-infra provisions its resource:
+
+- `blob` (R2, with an automatic object prefix per plugin);
+- `db` (D1). Isolating plugins from each other in SQL needs its own design.
+
+**Usage limits:** KV writes are the tightest free-tier limit (counted per day). The base app counts KV operations per plugin against a budget well under the 50% ceiling. When a plugin goes over its budget, its calls fail with a clear error; no extra quota is ever used.
+
+### Scheduling: one fixed tick
+
+**Decided:**
+
+- cf-infra provisions **one cron trigger** for the Worker (hourly). Cron triggers are Worker configuration, so plugins never choose cron expressions.
+- On each tick, the base app calls `onSchedule` on every plugin whose `schedule` is `"hourly"`, and once a day (on the tick at 00:00 UTC) on plugins whose `schedule` is `"daily"`.
+- Plugins run one after another with a `system` identity. One plugin failing doesn't stop the others.
+
+### Errors and validation
+
+- If a plugin throws or rejects, the base app logs the error with the plugin's name and returns a generic `500`. Details never reach the client, and other plugins are unaffected.
+- The runtime validators (`assertPlugin` and the others) are hand-written in the base package. The contract adds no dependency (no zod or similar).
+- Validators check:
+  - `name` and `contract`;
+  - that `uses` contains only known capability names;
+  - that `schedule` is one of the allowed values;
+  - that hooks are functions;
+  - that `onSchedule` is present exactly when `schedule` is set.
+
 ## Authentication and authorization
 
 **Decided:** the base app guarantees that **every HTTP request carries a valid JWT issued by Cloudflare Access** before any plugin code runs. Plugins never see an unauthenticated request.
@@ -144,7 +299,8 @@ The base app's `postinstall` script runs `plugins:sync`:
 3. Copy its `adapters/` into `plugins/<name>/`, replacing what was there.
 4. Write `plugins/<name>/.plugin.json` with the plugin's name, version and a checksum of the copied files.
 5. Delete `plugins/<name>/` folders whose plugin is no longer installed.
-6. Regenerate the registration file the base app uses to compose all plugins.
+6. Check the app's grant list: every installed plugin has a mount, mounts are unique, and each plugin's `uses` is covered by its grants (see [Contract v1](#capabilities-declared-by-the-plugin-granted-by-the-app)).
+7. Regenerate the registration file the base app uses to compose all plugins.
 
 `plugins/` is committed. Upgrading a plugin therefore shows its adapter changes as a normal diff for review.
 
@@ -181,9 +337,10 @@ Node refuses to run TypeScript files under a `node_modules` path, so a package t
 - Risk: `module.stripTypeScriptTypes()` is "Release candidate" (stability 1.2), not stable, and its output may differ between Node versions. Pinning Node 26 contains this; re-test on every Node 26.x update.
 - Code that never runs from `node_modules` (the app's own files, and the adapters copied into `plugins/`) stays `.ts` and runs directly.
 
-## Workspace rules (`pnpm-plugin-cf-base`)
+## Workspace rules (`@scope/pnpm-plugin-cf-base`)
 
 - Minimum package age before a new version can be installed.
+  - **Decided exemption:** `@scope/*` is exempt, so apps pick up new base releases without waiting. Only the repository owner publishes under `@scope`; third-party plugins publish under their own scope and stay subject to the age rule.
 - Allowlist of dependencies permitted to run build scripts.
 - Trust/provenance checks where pnpm supports them.
 - Continuous auditing: `pnpm audit` in CI on every change and on a schedule.
@@ -207,5 +364,4 @@ Exact pnpm 12 setting names must be checked against the current docs before impl
 
 ## Open questions
 
-1. **Contract shape (to do):** the exact interfaces (neutral hooks, request chaining, the identity object, the capability catalogue, lifecycle).
-2. **Registry (to do):** where `@scope` packages are published (npmjs, or a registry Worker on Cloudflare within the north star).
+1. **Registry (to do):** where `@scope` packages are published (npmjs, or a registry Worker on Cloudflare within the north star).

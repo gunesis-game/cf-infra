@@ -47,17 +47,27 @@ Details: [docs/plugin-architecture.md](docs/plugin-architecture.md#language-and-
 
 ## Project overview
 
-`cf-infra` provisions, configures and deploys Cloudflare resources using **GitHub Actions workflows** that call the **Cloudflare API** directly. The workflows in `.github/workflows/` are the product: there is no application code to build locally.
+`cf-infra` provisions, configures and deploys Cloudflare resources using **GitHub Actions workflows** that call the **Cloudflare API** directly. It also **owns the base packages** (`@scope/cf-base`, the base app, and `@scope/pnpm-plugin-cf-base`, its workspace-rules pnpm plugin) and publishes them together from its workflows.
 
 Typical responsibilities of the workflows:
 
 - **Provision** – create Cloudflare resources (zones, DNS records, Workers, KV namespaces, D1 databases, R2 buckets, Pages projects, etc.).
 - **Setup** – configure those resources (settings, routes, bindings, rules, access policies).
-- **Deploy** – publish code/content to the provisioned resources.
+- **Publish** – check, test and publish the base packages.
+- **Deploy** – build apps and upload them to the provisioned resources.
 
-The Cloudflare applications deployed this way follow the plugin architecture in [docs/plugin-architecture.md](docs/plugin-architecture.md): a base app plus plugins that are single ordinary packages synced in by `pnpm-plugin-cf-base`. Follow it when working on the base app, plugins or their deployment.
+The base packages' source lives in this repository (see [docs/plugin-architecture.md](docs/plugin-architecture.md#cf-infra-owns-and-publishes-the-base-app)). Keep it in step with what the workflows provision: a capability the base app offers must be backed by a resource cf-infra provisions.
+
+The Cloudflare applications deployed this way follow the plugin architecture in [docs/plugin-architecture.md](docs/plugin-architecture.md): a base app (`@scope/cf-base`) plus plugins that are single ordinary packages, synced in by the base app's `plugins:sync`, with workspace rules enforced by `@scope/pnpm-plugin-cf-base`. Follow it when working on the base app, plugins or their deployment.
 
 **Everything flows top-down: cf-infra → base app → plugins.** cf-infra provisions and configures Cloudflare; the base app turns what was provisioned into platform-neutral capabilities and decides what each plugin may use; plugins know nothing about Cloudflare or Wrangler and use only what the base app injects. Never let a plugin declare or depend on Cloudflare resources, bindings or configuration.
+
+The contract (v1) is in [docs/plugin-architecture.md](docs/plugin-architecture.md#contract-v1-scopecf-basecontract):
+- **Hooks:** plugins implement neutral hooks (`onRequest`, `onSchedule`).
+- **Routing:** each plugin gets its own path mount, and there is no middleware chain.
+- **Capabilities:** plugins declare the capabilities they need in `uses`, and the app must grant them explicitly.
+- **Scheduling:** cf-infra provisions one hourly cron tick, and plugins only choose `"hourly"` or `"daily"`.
+- **Adding to the catalogue:** a new capability is added only after cf-infra provisions the resource behind it.
 
 ## Authentication and secrets
 
