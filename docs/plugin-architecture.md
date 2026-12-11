@@ -292,7 +292,7 @@ After verification the kernel **breaks the JWT down** into a typed, read-only, p
 ### Cost
 
 - Cloudflare Access is part of Cloudflare Zero Trust, whose free plan has a user limit: check the current limit and stay within the 50% ceiling.
-- The signing keys are fetched with a subrequest. Cache them (in memory per isolate and with the Cache API) so verification doesn't add a subrequest to most requests.
+- The signing keys are fetched with a subrequest. The initial verifier caches imported public keys in memory per isolate for one hour and coalesces refreshes, with a one-minute minimum refresh interval. Cache API integration remains pending the Worker runtime wiring. Invalid or expired keys fail closed. Service identities are denied unless explicitly configured. The runtime must strip Access assertion and service-token headers and the CF_Authorization cookie before forwarding requests to plugins. No additional paid product is used.
 
 ## Sync: from installed plugins to `plugins/`
 
