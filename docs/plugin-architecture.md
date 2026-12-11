@@ -294,6 +294,10 @@ After verification the kernel **breaks the JWT down** into a typed, read-only, p
 - Cloudflare Access is part of Cloudflare Zero Trust, whose free plan has a user limit: check the current limit and stay within the 50% ceiling.
 - The signing keys are fetched with a subrequest. The initial verifier caches imported public keys in memory per isolate for one hour and coalesces refreshes, with a one-minute minimum refresh interval. Cache API integration remains pending the Worker runtime wiring. Invalid or expired keys fail closed. Service identities are denied unless explicitly configured. The runtime must strip Access assertion and service-token headers and the CF_Authorization cookie before forwarding requests to plugins. No additional paid product is used.
 
+## Initial invocation runtime
+
+The Kernel exports `createApp({plugins, grants})`. Its HTTP entry point verifies Access tokens before routing, strips Access credentials and injects only declared and granted capabilities. Scheduled invocations use a frozen system identity, run sequentially, and contain failures. The Worker must supply ACCESS_ISSUER and ACCESS_AUDIENCE. Service identities remain disabled in the Worker runtime pending explicit configuration. Logger is available; any KV grant fails startup until quota-safe provisioning is implemented. Shared-isolate capability checks are not a sandbox for malicious code. Direct global APIs remain available to plugins, so untrusted third-party execution is not yet supported. Cache API integration remains pending.
+
 ## Sync: from installed plugins to `plugins/`
 
 The application's `postinstall` script runs `plugins:sync`:

@@ -6,7 +6,7 @@ Cloudflare infrastructure and the Gunesis application Kernel.
 
 Use Node.js 26 and pnpm 12.29.0 exclusively. See [AGENTS.md](AGENTS.md) and the [architecture](docs/plugin-architecture.md).
 
-The workspace contains the contract v1 runtime validators and initial pnpm security policy. The packages remain private until their runtime and release process are complete.
+The workspace contains the contract v1 runtime validators, initial pnpm security policy, Access JWT verification and initial Kernel invocation runtime. Logger is available; KV is disabled until quota-safe provisioning is implemented. The packages remain private until their runtime and release process are complete.
 
 The initial dependency policy requires a seven-day minimum release age for external dependencies, disallows trust downgrades, blocks exotic transitive dependencies, and requires explicit build approval. No dependency builds are currently approved.
 
