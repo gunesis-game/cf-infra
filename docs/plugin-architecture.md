@@ -379,8 +379,9 @@ App `.npmrc`:
 
 ```ini
 registry=https://npm.pkg.github.com/gunesis-game/
-//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
 ```
+
+Place `//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}` in a trusted user-level auth file, never the repository `.npmrc`. CI creates this file in the runner temporary directory and selects it with `PNPM_CONFIG_NPMRC_AUTH_FILE`. pnpm ignores environment-variable credentials in repository-controlled configuration.
 
 ## Open questions
 

@@ -14,6 +14,8 @@ Run `pnpm run check:toolchain` and `pnpm test`.
 
 ## Workflows
 
-- CI: checks the toolchain, installs dependencies, runs tests and audits dependencies. Until the initial lockfile is generated and committed, CI generates it on the runner; subsequent installs use the frozen lockfile.
+- CI: checks the toolchain, installs dependencies, runs tests and audits dependencies. CI requires the committed frozen lockfile and runs weekly as well as on changes.
 
 No Cloudflare resources are provisioned yet.
+
+Registry credentials belong in a trusted user-level auth file, not the repository `.npmrc`.
