@@ -76,7 +76,7 @@ The contract (v1) is in [docs/plugin-architecture.md](docs/plugin-architecture.m
 
 ## Package registry
 
-Publish the kernel packages together as public npm packages under the existing `gunesis-game` GitHub organisation, using `https://npm.pkg.github.com` and the `@gunesis-game` scope. Use `GITHUB_TOKEN` with `packages: write` for publishing from this repository. Consumers must authenticate to GitHub Packages, even for public npm packages; use an appropriately authorized `GITHUB_TOKEN` in CI or a classic PAT with `read:packages` locally. Keep credentials out of committed configuration. All other scopes and unscoped dependencies resolve through npmjs. Public package storage and distribution must remain free; do not introduce a new organisation or a Cloudflare registry.
+Publish the kernel packages together as public npm packages under the existing `gunesis-game` GitHub organisation, using `https://npm.pkg.github.com` and the `@gunesis-game` scope. Use `GITHUB_TOKEN` with `packages: write` for publishing from this repository. Consumers must authenticate to GitHub Packages, even for public npm packages; use an appropriately authorized `GITHUB_TOKEN` in CI or a classic PAT with `read:packages` locally. Keep credentials out of committed configuration. Use the organisation-specific registry endpoint `https://npm.pkg.github.com/gunesis-game/` for package consumption: external package metadata is proxied by GitHub, while external tarball URLs point directly to npmjs. Keep the standard endpoint for publishing. Public package storage and distribution must remain free; do not introduce a new organisation or a Cloudflare registry.
 
 ## Authentication and secrets
 
@@ -103,6 +103,14 @@ Publish the kernel packages together as public npm packages under the existing `
 - Set the least `permissions:` the workflow needs (usually `contents: read`).
 - Use `concurrency:` groups on deploy workflows so two deploys of the same target can't run at once.
 - Destructive operations (deleting zones, records, buckets, databases) need an explicit `workflow_dispatch` input to confirm and should never run on `push`.
+
+## Temporary work and cleanup (mandatory)
+
+- Do not create proofs of concept or validation workflows for functionality already established by official documentation. Consult the documentation and implement directly; investigate experimentally only when behaviour is undocumented or genuinely ambiguous.
+- **All temporary work MUST be cleaned up as soon as a conclusion is reached**, whether the experiment succeeds, fails or is abandoned. Cleanup is part of completing the task, not a separate optional follow-up.
+- Remove temporary POCs, workflows, scripts, test fixtures, branches, generated files, deployments, resources, credentials and configuration created solely for the experiment. Track what was created and verify cleanup; preserve existing or shared resources, and follow the explicit authorization and confirmation rules for destructive operations.
+- Record the conclusion and relevant evidence in the permanent project documentation before removing temporary work. Keep normal production tests, conformance tests and operational workflows; do not confuse these with temporary experiments.
+- If anything cannot be cleaned up safely or due to missing permissions, explicitly report the remaining items and required action. Never claim cleanup is complete while temporary items remain.
 
 ## Making changes
 

@@ -373,11 +373,12 @@ Exact pnpm 12 setting names must be checked against the current docs before impl
 
 The publishing workflow uses `GITHUB_TOKEN` with `contents: read` and `packages: write`. Ensure the packages are linked to this repository and set to public visibility. Consumers need authentication even for public npm packages: use an authorized `GITHUB_TOKEN` in CI (grant package access to consuming repositories where needed), or a classic PAT with `read:packages` locally. Never commit credentials.
 
+**Consumption:** use the organisation-specific registry endpoint for metadata resolution. The temporary [registry validation run](https://github.com/gunesis-game/cf-infra/actions/runs/48843559760) confirmed HTTP 200 with valid metadata and integrity information for `lodash`, `is-number` and `@babel/core`; the standard endpoint returned 404 for all three. External tarballs point to `registry.npmjs.org`, so this is a metadata proxy, not a full download proxy. Internal package consumption and pnpm integration remain normal implementation tests. Keep `https://npm.pkg.github.com` as the publishing endpoint. The temporary validation workflow is removed after recording this conclusion, per [mandatory cleanup rules](../AGENTS.md#temporary-work-and-cleanup-mandatory).
+
 App `.npmrc`:
 
 ```ini
-registry=https://registry.npmjs.org/
-@gunesis-game:registry=https://npm.pkg.github.com/
+registry=https://npm.pkg.github.com/gunesis-game/
 //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
 ```
 
