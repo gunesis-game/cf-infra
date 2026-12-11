@@ -394,3 +394,6 @@ Place `//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}` in a trusted user-le
 ## Open questions
 
 No formal architecture decisions remain open. Implementation validation and configuration details described above remain outstanding.
+### Protected custom domains
+
+A separate manually confirmed workflow attaches a non-apex hostname in an existing active account-owned zone after validating the Google-only Access policy, Worker ownership, issuer/audience bindings, disabled workers.dev and previews, and absence of conflicting DNS records. Matching attachments are no-ops. No zone purchases or new paid features are requested. Live validation and aggregate quota checks remain outstanding.

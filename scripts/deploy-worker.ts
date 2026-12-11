@@ -5,7 +5,7 @@ import {createHash} from "node:crypto";
 import {gzipSync} from "node:zlib";
 
 type Module = {name:string;code:string};
-type API = {get<T>(path:string):Promise<T>;put<T>(path:string,body:unknown):Promise<T>;post<T>(path:string,body:unknown):Promise<T>};
+export type API = {get<T>(path:string):Promise<T>;put<T>(path:string,body:unknown):Promise<T>;post<T>(path:string,body:unknown):Promise<T>};
 const cron="0 * * * *";
 const managed="cf-infra-managed";
 const compatibility="2026-12-01";
@@ -42,7 +42,7 @@ type Script={id:string;tags?:string[]};
 type App={id:string;name:string;domain:string;type:string;aud:string;allowed_idps:string[];policies?:{id:string}[];destinations?:{type:string;uri?:string;overrides?:unknown[]}[]};
 type Policy={id:string;name:string;decision:string;reusable?:boolean;include:Record<string,unknown>[];require:Record<string,unknown>[];exclude:unknown[]};
 type Provider={id:string;name:string;type:string};
-export async function deploy(api:API,name:string,hostname:string,policyName:string,modules:Module[]){
+export async function validateAccess(api:API,name:string,hostname:string,policyName:string){
   if(!/^cf-infra-[a-z0-9-]{1,48}$/.test(name)||!/^cf-infra-[a-z0-9-]{1,63}$/.test(policyName)||! /^(?:[a-z0-9-]+\.)+[a-z0-9-]+$/.test(hostname))throw Error("Explicit managed names and hostname required");
   // Refuse ambiguous pagination rather than silently ignoring later resources.
   const providers=await api.get<Provider[]>("access/identity_providers?per_page=100");
@@ -59,7 +59,12 @@ export async function deploy(api:API,name:string,hostname:string,policyName:stri
   const app=matching[0];
   if(!app.name.startsWith("cf-infra-")||app.type!=="self_hosted"||app.allowed_idps?.length!==1||app.allowed_idps[0]!==google[0].id||app.policies?.length!==1||app.policies[0].id!==policy.id||app.destinations?.some(d=>d.type!=="public"||d.uri!==hostname||d.overrides?.length))throw Error("Access app configuration conflicts");
   const org=await api.get<{auth_domain:string}>("access/organizations");
-  const meta=metadata("https://"+org.auth_domain,app.aud,modules);
+  if(!app.aud||! /^[a-z0-9-]+\.cloudflareaccess\.com$/.test(org.auth_domain))throw Error("Invalid Access configuration");
+  return {issuer:"https://"+org.auth_domain,audience:app.aud};
+}
+export async function deploy(api:API,name:string,hostname:string,policyName:string,modules:Module[]){
+  const {issuer,audience}=await validateAccess(api,name,hostname,policyName);
+  const meta=metadata(issuer,audience,modules);
   const scripts=await api.get<Script[]>("workers/scripts");
   const existing=scripts.find(s=>s.id===name);
   if(existing&&!existing.tags?.includes(managed))throw Error("Refusing unmanaged Worker");
@@ -79,12 +84,12 @@ export async function deploy(api:API,name:string,hostname:string,policyName:stri
   if(!Array.isArray(schedules.schedules))throw Error("Unexpected schedule response");
   if(schedules.schedules.length!==1||schedules.schedules[0].cron!==cron)await api.put(path+"/schedules",[{cron}]);
 }
-function client():API{
+export function client():API{
   const account=process.env.CF_ACCOUNT_ID,token=process.env.CF_INFRA_TOKEN;
   if(!account||! /^[a-f0-9]{32}$/.test(account)||!token)throw Error("Cloudflare configuration required");
   async function call<T>(method:string,path:string,body?:unknown):Promise<T>{
     const form=body instanceof FormData;
-    const response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+account+"/"+path,{method,headers:{Authorization:"Bearer "+token,...(form?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:form?body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(30000)});
+    const response=await fetch("https://api.cloudflare.com/client/v4/"+(path.startsWith("zones/")||path.startsWith("zones?")?path:"accounts/"+account+"/"+path),{method,headers:{Authorization:"Bearer "+token,...(form?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:form?body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(30000)});
     const result=await response.json();
     if(!response.ok||result.success!==true)throw Error("Cloudflare "+method+" failed: "+response.status+"; codes "+(result.errors??[]).map((e:{code:number})=>e.code).join(","));
     if(result.result_info?.total_pages>1)throw Error("Paginated resource collection requires review");
