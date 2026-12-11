@@ -1,0 +1,73 @@
+name: Validate npm registry proxy
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/validate-npm-proxy.yml'
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Probe authenticated registry endpoints
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          const registries = [
+            "https://npm.pkg.github.com/gunesis-game/",
+            "https://npm.pkg.github.com/"
+          ];
+          const packages = ["lodash", "is-number", "@babel/core"];
+          let passed = true;
+          for (const registry of registries) {
+            for (const name of packages) {
+              try {
+                const url = registry + encodeURIComponent(name);
+                const response = await fetch(url, {
+                  headers: {
+                    Authorization: "Bearer " + process.env.NODE_AUTH_TOKEN,
+                    Accept: "application/json"
+                  },
+                  redirect: "manual",
+                  signal: AbortSignal.timeout(15000)
+                });
+                const location = response.headers.get("location");
+                const result = {
+                  registry, package: name, status: response.status,
+                  redirectHost: location ? new URL(location, url).hostname : null
+                };
+                let valid = false;
+                if (response.ok) {
+                  const data = await response.json();
+                  const version = data["dist-tags"]?.latest;
+                  const dist = data.versions?.[version]?.dist;
+                  valid = data.name === name && !!version && !!dist?.tarball && !!(dist.integrity || dist.shasum);
+                  Object.assign(result, {
+                    version, valid,
+                    tarballHost: dist?.tarball ? new URL(dist.tarball).hostname : null
+                  });
+                }
+                console.log(JSON.stringify(result));
+                if (registry === registries[0] && !valid) passed = false;
+              } catch (error) {
+                console.log(JSON.stringify({registry, package: name, error: error.name}));
+                if (registry === registries[0]) passed = false;
+              }
+            }
+          }
+          if (!passed) {
+            console.error("Organisation endpoint did not return valid metadata for every external package.");
+            process.exitCode = 1;
+          }
+          JS
