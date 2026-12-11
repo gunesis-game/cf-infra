@@ -397,3 +397,7 @@ No formal architecture decisions remain open. Implementation validation and conf
 ### Protected custom domains
 
 A separate manually confirmed workflow attaches a non-apex hostname in an existing active account-owned zone after validating the Google-only Access policy, Worker ownership, issuer/audience bindings, disabled workers.dev and previews, and absence of conflicting DNS records. Matching attachments are no-ops. No zone purchases or new paid features are requested. Live validation and aggregate quota checks remain outstanding.
+
+### KV quota enforcement implementation status
+
+The initial scoped KV adapter requires an atomic reservation interface before every backend operation, uses plugin-specific prefixes and limits values to 16 KiB. It is not wired into the runtime yet. KV remains disabled until a shared account-level coordinator, storage quota accounting, monthly Paid-plan included usage protection, and deployment preflight are implemented. Failed backend calls do not refund reservations. The coordinator itself consumes resources, so per-isolate counters or an unbounded coordination endpoint are not acceptable. See https://developers.cloudflare.com/kv/platform/pricing/ and https://developers.cloudflare.com/durable-objects/platform/pricing/ for current limits. No namespace is created until those conditions are satisfied.
