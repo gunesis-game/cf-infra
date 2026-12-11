@@ -6,35 +6,35 @@ All of this is subject to the zero-cost north star in [AGENTS.md](../AGENTS.md).
 
 ## Goal
 
-A **base setup** for any Cloudflare application, into which **plugins** are installed. Every plugin honours the same TypeScript interfaces, so the application treats all plugins identically while each plugin has its own concrete implementation.
+A **kernel** for any Cloudflare application, into which **plugins** are installed. Every plugin honours the same TypeScript interfaces, so the application treats all plugins identically while each plugin has its own concrete implementation.
 
 ## Components
 
 | Component | What it is | Installed with |
 | --- | --- | --- |
-| **Base app** (`@gunesis-game/cf-base`) | **A package.** Provides the Cloudflare entry points (`fetch`, `scheduled`, `queue`, `email`, `tail`, Durable Object / Workflow classes), JWT authentication, plugin composition, the `plugins:sync` tool, and the contract. | app: `pnpm add` (regular dependency) |
-| **Contract** (`@gunesis-game/cf-base/contract`) | The TypeScript interfaces every plugin must implement. **A subpath export of the base app package**, versioned with it. | plugins: `peerDependency` on `@gunesis-game/cf-base` (type-only imports) |
-| **`@gunesis-game/pnpm-plugin-cf-base`** | The **only** pnpm plugin (config dependency). Enforces the workspace rules. Owned by us. | app: `pnpm add --config` |
+| **Kernel** (`@gunesis-game/cf-kernel`) | **A package.** Provides the Cloudflare entry points (`fetch`, `scheduled`, `queue`, `email`, `tail`, Durable Object / Workflow classes), JWT authentication, plugin composition, the `plugins:sync` tool, and the contract. | app: `pnpm add` (regular dependency) |
+| **Contract** (`@gunesis-game/cf-kernel/contract`) | The TypeScript interfaces every plugin must implement. **A subpath export of the kernel package**, versioned with it. | plugins: `peerDependency` on `@gunesis-game/cf-kernel` (type-only imports) |
+| **`@gunesis-game/pnpm-plugin-cf-kernel`** | The **only** pnpm plugin (config dependency). Enforces the workspace rules. Owned by us. | app: `pnpm add --config` |
 | **Plugin** (e.g. `@gunesis-game/plugin-car`) | **One package** containing the plugin's runtime code **and** its adapter files. | app: `pnpm add` (regular dependency) |
 | **App** | A thin pnpm project per deployed Worker: its choice of plugins and the committed `plugins/` folder. No Cloudflare configuration: cf-infra owns that. Little or no code of its own. | created per application |
 
-### The base app is a package
+### The kernel is a package
 
-**Decided:** the base app is published as a package, not used as a template. Each application is a thin project that depends on it.
+**Decided:** the kernel is published as a package, not used as a template. Each application is a thin project that depends on it.
 
-- **Updates reach apps by version bump.** A new `@gunesis-game/cf-base` version is picked up with `pnpm update`, subject to the same package-age rule and review as any dependency. There is no template drift to merge by hand.
-- **The app's Worker entry point is a one-liner** that hands the generated plugin registration to the base app, for example `export default createApp(plugins)`. All entry-point, authentication and composition logic lives in the base package.
-- **The sync tool ships in the base package** as a `bin`; the app's own `postinstall` script calls it. (This is the app's root script, not a dependency's lifecycle script, so it doesn't need the build-script allowlist.)
-- **Breaking contract changes are a new major version** of `@gunesis-game/cf-base`. Plugins declare which majors they support through their peer dependency range.
+- **Updates reach apps by version bump.** A new `@gunesis-game/cf-kernel` version is picked up with `pnpm update`, subject to the same package-age rule and review as any dependency. There is no template drift to merge by hand.
+- **The app's Worker entry point is a one-liner** that hands the generated plugin registration to the kernel, for example `export default createApp(plugins)`. All entry-point, authentication and composition logic lives in the kernel package.
+- **The sync tool ships in the kernel package** as a `bin`; the app's own `postinstall` script calls it. (This is the app's root script, not a dependency's lifecycle script, so it doesn't need the build-script allowlist.)
+- **Breaking contract changes are a new major version** of `@gunesis-game/cf-kernel`. Plugins declare which majors they support through their peer dependency range.
 
-### cf-infra owns and publishes the base app
+### cf-infra owns and publishes the kernel
 
-**Decided:** both base packages live in **this repository** (cf-infra) and are published by **cf-infra's workflows**:
+**Decided:** both kernel packages live in **this repository** (cf-infra) and are published by **cf-infra's workflows**:
 
-- `@gunesis-game/cf-base`, the base app;
-- `@gunesis-game/pnpm-plugin-cf-base`, the pnpm plugin that enforces the workspace rules. (Scoped plugin names must match `@*/pnpm-plugin-*` for pnpm to auto-load the pnpmfile.)
+- `@gunesis-game/cf-kernel`, the kernel;
+- `@gunesis-game/pnpm-plugin-cf-kernel`, the pnpm plugin that enforces the workspace rules. (Scoped plugin names must match `@*/pnpm-plugin-*` for pnpm to auto-load the pnpmfile.)
 
-This keeps the top-down flow in one place: the same repository that provisions Cloudflare also defines the capabilities the base app offers on top of it and the rules apps install under, so none of them can drift apart.
+This keeps the top-down flow in one place: the same repository that provisions Cloudflare also defines the capabilities the kernel offers on top of it and the rules apps install under, so none of them can drift apart.
 
 **Layout (planned):** this repository becomes a pnpm workspace.
 
@@ -42,41 +42,41 @@ This keeps the top-down flow in one place: the same repository that provisions C
 cf-infra/
   pnpm-workspace.yaml
   packages/
-    cf-base/                # @gunesis-game/cf-base: entry points, auth, composition, contract, plugins:sync
-    pnpm-plugin-cf-base/    # @gunesis-game/pnpm-plugin-cf-base: pnpmfile.mjs + workspace rules
+    cf-kernel/                # @gunesis-game/cf-kernel: entry points, auth, composition, contract, plugins:sync
+    pnpm-plugin-cf-kernel/    # @gunesis-game/pnpm-plugin-cf-kernel: pnpmfile.mjs + workspace rules
   .github/workflows/        # provision, setup, publish, deploy
 ```
 
-**Released together:** the two packages share one version number and are always published together, so an app's base package and its rules plugin always match.
+**Released together:** the two packages share one version number and are always published together, so an app's kernel package and its rules plugin always match.
 
 **The rules plugin is a config dependency**, so it can have no dependencies and no lifecycle scripts, and pnpm loads its `pnpmfile.mjs` from `node_modules/.pnpm-config/`, where Node won't strip types. The publish workflow therefore produces its `.js`/`.mjs` files itself; the package's `package.json` has no `prepack` or other scripts.
 
 **Publish workflow (planned):**
 
-1. Runs on Node 26 when a release is made (for example a `cf-base-v*` tag), and can be run by hand.
+1. Runs on Node 26 when a release is made (for example a `cf-kernel-v*` tag), and can be run by hand.
 2. Installs with a frozen lockfile and the workspace rules.
-3. Runs both packages' tests, the base app's conformance suite, and `pnpm audit`.
+3. Runs both packages' tests, the kernel's conformance suite, and `pnpm audit`.
 4. Strips types into `.js` with `module.stripTypeScriptTypes()` for both packages (a workflow step, not a package script).
 5. Refuses to publish a version that already exists, and refuses a breaking contract change without a new major version.
 6. Publishes both packages as public npm packages to GitHub Packages (see [Package registry](#package-registry)), using `GITHUB_TOKEN` with `packages: write`. If either publish fails, the release is marked failed so the pair is fixed before apps update.
 
 Apps then take the new version with `pnpm update`, subject to the package-age rule.
 
-### The base app owns the contract
+### The kernel owns the contract
 
-The contract (interfaces) is defined, versioned and published **only by the base app**. Plugin packages never define, copy or extend the interfaces: they import the base app's contract types and implement them in their adapters. A plugin that needs something the contract doesn't offer gets it through a change to the base app's contract, not through an interface of its own.
+The contract (interfaces) is defined, versioned and published **only by the kernel**. Plugin packages never define, copy or extend the interfaces: they import the kernel's contract types and implement them in their adapters. A plugin that needs something the contract doesn't offer gets it through a change to the kernel's contract, not through an interface of its own.
 
-### Capabilities flow top-down: cf-infra → base app → plugins
+### Capabilities flow top-down: cf-infra → kernel → plugins
 
 **Decided:** plugins know **nothing** about Cloudflare or how they are deployed. Everything flows downwards:
 
 ```
 cf-infra      provisions what exists in Cloudflare (Worker, KV, D1, R2, Access, routes, DNS, …)
    ↓
-base app      maps what was provisioned to a fixed set of capabilities, and decides
+kernel        maps what was provisioned to a fixed set of capabilities, and decides
               what plugins are allowed to do today
    ↓
-plugins       use only the capabilities the base app hands them, through the contract
+plugins       use only the capabilities the kernel hands them, through the contract
 ```
 
 Why: if a plugin could name its own Cloudflare resources or Worker settings, it could rely on something cf-infra never provisioned, and the app would break at deploy or at runtime. With a top-down flow, a plugin can only use what already exists.
@@ -84,11 +84,11 @@ Why: if a plugin could name its own Cloudflare resources or Worker settings, it 
 **Rules for plugins:**
 
 - No Cloudflare- or Wrangler-specific code: no `cloudflare:*` module imports, no `@cloudflare/*` or `wrangler` dependencies, no Worker `env`/bindings, no `ExecutionContext`, no `request.cf`, no Wrangler config.
-- No knowledge of Cloudflare entry-point names (`fetch`, `scheduled`, `queue`, `email`, `tail`). Plugins implement the contract's own, platform-neutral hooks; the base app translates Cloudflare invocations into them.
-- Only web-standard APIs (`Request`, `Response`, `URL`, `fetch`, Web Crypto, streams, etc.) and the capabilities the base app injects.
-- A plugin never declares or requests infrastructure. If a plugin needs a capability the base app doesn't offer, the order of work is: cf-infra provisions it → the base app adds a capability for it to the contract (new version) → the plugin uses it.
+- No knowledge of Cloudflare entry-point names (`fetch`, `scheduled`, `queue`, `email`, `tail`). Plugins implement the contract's own, platform-neutral hooks; the kernel translates Cloudflare invocations into them.
+- Only web-standard APIs (`Request`, `Response`, `URL`, `fetch`, Web Crypto, streams, etc.) and the capabilities the kernel injects.
+- A plugin never declares or requests infrastructure. If a plugin needs a capability the kernel doesn't offer, the order of work is: cf-infra provisions it → the kernel adds a capability for it to the contract (new version) → the plugin uses it.
 
-**What the base app does:**
+**What the kernel does:**
 
 - Owns the **capability catalogue**: platform-neutral interfaces in the contract (for example a key-value store, a database, a blob store, a clock/scheduler, a logger), each backed by a Cloudflare resource that cf-infra provisions.
 - **Injects** capabilities into plugins at startup (dependency injection); plugins never reach for them directly.
@@ -102,7 +102,7 @@ For now all plugins are written by the repository owner, but **other people may 
 
 ### Why a plugin is one ordinary package
 
-A plugin's runtime code and its adapters must live together in one package. pnpm config dependencies cannot have dependencies, and project code cannot import them by name (only by an undocumented path into `node_modules/.pnpm-config/`). So plugins are ordinary dependencies, and pnpm's plugin mechanism is used only for the base rules. Benefits:
+A plugin's runtime code and its adapters must live together in one package. pnpm config dependencies cannot have dependencies, and project code cannot import them by name (only by an undocumented path into `node_modules/.pnpm-config/`). So plugins are ordinary dependencies, and pnpm's plugin mechanism is used only for the kernel rules. Benefits:
 
 - relies only on documented pnpm behaviour;
 - plugins may have their own dependencies, which stay visible to `pnpm audit` and the package-age rule;
@@ -112,7 +112,7 @@ A plugin's runtime code and its adapters must live together in one package. pnpm
 
 ```
 @gunesis-game/plugin-car/
-  package.json        # includes the "basePlugin" field below
+  package.json        # includes the "kernelPlugin" field below
   adapters/           # files that implement the contract interfaces
   src/ or dist/       # the plugin's own runtime code
 ```
@@ -123,19 +123,19 @@ A plugin's runtime code and its adapters must live together in one package. pnpm
 {
   "name": "@gunesis-game/plugin-car",
   "peerDependencies": {
-    "@gunesis-game/cf-base": "^1.0.0"
+    "@gunesis-game/cf-kernel": "^1.0.0"
   },
-  "basePlugin": {
+  "kernelPlugin": {
     "adapters": "adapters/"
   }
 }
 ```
 
-- Adapters implement the contract interfaces (`import type { ... } from "@gunesis-game/cf-base/contract"`) and import the plugin's own code **by package name** (`@gunesis-game/plugin-car/...`), never by relative path into `node_modules`.
-- The `@gunesis-game/cf-base` peer dependency range is the contract version range the adapters were written against. Being a peer dependency, the plugin always uses the app's single copy of the base package and never bundles its own.
-- A plugin package contains no infrastructure or deployment information (see [Capabilities flow top-down](#capabilities-flow-top-down-cf-infra--base-app--plugins)).
+- Adapters implement the contract interfaces (`import type { ... } from "@gunesis-game/cf-kernel/contract"`) and import the plugin's own code **by package name** (`@gunesis-game/plugin-car/...`), never by relative path into `node_modules`.
+- The `@gunesis-game/cf-kernel` peer dependency range is the contract version range the adapters were written against. Being a peer dependency, the plugin always uses the app's single copy of the kernel package and never bundles its own.
+- A plugin package contains no infrastructure or deployment information (see [Capabilities flow top-down](#capabilities-flow-top-down-cf-infra--kernel--plugins)).
 
-## Contract v1 (`@gunesis-game/cf-base/contract`)
+## Contract v1 (`@gunesis-game/cf-kernel/contract`)
 
 **Decided.** The interfaces below are the contract's first major version. Exact field names may still be refined while implementing, but the structure is decided.
 
@@ -144,11 +144,11 @@ A plugin's runtime code and its adapters must live together in one package. pnpm
 The adapter entry (`adapters/index.ts`) default-exports a plain object. It uses no classes or decorators, so it stays strip-only safe:
 
 ```ts
-import type { Plugin } from "@gunesis-game/cf-base/contract";
+import type { Plugin } from "@gunesis-game/cf-kernel/contract";
 
 export default {
   name: "@gunesis-game/plugin-car",       // must equal the package name (checked by plugins:sync)
-  contract: 1,                     // contract major; must match the installed base app
+  contract: 1,                     // contract major; must match the installed kernel
   uses: ["kv", "logger"],          // neutral capability names, never Cloudflare ones
   schedule: "hourly",              // optional: "hourly" | "daily"
   onRequest(request, ctx) { ... }, // optional
@@ -158,9 +158,9 @@ export default {
 
 ### Hooks
 
-Hooks are platform-neutral and all optional. The base app translates Cloudflare invocations into them:
+Hooks are platform-neutral and all optional. The kernel translates Cloudflare invocations into them:
 
-| Hook | Called when (base translates from) | Returns |
+| Hook | Called when (kernel translates from) | Returns |
 | --- | --- | --- |
 | `onRequest(request, ctx)` | an authenticated HTTP request under the plugin's mount (`fetch`) | `Response` |
 | `onSchedule(event, ctx)` | the plugin's `schedule` interval is due (`scheduled`) | `void` |
@@ -175,7 +175,7 @@ Each invocation gets one frozen `ctx` object:
 
 ```ts
 interface Context {
-  identity: Identity;                  // verified by the base app before the plugin runs
+  identity: Identity;                  // verified by the kernel before the plugin runs
   caps: GrantedCapabilities;           // only the capabilities this plugin was granted, already scoped
   defer(work: Promise<unknown>): void; // neutral name for waitUntil
 }
@@ -193,14 +193,14 @@ type Identity =
 ```
 
 - `user` and `service` come from the verified Access JWT (see [Authentication and authorization](#authentication-and-authorization)); `system` is used for scheduled invocations.
-- `groups` is empty when the JWT doesn't carry groups. The base app doesn't make an extra identity lookup per request to fill it, because that would add a subrequest.
+- `groups` is empty when the JWT doesn't carry groups. The kernel doesn't make an extra identity lookup per request to fill it, because that would add a subrequest.
 
 ### Request routing: path mounts
 
 **Decided:** there is no middleware chain between plugins.
 
 - The app assigns each plugin a **mount prefix** (for example `/car`).
-- The base app authenticates the request, then sends it to **exactly one** plugin, the one with the longest matching prefix. A request with no matching mount gets `404` from the base app.
+- The kernel authenticates the request, then sends it to **exactly one** plugin, the one with the longest matching prefix. A request with no matching mount gets `404` from the kernel.
 - The plugin receives the request with its mount prefix still in the URL, so its links stay correct, plus `ctx`. Routing inside the plugin is its own business.
 - Plugins never see, change or wrap each other's requests. A plugin may deny a request through its identity checks, but never sees another plugin's traffic.
 
@@ -219,7 +219,7 @@ type Identity =
   ```
 
   It contains only neutral names, never Cloudflare configuration. The file name and location are still to be chosen when implementing.
-- `plugins:sync` **fails** when a plugin's `uses` contains a capability not in its grants, or one the base app doesn't offer. When a plugin upgrade asks for a new capability, the owner therefore has to approve it in a reviewed diff.
+- `plugins:sync` **fails** when a plugin's `uses` contains a capability not in its grants, or one the kernel doesn't offer. When a plugin upgrade asks for a new capability, the owner therefore has to approve it in a reviewed diff.
 - `ctx.caps` contains only the granted capabilities. Anything else is absent, not merely forbidden.
 
 **v1 catalogue**, kept small and free-tier only:
@@ -234,20 +234,20 @@ Planned for later versions, each added only after cf-infra provisions its resour
 - `blob` (R2, with an automatic object prefix per plugin);
 - `db` (D1). Isolating plugins from each other in SQL needs its own design.
 
-**Usage limits:** KV writes are the tightest free-tier limit (counted per day). The base app counts KV operations per plugin against a budget well under the 50% ceiling. When a plugin goes over its budget, its calls fail with a clear error; no extra quota is ever used.
+**Usage limits:** KV writes are the tightest free-tier limit (counted per day). The kernel counts KV operations per plugin against a budget well under the 50% ceiling. When a plugin goes over its budget, its calls fail with a clear error; no extra quota is ever used.
 
 ### Scheduling: one fixed tick
 
 **Decided:**
 
 - cf-infra provisions **one cron trigger** for the Worker (hourly). Cron triggers are Worker configuration, so plugins never choose cron expressions.
-- On each tick, the base app calls `onSchedule` on every plugin whose `schedule` is `"hourly"`, and once a day (on the tick at 00:00 UTC) on plugins whose `schedule` is `"daily"`.
+- On each tick, the kernel calls `onSchedule` on every plugin whose `schedule` is `"hourly"`, and once a day (on the tick at 00:00 UTC) on plugins whose `schedule` is `"daily"`.
 - Plugins run one after another with a `system` identity. One plugin failing doesn't stop the others.
 
 ### Errors and validation
 
-- If a plugin throws or rejects, the base app logs the error with the plugin's name and returns a generic `500`. Details never reach the client, and other plugins are unaffected.
-- The runtime validators (`assertPlugin` and the others) are hand-written in the base package. The contract adds no dependency (no zod or similar).
+- If a plugin throws or rejects, the kernel logs the error with the plugin's name and returns a generic `500`. Details never reach the client, and other plugins are unaffected.
+- The runtime validators (`assertPlugin` and the others) are hand-written in the kernel package. The contract adds no dependency (no zod or similar).
 - Validators check:
   - `name` and `contract`;
   - that `uses` contains only known capability names;
@@ -257,33 +257,33 @@ Planned for later versions, each added only after cf-infra provisions its resour
 
 ## Authentication and authorization
 
-**Decided:** the base app guarantees that **every HTTP request carries a valid JWT issued by Cloudflare Access** before any plugin code runs. Plugins never see an unauthenticated request.
+**Decided:** the kernel guarantees that **every HTTP request carries a valid JWT issued by Cloudflare Access** before any plugin code runs. Plugins never see an unauthenticated request.
 
-### Base app: authentication (mandatory, not overridable)
+### Kernel: authentication (mandatory, not overridable)
 
 1. The Worker's routes are protected by a **Cloudflare Access** application. Access signs users in through an OAuth/OIDC identity provider, or accepts service tokens for machine clients, and adds a signed JWT to every request it lets through.
-2. The base app's `fetch` entry point reads the JWT from the **`Cf-Access-Jwt-Assertion`** header, not the `CF_Authorization` cookie, which isn't guaranteed to be forwarded.
+2. The kernel's `fetch` entry point reads the JWT from the **`Cf-Access-Jwt-Assertion`** header, not the `CF_Authorization` cookie, which isn't guaranteed to be forwarded.
 3. It verifies the JWT:
    - signature against the team's public keys at `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`;
    - `aud` equals the Access application's AUD tag (stored as a Worker variable);
    - `iss` equals the team domain;
    - `exp` / `nbf` are valid.
-4. A missing or invalid JWT gets **403** and the request **ends in the base app**. No plugin is invoked.
+4. A missing or invalid JWT gets **403** and the request **ends in the kernel**. No plugin is invoked.
 5. Cloudflare documents this check as required even behind Access: it protects the Worker if a request reaches it some other way (for example a `workers.dev` route).
 
 Plugins cannot skip, replace or weaken this step; the contract gives them no way to.
 
 ### Plugins: authorization (optional, can only restrict)
 
-After verification the base app **breaks the JWT down** into a typed, read-only, platform-neutral identity object defined by the contract (for example whether the caller is a user or a service, `email`, subject, identity provider, groups where available, expiry) and passes it to plugins with each request. Plugins never see Cloudflare Access specifics.
+After verification the kernel **breaks the JWT down** into a typed, read-only, platform-neutral identity object defined by the contract (for example whether the caller is a user or a service, `email`, subject, identity provider, groups where available, expiry) and passes it to plugins with each request. Plugins never see Cloudflare Access specifics.
 
 - A plugin may use the identity to **deny** a request (for example `403` when the user lacks a role the plugin requires).
-- A plugin can never turn a request the base app rejected into an allowed one.
+- A plugin can never turn a request the kernel rejected into an allowed one.
 - Plugins receive the **verified claims, not the raw token**, so a plugin can't leak or forward the user's JWT.
 
 ### Non-HTTP entry points
 
-`scheduled`, `queue`, `email` and `tail` invocations come from Cloudflare, not a user, so there is no JWT. The base app translates them into the contract's neutral hooks and passes a distinct **system** identity, so plugin code can never mistake one for an authenticated user.
+`scheduled`, `queue`, `email` and `tail` invocations come from Cloudflare, not a user, so there is no JWT. The kernel translates them into the contract's neutral hooks and passes a distinct **system** identity, so plugin code can never mistake one for an authenticated user.
 
 ### Cost
 
@@ -292,32 +292,32 @@ After verification the base app **breaks the JWT down** into a typed, read-only,
 
 ## Sync: from installed plugins to `plugins/`
 
-The base app's `postinstall` script runs `plugins:sync`:
+The application's `postinstall` script runs `plugins:sync`:
 
-1. Find every installed dependency whose `package.json` has a `basePlugin` field.
-2. Check its `@gunesis-game/cf-base` peer dependency range against the installed base version; fail on mismatch.
+1. Find every installed dependency whose `package.json` has a `kernelPlugin` field.
+2. Check its `@gunesis-game/cf-kernel` peer dependency range against the installed kernel version; fail on mismatch.
 3. Copy its `adapters/` into `plugins/<name>/`, replacing what was there.
 4. Write `plugins/<name>/.plugin.json` with the plugin's name, version and a checksum of the copied files.
 5. Delete `plugins/<name>/` folders whose plugin is no longer installed.
 6. Check the app's grant list: every installed plugin has a mount, mounts are unique, and each plugin's `uses` is covered by its grants (see [Contract v1](#capabilities-declared-by-the-plugin-granted-by-the-app)).
-7. Regenerate the registration file the base app uses to compose all plugins.
+7. Regenerate the registration file the kernel uses to compose all plugins.
 
 `plugins/` is committed. Upgrading a plugin therefore shows its adapter changes as a normal diff for review.
 
 **Drift check (CI):** run `plugins:sync`, then fail if `git diff --exit-code plugins/` reports changes. This catches hand-edited adapters and adapters that don't match the installed version. Adapters are generated output: never edit them in place.
 
-**Contract check (sync and CI):** there is no type checker (see [Language and runtime](#language-and-runtime)), so the contract is enforced **at runtime by the base app**:
+**Contract check (sync and CI):** there is no type checker (see [Language and runtime](#language-and-runtime)), so the contract is enforced **at runtime by the kernel**:
 
-- The contract is two things, both owned by the base app: the TypeScript interfaces (for authors to read and for editors) and **runtime validators** for the same shapes (for example `assertPlugin(adapter)`).
+- The contract is two things, both owned by the kernel: the TypeScript interfaces (for authors to read and for editors) and **runtime validators** for the same shapes (for example `assertPlugin(adapter)`).
 - `plugins:sync` imports each copied adapter with Node and runs the validators; a non-conforming plugin fails the sync, so it fails install and CI, not production.
-- The base package ships a **conformance test suite** (`node:test`) that every plugin runs in its own CI, and that the app runs over all installed plugins.
-- The base app's composition code runs the same validators when the Worker starts, as a last line of defence.
+- The kernel package ships a **conformance test suite** (`node:test`) that every plugin runs in its own CI, and that the app runs over all installed plugins.
+- The kernel's composition code runs the same validators when the Worker starts, as a last line of defence.
 
 ## Language and runtime
 
 **Strict rules, no exceptions:**
 
-- **Node.js 26 only.** Every package (base, plugins, apps) and every CI job uses Node.js 26 and nothing else. Pin it with `"engines": { "node": ">=26 <27" }`, a `.node-version` file, and `node-version: 26` in GitHub Actions. Check pnpm 12's runtime-pinning settings (for example `devEngines.runtime`) and use them if they fit.
+- **Node.js 26 only.** Every package (kernel, plugins, apps) and every CI job uses Node.js 26 and nothing else. Pin it with `"engines": { "node": ">=26 <27" }`, a `.node-version` file, and `node-version: 26` in GitHub Actions. Check pnpm 12's runtime-pinning settings (for example `devEngines.runtime`) and use them if they fit.
 - **Native TypeScript only.** Code is TypeScript that Node.js 26 runs directly through its built-in **type stripping** (stable since Node 25.2, on by default, no flags).
 - **No `typescript` dependency**, and no other compiler or transpiler (`tsc`, `tsx`, `ts-node`, Babel, etc.) as a dependency of any package.
 
@@ -332,15 +332,15 @@ The base app's `postinstall` script runs `plugins:sync`:
 
 **Publishing (Node won't strip `.ts` inside `node_modules`):**
 
-Node refuses to run TypeScript files under a `node_modules` path, so a package that is installed and then run by Node (the base package and its `plugins:sync` tool, and any plugin code that adapters import) must ship JavaScript. Each package's `prepack` step produces it with Node 26's own `module.stripTypeScriptTypes()`, rewriting relative `.ts` import specifiers to `.js`; the `.ts` sources ship alongside for reading. No extra dependency is needed.
+Node refuses to run TypeScript files under a `node_modules` path, so a package that is installed and then run by Node (the kernel package and its `plugins:sync` tool, and any plugin code that adapters import) must ship JavaScript. Each package's `prepack` step produces it with Node 26's own `module.stripTypeScriptTypes()`, rewriting relative `.ts` import specifiers to `.js`; the `.ts` sources ship alongside for reading. No extra dependency is needed.
 
 - Risk: `module.stripTypeScriptTypes()` is "Release candidate" (stability 1.2), not stable, and its output may differ between Node versions. Pinning Node 26 contains this; re-test on every Node 26.x update.
 - Code that never runs from `node_modules` (the app's own files, and the adapters copied into `plugins/`) stays `.ts` and runs directly.
 
-## Workspace rules (`@gunesis-game/pnpm-plugin-cf-base`)
+## Workspace rules (`@gunesis-game/pnpm-plugin-cf-kernel`)
 
 - Minimum package age before a new version can be installed.
-  - **Decided exemption:** `@gunesis-game/*` is exempt, so apps pick up new base releases without waiting. Only the repository owner publishes under `@gunesis-game`; third-party plugins publish under their own scope and stay subject to the age rule.
+  - **Decided exemption:** `@gunesis-game/*` is exempt, so apps pick up new kernel releases without waiting. Only the repository owner publishes under `@gunesis-game`; third-party plugins publish under their own scope and stay subject to the age rule.
 - Allowlist of dependencies permitted to run build scripts.
 - Trust/provenance checks where pnpm supports them.
 - Continuous auditing: `pnpm audit` in CI on every change and on a schedule.
@@ -349,16 +349,16 @@ Exact pnpm 12 setting names must be checked against the current docs before impl
 
 ## Runtime and cost
 
-- **Decided: single Worker.** Each base app and all its installed plugins bundle into **one Worker**. Plugins never run as separate Workers or behind service bindings.
+- **Decided: single Worker.** Each app's kernel and all its installed plugins bundle into **one Worker**. Plugins never run as separate Workers or behind service bindings.
 - Workers cannot load code dynamically, so plugins are composed **at build time**. One request is one invocation, with no Worker-to-Worker calls. This is also the cheapest layout.
-- Consequence: all plugins share the Worker's limits (bundle size, CPU time per request, subrequests) and its resources. The base app accounts for and limits each plugin's share.
+- Consequence: all plugins share the Worker's limits (bundle size, CPU time per request, subrequests) and its resources. The kernel accounts for and limits each plugin's share.
 - cf-infra provisions the Worker's resources and owns its configuration (bindings, routes, Access). Neither the app nor any plugin carries Cloudflare configuration.
 
 ## Build and deploy: Cloudflare API only
 
-**Decided:** cf-infra builds and uploads the Worker using **only the Cloudflare API**. **No Wrangler** anywhere: not in cf-infra, the base app, apps or plugins.
+**Decided:** cf-infra builds and uploads the Worker using **only the Cloudflare API**. **No Wrangler** anywhere: not in cf-infra, the kernel, apps or plugins.
 
-- **Build:** a cf-infra workflow (Node 26) installs the app, runs `plugins:sync` and the contract checks, then turns the app's `.ts` files into JavaScript with Node's own `module.stripTypeScriptTypes()` (as in [Publishing](#language-and-runtime)). The installed base and plugin packages already ship `.js`.
+- **Build:** a cf-infra workflow (Node 26) installs the app, runs `plugins:sync` and the contract checks, then turns the app's `.ts` files into JavaScript with Node's own `module.stripTypeScriptTypes()` (as in [Publishing](#language-and-runtime)). The installed kernel and plugin packages already ship `.js`.
 - **Upload:** the workflow uploads the resulting ES modules to the Workers script upload endpoint as one multipart request, with metadata naming the main module and the bindings cf-infra provisioned. The Workers API accepts multiple modules, so no bundler is needed if every import resolves to an uploaded module.
 - To verify when implementing: how the Workers runtime resolves bare package imports (`@gunesis-game/plugin-car/...`) between uploaded modules, and the upload size and module-count limits on the plan in use.
 
