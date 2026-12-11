@@ -1,6 +1,6 @@
 # Plugin architecture (Option A)
 
-Status: **decided** (Option A), design in progress. Open questions are listed at the end.
+Status: **decided** (Option A), design in progress. Registry and scope are decided; implementation validation remains.
 
 All of this is subject to the zero-cost north star in [AGENTS.md](../AGENTS.md).
 
@@ -12,27 +12,27 @@ A **base setup** for any Cloudflare application, into which **plugins** are inst
 
 | Component | What it is | Installed with |
 | --- | --- | --- |
-| **Base app** (`@scope/cf-base`) | **A package.** Provides the Cloudflare entry points (`fetch`, `scheduled`, `queue`, `email`, `tail`, Durable Object / Workflow classes), JWT authentication, plugin composition, the `plugins:sync` tool, and the contract. | app: `pnpm add` (regular dependency) |
-| **Contract** (`@scope/cf-base/contract`) | The TypeScript interfaces every plugin must implement. **A subpath export of the base app package**, versioned with it. | plugins: `peerDependency` on `@scope/cf-base` (type-only imports) |
-| **`@scope/pnpm-plugin-cf-base`** | The **only** pnpm plugin (config dependency). Enforces the workspace rules. Owned by us. | app: `pnpm add --config` |
-| **Plugin** (e.g. `@scope/plugin-car`) | **One package** containing the plugin's runtime code **and** its adapter files. | app: `pnpm add` (regular dependency) |
+| **Base app** (`@gunesis-game/cf-base`) | **A package.** Provides the Cloudflare entry points (`fetch`, `scheduled`, `queue`, `email`, `tail`, Durable Object / Workflow classes), JWT authentication, plugin composition, the `plugins:sync` tool, and the contract. | app: `pnpm add` (regular dependency) |
+| **Contract** (`@gunesis-game/cf-base/contract`) | The TypeScript interfaces every plugin must implement. **A subpath export of the base app package**, versioned with it. | plugins: `peerDependency` on `@gunesis-game/cf-base` (type-only imports) |
+| **`@gunesis-game/pnpm-plugin-cf-base`** | The **only** pnpm plugin (config dependency). Enforces the workspace rules. Owned by us. | app: `pnpm add --config` |
+| **Plugin** (e.g. `@gunesis-game/plugin-car`) | **One package** containing the plugin's runtime code **and** its adapter files. | app: `pnpm add` (regular dependency) |
 | **App** | A thin pnpm project per deployed Worker: its choice of plugins and the committed `plugins/` folder. No Cloudflare configuration: cf-infra owns that. Little or no code of its own. | created per application |
 
 ### The base app is a package
 
 **Decided:** the base app is published as a package, not used as a template. Each application is a thin project that depends on it.
 
-- **Updates reach apps by version bump.** A new `@scope/cf-base` version is picked up with `pnpm update`, subject to the same package-age rule and review as any dependency. There is no template drift to merge by hand.
+- **Updates reach apps by version bump.** A new `@gunesis-game/cf-base` version is picked up with `pnpm update`, subject to the same package-age rule and review as any dependency. There is no template drift to merge by hand.
 - **The app's Worker entry point is a one-liner** that hands the generated plugin registration to the base app, for example `export default createApp(plugins)`. All entry-point, authentication and composition logic lives in the base package.
 - **The sync tool ships in the base package** as a `bin`; the app's own `postinstall` script calls it. (This is the app's root script, not a dependency's lifecycle script, so it doesn't need the build-script allowlist.)
-- **Breaking contract changes are a new major version** of `@scope/cf-base`. Plugins declare which majors they support through their peer dependency range.
+- **Breaking contract changes are a new major version** of `@gunesis-game/cf-base`. Plugins declare which majors they support through their peer dependency range.
 
 ### cf-infra owns and publishes the base app
 
 **Decided:** both base packages live in **this repository** (cf-infra) and are published by **cf-infra's workflows**:
 
-- `@scope/cf-base`, the base app;
-- `@scope/pnpm-plugin-cf-base`, the pnpm plugin that enforces the workspace rules. (Scoped plugin names must match `@*/pnpm-plugin-*` for pnpm to auto-load the pnpmfile.)
+- `@gunesis-game/cf-base`, the base app;
+- `@gunesis-game/pnpm-plugin-cf-base`, the pnpm plugin that enforces the workspace rules. (Scoped plugin names must match `@*/pnpm-plugin-*` for pnpm to auto-load the pnpmfile.)
 
 This keeps the top-down flow in one place: the same repository that provisions Cloudflare also defines the capabilities the base app offers on top of it and the rules apps install under, so none of them can drift apart.
 
@@ -42,8 +42,8 @@ This keeps the top-down flow in one place: the same repository that provisions C
 cf-infra/
   pnpm-workspace.yaml
   packages/
-    cf-base/                # @scope/cf-base: entry points, auth, composition, contract, plugins:sync
-    pnpm-plugin-cf-base/    # @scope/pnpm-plugin-cf-base: pnpmfile.mjs + workspace rules
+    cf-base/                # @gunesis-game/cf-base: entry points, auth, composition, contract, plugins:sync
+    pnpm-plugin-cf-base/    # @gunesis-game/pnpm-plugin-cf-base: pnpmfile.mjs + workspace rules
   .github/workflows/        # provision, setup, publish, deploy
 ```
 
@@ -58,7 +58,7 @@ cf-infra/
 3. Runs both packages' tests, the base app's conformance suite, and `pnpm audit`.
 4. Strips types into `.js` with `module.stripTypeScriptTypes()` for both packages (a workflow step, not a package script).
 5. Refuses to publish a version that already exists, and refuses a breaking contract change without a new major version.
-6. Publishes both packages to the registry (still to decide, see [Open questions](#open-questions)), with the registry credential as a GitHub Actions secret, or short-lived OIDC credentials if the registry supports them. If either publish fails, the release is marked failed so the pair is fixed before apps update.
+6. Publishes both packages as public npm packages to GitHub Packages (see [Package registry](#package-registry)), using `GITHUB_TOKEN` with `packages: write`. If either publish fails, the release is marked failed so the pair is fixed before apps update.
 
 Apps then take the new version with `pnpm update`, subject to the package-age rule.
 
@@ -111,7 +111,7 @@ A plugin's runtime code and its adapters must live together in one package. pnpm
 ## Plugin package format
 
 ```
-@scope/plugin-car/
+@gunesis-game/plugin-car/
   package.json        # includes the "basePlugin" field below
   adapters/           # files that implement the contract interfaces
   src/ or dist/       # the plugin's own runtime code
@@ -121,9 +121,9 @@ A plugin's runtime code and its adapters must live together in one package. pnpm
 
 ```json
 {
-  "name": "@scope/plugin-car",
+  "name": "@gunesis-game/plugin-car",
   "peerDependencies": {
-    "@scope/cf-base": "^1.0.0"
+    "@gunesis-game/cf-base": "^1.0.0"
   },
   "basePlugin": {
     "adapters": "adapters/"
@@ -131,11 +131,11 @@ A plugin's runtime code and its adapters must live together in one package. pnpm
 }
 ```
 
-- Adapters implement the contract interfaces (`import type { ... } from "@scope/cf-base/contract"`) and import the plugin's own code **by package name** (`@scope/plugin-car/...`), never by relative path into `node_modules`.
-- The `@scope/cf-base` peer dependency range is the contract version range the adapters were written against. Being a peer dependency, the plugin always uses the app's single copy of the base package and never bundles its own.
+- Adapters implement the contract interfaces (`import type { ... } from "@gunesis-game/cf-base/contract"`) and import the plugin's own code **by package name** (`@gunesis-game/plugin-car/...`), never by relative path into `node_modules`.
+- The `@gunesis-game/cf-base` peer dependency range is the contract version range the adapters were written against. Being a peer dependency, the plugin always uses the app's single copy of the base package and never bundles its own.
 - A plugin package contains no infrastructure or deployment information (see [Capabilities flow top-down](#capabilities-flow-top-down-cf-infra--base-app--plugins)).
 
-## Contract v1 (`@scope/cf-base/contract`)
+## Contract v1 (`@gunesis-game/cf-base/contract`)
 
 **Decided.** The interfaces below are the contract's first major version. Exact field names may still be refined while implementing, but the structure is decided.
 
@@ -144,10 +144,10 @@ A plugin's runtime code and its adapters must live together in one package. pnpm
 The adapter entry (`adapters/index.ts`) default-exports a plain object. It uses no classes or decorators, so it stays strip-only safe:
 
 ```ts
-import type { Plugin } from "@scope/cf-base/contract";
+import type { Plugin } from "@gunesis-game/cf-base/contract";
 
 export default {
-  name: "@scope/plugin-car",       // must equal the package name (checked by plugins:sync)
+  name: "@gunesis-game/plugin-car",       // must equal the package name (checked by plugins:sync)
   contract: 1,                     // contract major; must match the installed base app
   uses: ["kv", "logger"],          // neutral capability names, never Cloudflare ones
   schedule: "hourly",              // optional: "hourly" | "daily"
@@ -213,7 +213,7 @@ type Identity =
   ```json
   {
     "plugins": {
-      "@scope/plugin-car": { "mount": "/car", "grants": ["kv", "logger"] }
+      "@gunesis-game/plugin-car": { "mount": "/car", "grants": ["kv", "logger"] }
     }
   }
   ```
@@ -295,7 +295,7 @@ After verification the base app **breaks the JWT down** into a typed, read-only,
 The base app's `postinstall` script runs `plugins:sync`:
 
 1. Find every installed dependency whose `package.json` has a `basePlugin` field.
-2. Check its `@scope/cf-base` peer dependency range against the installed base version; fail on mismatch.
+2. Check its `@gunesis-game/cf-base` peer dependency range against the installed base version; fail on mismatch.
 3. Copy its `adapters/` into `plugins/<name>/`, replacing what was there.
 4. Write `plugins/<name>/.plugin.json` with the plugin's name, version and a checksum of the copied files.
 5. Delete `plugins/<name>/` folders whose plugin is no longer installed.
@@ -337,10 +337,10 @@ Node refuses to run TypeScript files under a `node_modules` path, so a package t
 - Risk: `module.stripTypeScriptTypes()` is "Release candidate" (stability 1.2), not stable, and its output may differ between Node versions. Pinning Node 26 contains this; re-test on every Node 26.x update.
 - Code that never runs from `node_modules` (the app's own files, and the adapters copied into `plugins/`) stays `.ts` and runs directly.
 
-## Workspace rules (`@scope/pnpm-plugin-cf-base`)
+## Workspace rules (`@gunesis-game/pnpm-plugin-cf-base`)
 
 - Minimum package age before a new version can be installed.
-  - **Decided exemption:** `@scope/*` is exempt, so apps pick up new base releases without waiting. Only the repository owner publishes under `@scope`; third-party plugins publish under their own scope and stay subject to the age rule.
+  - **Decided exemption:** `@gunesis-game/*` is exempt, so apps pick up new base releases without waiting. Only the repository owner publishes under `@gunesis-game`; third-party plugins publish under their own scope and stay subject to the age rule.
 - Allowlist of dependencies permitted to run build scripts.
 - Trust/provenance checks where pnpm supports them.
 - Continuous auditing: `pnpm audit` in CI on every change and on a schedule.
@@ -360,8 +360,22 @@ Exact pnpm 12 setting names must be checked against the current docs before impl
 
 - **Build:** a cf-infra workflow (Node 26) installs the app, runs `plugins:sync` and the contract checks, then turns the app's `.ts` files into JavaScript with Node's own `module.stripTypeScriptTypes()` (as in [Publishing](#language-and-runtime)). The installed base and plugin packages already ship `.js`.
 - **Upload:** the workflow uploads the resulting ES modules to the Workers script upload endpoint as one multipart request, with metadata naming the main module and the bindings cf-infra provisioned. The Workers API accepts multiple modules, so no bundler is needed if every import resolves to an uploaded module.
-- To verify when implementing: how the Workers runtime resolves bare package imports (`@scope/plugin-car/...`) between uploaded modules, and the upload size and module-count limits on the plan in use.
+- To verify when implementing: how the Workers runtime resolves bare package imports (`@gunesis-game/plugin-car/...`) between uploaded modules, and the upload size and module-count limits on the plan in use.
+
+## Package registry
+
+**Decided:** use public GitHub Packages under the existing `gunesis-game` organisation, with scope `@gunesis-game` and registry `https://npm.pkg.github.com`. No new organisation or Cloudflare-hosted registry is required. Public packages must remain free to store and distribute.
+
+The publishing workflow uses `GITHUB_TOKEN` with `contents: read` and `packages: write`. Ensure the packages are linked to this repository and set to public visibility. Consumers need authentication even for public npm packages: use an authorized `GITHUB_TOKEN` in CI (grant package access to consuming repositories where needed), or a classic PAT with `read:packages` locally. Never commit credentials.
+
+App `.npmrc`:
+
+```ini
+registry=https://registry.npmjs.org/
+@gunesis-game:registry=https://npm.pkg.github.com/
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+```
 
 ## Open questions
 
-1. **Registry (to do):** where `@scope` packages are published (npmjs, or a registry Worker on Cloudflare within the north star).
+No formal architecture decisions remain open. Implementation validation and configuration details described above remain outstanding.

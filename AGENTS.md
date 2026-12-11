@@ -47,7 +47,7 @@ Details: [docs/plugin-architecture.md](docs/plugin-architecture.md#language-and-
 
 ## Project overview
 
-`cf-infra` provisions, configures and deploys Cloudflare resources using **GitHub Actions workflows** that call the **Cloudflare API** directly. It also **owns the base packages** (`@scope/cf-base`, the base app, and `@scope/pnpm-plugin-cf-base`, its workspace-rules pnpm plugin) and publishes them together from its workflows.
+`cf-infra` provisions, configures and deploys Cloudflare resources using **GitHub Actions workflows** that call the **Cloudflare API** directly. It also **owns the base packages** (`@gunesis-game/cf-base`, the base app, and `@gunesis-game/pnpm-plugin-cf-base`, its workspace-rules pnpm plugin) and publishes them together from its workflows.
 
 Typical responsibilities of the workflows:
 
@@ -58,7 +58,7 @@ Typical responsibilities of the workflows:
 
 The base packages' source lives in this repository (see [docs/plugin-architecture.md](docs/plugin-architecture.md#cf-infra-owns-and-publishes-the-base-app)). Keep it in step with what the workflows provision: a capability the base app offers must be backed by a resource cf-infra provisions.
 
-The Cloudflare applications deployed this way follow the plugin architecture in [docs/plugin-architecture.md](docs/plugin-architecture.md): a base app (`@scope/cf-base`) plus plugins that are single ordinary packages, synced in by the base app's `plugins:sync`, with workspace rules enforced by `@scope/pnpm-plugin-cf-base`. Follow it when working on the base app, plugins or their deployment.
+The Cloudflare applications deployed this way follow the plugin architecture in [docs/plugin-architecture.md](docs/plugin-architecture.md): a base app (`@gunesis-game/cf-base`) plus plugins that are single ordinary packages, synced in by the base app's `plugins:sync`, with workspace rules enforced by `@gunesis-game/pnpm-plugin-cf-base`. Follow it when working on the base app, plugins or their deployment.
 
 **Everything flows top-down: cf-infra → base app → plugins.** cf-infra provisions and configures Cloudflare; the base app turns what was provisioned into platform-neutral capabilities and decides what each plugin may use; plugins know nothing about Cloudflare or Wrangler and use only what the base app injects. Never let a plugin declare or depend on Cloudflare resources, bindings or configuration.
 
@@ -68,6 +68,10 @@ The contract (v1) is in [docs/plugin-architecture.md](docs/plugin-architecture.m
 - **Capabilities:** plugins declare the capabilities they need in `uses`, and the app must grant them explicitly.
 - **Scheduling:** cf-infra provisions one hourly cron tick, and plugins only choose `"hourly"` or `"daily"`.
 - **Adding to the catalogue:** a new capability is added only after cf-infra provisions the resource behind it.
+
+## Package registry
+
+Publish the base packages together as public npm packages under the existing `gunesis-game` GitHub organisation, using `https://npm.pkg.github.com` and the `@gunesis-game` scope. Use `GITHUB_TOKEN` with `packages: write` for publishing from this repository. Consumers must authenticate to GitHub Packages, even for public npm packages; use an appropriately authorized `GITHUB_TOKEN` in CI or a classic PAT with `read:packages` locally. Keep credentials out of committed configuration. All other scopes and unscoped dependencies resolve through npmjs. Public package storage and distribution must remain free; do not introduce a new organisation or a Cloudflare registry.
 
 ## Authentication and secrets
 
