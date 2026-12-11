@@ -24,3 +24,5 @@ No Cloudflare resources have been provisioned by these workflows yet.
 Registry credentials belong in a trusted user-level auth file, not the repository `.npmrc`.
 
 Plugin synchronization uses `kernel.grants.json` in the app root and generates an owned `plugins/` tree. Run `pnpm exec plugins:sync` explicitly only after reviewing plugin code; the published CLI is not yet available.
+
+- Publish Kernel packages: explicitly confirmed manual release from main, with matching package versions. Prepares native JavaScript, checks both versions, then publishes with the candidate tag. Public visibility and promotion require review. No release has been initiated.

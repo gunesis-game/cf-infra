@@ -1,0 +1,83 @@
+name: Publish Kernel packages
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact coordinated package version
+        required: true
+        type: string
+      confirm:
+        description: Explicitly confirm public package publishing
+        required: true
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: cf-kernel-publish
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: inputs.confirm && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - run: pnpm run check:toolchain
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm audit --registry=https://registry.npmjs.org/
+      - name: Prepare release
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          node --input-type=module -e 'import {readFileSync} from "node:fs"; for(const p of ["cf-kernel","pnpm-plugin-cf-kernel"]){if(JSON.parse(readFileSync("packages/"+p+"/package.json","utf8")).version!==process.env.RELEASE_VERSION)throw Error("Version mismatch")}'
+          pnpm exec node scripts/package-kernel.ts "$RUNNER_TEMP/kernel-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-release
+          path: ${{ runner.temp }}/kernel-release
+          retention-days: 1
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-release
+          path: ${{ runner.temp }}/kernel-release
+      - name: Check both versions and publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          PNPM_CONFIG_NPMRC_AUTH_FILE: ${{ runner.temp }}/pnpm-auth.ini
+        run: |
+          umask 077
+          printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
+          trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"; rm -rf "$RUNNER_TEMP/kernel-release"' EXIT
+          node --input-type=module -e '
+            for(const p of ["cf-kernel","pnpm-plugin-cf-kernel"]){
+              const u="https://npm.pkg.github.com/@gunesis-game%2f"+p+"/"+encodeURIComponent(process.env.RELEASE_VERSION);
+              const r=await fetch(u,{headers:{Authorization:"Bearer "+process.env.NODE_AUTH_TOKEN},redirect:"error"});
+              if(r.status!==404)throw Error("Version exists or registry check failed: "+p+" ("+r.status+")");
+            }'
+          for p in cf-kernel pnpm-plugin-cf-kernel; do
+            (cd "$RUNNER_TEMP/kernel-release/$p" && chmod +x src/sync.js 2>/dev/null || test "$p" = pnpm-plugin-cf-kernel)
+            (cd "$RUNNER_TEMP/kernel-release/$p" && pnpm publish --registry=https://npm.pkg.github.com --access public --no-git-checks --tag candidate)
+          done
+          echo "Both packages published with candidate tag; verify public visibility and compatibility before promoting."

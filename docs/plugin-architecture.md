@@ -51,14 +51,14 @@ cf-infra/
 
 **The rules plugin is a config dependency**, so it can have no dependencies and no lifecycle scripts, and pnpm loads its `pnpmfile.mjs` from `node_modules/.pnpm-config/`, where Node won't strip types. The publish workflow therefore produces its `.js`/`.mjs` files itself; the package's `package.json` has no `prepack` or other scripts.
 
-**Publish workflow (planned):**
+**Publish workflow (initial implementation):**
 
-1. Runs on Node 26 when a release is made (for example a `cf-kernel-v*` tag), and can be run by hand.
+1. Runs on Node 26 with an explicitly confirmed manual dispatch from main and a matching coordinated version. Automatic tag publishing is not enabled yet.
 2. Installs with a frozen lockfile and the workspace rules.
 3. Runs both packages' tests, the kernel's conformance suite, and `pnpm audit`.
 4. Strips types into `.js` with `module.stripTypeScriptTypes()` for both packages (a workflow step, not a package script).
-5. Refuses to publish a version that already exists, and refuses a breaking contract change without a new major version.
-6. Publishes both packages as public npm packages to GitHub Packages (see [Package registry](#package-registry)), using `GITHUB_TOKEN` with `packages: write`. If either publish fails, the release is marked failed so the pair is fixed before apps update.
+5. Refuses to publish a version that already exists. Automated breaking-contract detection is outstanding.
+6. Publishes both packages as public npm packages to GitHub Packages (see [Package registry](#package-registry)), using `GITHUB_TOKEN` with `packages: write`. Both publish with the candidate dist-tag; public visibility, compatibility and promotion to latest must be reviewed before apps update. Registry publication is not atomic; a partial failure requires explicit recovery.
 
 Apps then take the new version with `pnpm update`, subject to the package-age rule.
 
@@ -345,7 +345,7 @@ The application explicitly runs `pnpm exec plugins:sync` after reviewing install
 
 **Publishing (Node won't strip `.ts` inside `node_modules`):**
 
-Node refuses to run TypeScript files under a `node_modules` path, so a package that is installed and then run by Node (the kernel package and its `plugins:sync` tool, and any plugin code that adapters import) must ship JavaScript. Each package's `prepack` step produces it with Node 26's own `module.stripTypeScriptTypes()`, rewriting relative `.ts` import specifiers to `.js`; the `.ts` sources ship alongside for reading. No extra dependency is needed.
+Node refuses to run TypeScript files under a `node_modules` path, so a package that is installed and then run by Node (the kernel package and its `plugins:sync` tool, and any plugin code that adapters import) must ship JavaScript. The permanent package preparation script produces it with Node 26's own `module.stripTypeScriptTypes()`, rewriting relative `.ts` import specifiers to `.js`; the `.ts` sources ship alongside for reading. No extra dependency is needed.
 
 - Risk: `module.stripTypeScriptTypes()` is "Release candidate" (stability 1.2), not stable, and its output may differ between Node versions. Pinning Node 26 contains this; re-test on every Node 26.x update.
 - Code that never runs from `node_modules` (the app's own files, and the adapters copied into `plugins/`) stays `.ts` and runs directly.
