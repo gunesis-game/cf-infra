@@ -259,6 +259,10 @@ Planned for later versions, each added only after cf-infra provisions its resour
 
 **Decided:** the kernel guarantees that **every HTTP request carries a valid JWT issued by Cloudflare Access** before any plugin code runs. Plugins never see an unauthenticated request.
 
+### Existing Google integration
+
+The live Zero Trust account has one existing identity provider, Google (type `google`). Preserve it unchanged. Human-facing applications select only that provider and redirect directly to it. Reusable Allow policies include explicit approved email addresses and require the Google login method. No Everyone, bypass, or inferred membership. Service-token policies are separate and require approval. The Kernel verifies Cloudflare Access JWTs, not Google OAuth tokens.
+
 ### Kernel: authentication (mandatory, not overridable)
 
 1. The Worker's routes are protected by a **Cloudflare Access** application. Access signs users in through an OAuth/OIDC identity provider, or accepts service tokens for machine clients, and adds a signed JWT to every request it lets through.

@@ -16,6 +16,9 @@ Run `pnpm run check:toolchain` and `pnpm test`.
 
 - CI: checks the toolchain, installs dependencies, runs tests and audits dependencies. CI requires the committed frozen lockfile and runs weekly as well as on changes.
 
-No Cloudflare resources are provisioned yet.
+- Setup Access policy: manually create or update a named reusable Google-only Allow policy using an explicit comma-separated email allowlist. Use the `CF_ACCOUNT_ID` repository variable and `CF_INFRA_TOKEN` secret. Names are prefixed with `cf-infra-`; existing conflicting or unmanaged policies are refused.
+- Setup Access app: manually create a self-hosted Access application for an explicit hostname and an existing managed policy. Existing matching configurations are left unchanged; conflicting configurations require review. Google is discovered and never modified.
+
+No Cloudflare resources have been provisioned by these workflows yet.
 
 Registry credentials belong in a trusted user-level auth file, not the repository `.npmrc`.

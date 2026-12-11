@@ -78,6 +78,13 @@ The contract (v1) is in [docs/plugin-architecture.md](docs/plugin-architecture.m
 
 Publish the kernel packages together as public npm packages under the existing `gunesis-game` GitHub organisation, using `https://npm.pkg.github.com` and the `@gunesis-game` scope. Use `GITHUB_TOKEN` with `packages: write` for publishing from this repository. Consumers must authenticate to GitHub Packages, even for public npm packages; use an appropriately authorized `GITHUB_TOKEN` in CI or a classic PAT with `read:packages` locally. Keep credentials out of committed configuration. Use the organisation-specific registry endpoint `https://npm.pkg.github.com/gunesis-game/` for package consumption: external package metadata is proxied by GitHub, while external tarball URLs point directly to npmjs. Keep the standard endpoint for publishing. Public package storage and distribution must remain free; do not introduce a new organisation or a Cloudflare registry.
 
+## Zero Trust (mandatory)
+
+- Preserve the existing Google identity provider (type `google`). Discover it by name and type using the Access API; fail if missing or ambiguous. Never create, replace, disable, or modify it.
+- Human Access applications must allow only this provider. Reusable Allow policies must require its login method and explicitly include authorized email identities. Never use Everyone or bypass policies.
+- Do not infer authorized email addresses from repository ownership or account metadata. Require explicit membership supplied by the owner. Machine access requires a separately approved service-token policy.
+- Access policy and application setup must be idempotent, default-deny, and use only reusable policy references. Do not overwrite unmanaged existing policies or applications.
+
 ## Authentication and secrets
 
 - The Cloudflare API token is stored as the GitHub Actions secret **`CF_INFRA_TOKEN`**.

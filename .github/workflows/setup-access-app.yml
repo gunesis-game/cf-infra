@@ -1,0 +1,42 @@
+name: Setup Access app
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Resource name prefixed with cf-infra-
+        required: true
+        type: string
+      hostname:
+        description: Exact public hostname
+        required: true
+        type: string
+      policy:
+        description: Existing cf-infra reusable Google policy name
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: cf-infra-access
+  cancel-in-progress: false
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - name: Configure Access app
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
+          ACCESS_NAME: ${{ inputs.name }}
+          ACCESS_HOSTNAME: ${{ inputs.hostname }}
+          ACCESS_POLICY: ${{ inputs.policy }}
+        run: pnpm exec node scripts/access.ts app
