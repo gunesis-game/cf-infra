@@ -315,6 +315,11 @@ The application's `postinstall` script runs `plugins:sync`:
 
 ## Language and runtime
 
+- **pnpm 12 only, without exception.** Use pnpm and its own toolchain for all package-management operations, locally, in CI, scripts, workflows, releases, and deployment: installation, dependency management, execution, auditing, packing and publishing.
+- **Never use npm or its associated tooling**, including `npm`, `npx`, `npm exec`, `npm ci`, `npm install`, `npm run`, or `npm publish`, even for bootstrapping pnpm or as a temporary fallback. Do not use alternative package managers either. Bootstrap pnpm using a pnpm-native standalone distribution or the official pnpm setup action, without invoking npm. Use `pnpm exec`, `pnpm dlx` (subject to dependency security rules), `pnpm run`, `pnpm audit`, `pnpm pack` and `pnpm publish` as appropriate.
+- Commit only pnpm lockfiles; reject npm lockfiles and npm/npx command usage in project scripts and workflows. Pin the pnpm version and enforce this rule in CI and the workspace rules.
+- The npm-compatible package format, registry protocol, `.npmrc` configuration and external packages hosted on npmjs are not npm tooling and remain permitted. Native Node.js execution and built-in APIs remain permitted under the runtime rules.
+
 **Strict rules, no exceptions:**
 
 - **Node.js 26 only.** Every package (kernel, plugins, apps) and every CI job uses Node.js 26 and nothing else. Pin it with `"engines": { "node": ">=26 <27" }`, a `.node-version` file, and `node-version: 26` in GitHub Actions. Check pnpm 12's runtime-pinning settings (for example `devEngines.runtime`) and use them if they fit.
