@@ -2,6 +2,31 @@
 
 Guidance for AI coding agents (Claude Code, Codex, Copilot, etc.) working in this repository.
 
+## North star: zero cost, far below quotas
+
+**Every solution MUST cost nothing on Cloudflare and stay WAY below the free-tier limits.** This comes before every other concern in this file: features, convenience, performance and elegance are all secondary to it.
+
+- **Applies to everything:** research, design, development, workflows and deployments. When comparing options, cost and quota usage are the first criteria, not an afterthought.
+- **Free plan only:** assume the Workers Free plan and the free tiers of R2, D1, KV, etc. Never pick a product or feature that requires a paid plan or add-on (for example Workers Paid, Containers, Argo, Load Balancing, paid Access seats).
+- **Stay far from limits:** treat **50% of any free-tier limit** (requests, CPU time, storage, reads/writes, operations, builds) as the working ceiling. Design so normal use sits well below that.
+- **Check current limits:** read the live Cloudflare docs for free-tier limits and pricing before relying on a product; don't rely on remembered numbers. State the relevant limits and your estimated usage when proposing a design.
+- **Reduce usage by design:** cache aggressively (Cache API, CDN caching, `Cache-Control`), serve static content rather than computing it, batch writes, avoid polling and cron jobs that run more often than needed, and keep workflows from making unnecessary API calls or deployments.
+- **No silent billing:** never enable anything that can incur charges or overage (paid plans, usage-based add-ons, billing settings), even if it seems small.
+
+### Exceptions require authorization
+
+An exception is allowed **only when the repository owner explicitly authorizes it** for that specific cost or quota. Before asking, state:
+
+1. what would cost money or approach a limit, and which product/feature it is;
+2. the expected cost (or quota usage vs. the limit);
+3. the zero-cost alternatives considered and why they don't work.
+
+Do not proceed until authorization is given. Record approved exceptions in this file under **Approved exceptions** so they aren't re-litigated.
+
+### Approved exceptions
+
+None.
+
 ## Project overview
 
 `cf-infra` provisions, configures and deploys Cloudflare resources using **GitHub Actions workflows** that call the **Cloudflare API** directly. The workflows in `.github/workflows/` are the product: there is no application code to build locally.
