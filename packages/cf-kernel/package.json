@@ -10,5 +10,8 @@
   "exports": {
     "./contract": "./src/contract.ts",
     ".": "./src/index.ts"
+  },
+  "bin": {
+    "plugins:sync": "./src/sync.ts"
   }
 }

@@ -22,3 +22,5 @@ Run `pnpm run check:toolchain` and `pnpm test`.
 No Cloudflare resources have been provisioned by these workflows yet.
 
 Registry credentials belong in a trusted user-level auth file, not the repository `.npmrc`.
+
+Plugin synchronization uses `kernel.grants.json` in the app root and generates an owned `plugins/` tree. Run `pnpm exec plugins:sync` explicitly only after reviewing plugin code; the published CLI is not yet available.

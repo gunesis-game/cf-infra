@@ -218,7 +218,7 @@ type Identity =
   }
   ```
 
-  It contains only neutral names, never Cloudflare configuration. The file name and location are still to be chosen when implementing.
+  It contains only neutral names, never Cloudflare configuration. The grant file is `kernel.grants.json` in the application root.
 - `plugins:sync` **fails** when a plugin's `uses` contains a capability not in its grants, or one the kernel doesn't offer. When a plugin upgrade asks for a new capability, the owner therefore has to approve it in a reviewed diff.
 - `ctx.caps` contains only the granted capabilities. Anything else is absent, not merely forbidden.
 
@@ -300,9 +300,9 @@ The Kernel exports `createApp({plugins, grants})`. Its HTTP entry point verifies
 
 ## Sync: from installed plugins to `plugins/`
 
-The application's `postinstall` script runs `plugins:sync`:
+The application explicitly runs `pnpm exec plugins:sync` after reviewing installed packages. Do not run unreviewed plugin code automatically in postinstall: importing adapters executes their code with the process's privileges. Only trusted reviewed plugins are supported. The initial sync implementation discovers direct production dependencies, accepts stable exact and caret peer ranges, stages output before replacing the owned generated directory, and refuses unmanaged output. Publishing must emit a JavaScript CLI before consumption.
 
-1. Find every installed dependency whose `package.json` has a `kernelPlugin` field.
+1. Find every direct installed production dependency whose `package.json` has a `kernelPlugin` field.
 2. Check its `@gunesis-game/cf-kernel` peer dependency range against the installed kernel version; fail on mismatch.
 3. Copy its `adapters/` into `plugins/<name>/`, replacing what was there.
 4. Write `plugins/<name>/.plugin.json` with the plugin's name, version and a checksum of the copied files.
@@ -312,12 +312,12 @@ The application's `postinstall` script runs `plugins:sync`:
 
 `plugins/` is committed. Upgrading a plugin therefore shows its adapter changes as a normal diff for review.
 
-**Drift check (CI):** run `plugins:sync`, then fail if `git diff --exit-code plugins/` reports changes. This catches hand-edited adapters and adapters that don't match the installed version. Adapters are generated output: never edit them in place.
+**Drift check (CI):** run `pnpm exec plugins:sync` in a reviewed, secret-free job, then fail if `git status --porcelain -- plugins/` reports changes (including untracked files). This catches hand-edited adapters and adapters that don't match the installed version. Adapters are generated output: never edit them in place.
 
 **Contract check (sync and CI):** there is no type checker (see [Language and runtime](#language-and-runtime)), so the contract is enforced **at runtime by the kernel**:
 
 - The contract is two things, both owned by the kernel: the TypeScript interfaces (for authors to read and for editors) and **runtime validators** for the same shapes (for example `assertPlugin(adapter)`).
-- `plugins:sync` imports each copied adapter with Node and runs the validators; a non-conforming plugin fails the sync, so it fails install and CI, not production.
+- `plugins:sync` imports each copied adapter with Node and runs the validators; a non-conforming plugin fails the sync, so it fails synchronization and CI, not production.
 - The kernel package ships a **conformance test suite** (`node:test`) that every plugin runs in its own CI, and that the app runs over all installed plugins.
 - The kernel's composition code runs the same validators when the Worker starts, as a last line of defence.
 
