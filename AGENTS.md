@@ -36,6 +36,15 @@ Do not proceed until authorization is given. Record approved exceptions in this 
 
 None.
 
+## Language and runtime (strict)
+
+- **Node.js 26 only**, everywhere: packages, scripts and every GitHub Actions job (`node-version: 26`). No other Node version.
+- **Native TypeScript only:** code runs through Node 26's built-in type stripping. **Never add `typescript`** or any other compiler/transpiler (`tsc`, `tsx`, `ts-node`, Babel, etc.) as a dependency.
+- Erasable syntax only: no `enum`, runtime `namespace`, parameter properties, `import =` aliases, decorators or `.tsx`. Use `import type` for types and `.ts` extensions in relative imports. ESM (`"type": "module"`).
+- Node does no type checking, so contracts are enforced with runtime validators and tests.
+
+Details: [docs/plugin-architecture.md](docs/plugin-architecture.md#language-and-runtime).
+
 ## Project overview
 
 `cf-infra` provisions, configures and deploys Cloudflare resources using **GitHub Actions workflows** that call the **Cloudflare API** directly. The workflows in `.github/workflows/` are the product: there is no application code to build locally.
@@ -45,6 +54,10 @@ Typical responsibilities of the workflows:
 - **Provision** – create Cloudflare resources (zones, DNS records, Workers, KV namespaces, D1 databases, R2 buckets, Pages projects, etc.).
 - **Setup** – configure those resources (settings, routes, bindings, rules, access policies).
 - **Deploy** – publish code/content to the provisioned resources.
+
+The Cloudflare applications deployed this way follow the plugin architecture in [docs/plugin-architecture.md](docs/plugin-architecture.md): a base app plus plugins that are single ordinary packages synced in by `pnpm-plugin-cf-base`. Follow it when working on the base app, plugins or their deployment.
+
+**Everything flows top-down: cf-infra → base app → plugins.** cf-infra provisions and configures Cloudflare; the base app turns what was provisioned into platform-neutral capabilities and decides what each plugin may use; plugins know nothing about Cloudflare or Wrangler and use only what the base app injects. Never let a plugin declare or depend on Cloudflare resources, bindings or configuration.
 
 ## Authentication and secrets
 
@@ -65,7 +78,8 @@ Typical responsibilities of the workflows:
 - Prefer `workflow_dispatch` (with typed `inputs`) for provisioning and setup; deploy workflows may also trigger on `push` to `main`.
 - Make every step **idempotent**: look the resource up first (GET/list), create it only if missing, update it only if it differs. Re-running a workflow must be safe.
 - Check API results: Cloudflare responses carry `"success": true|false` and an `errors` array. Fail the step (`exit 1`) when `success` is not `true`, printing only the `errors`/`messages`, never headers.
-- Use `curl --fail-with-body -sS` plus `jq` for API calls, or the official `cloudflare/wrangler-action` where Wrangler is the better tool (Workers/Pages deploys). Pin third-party actions to a version tag or SHA.
+- **Cloudflare API only:** every provisioning, setup, build and deploy step calls the Cloudflare API directly (`curl --fail-with-body -sS` plus `jq`, or Node 26 scripts). **Never use Wrangler** (no `wrangler` package, no `cloudflare/wrangler-action`), including for Workers deploys.
+- Pin third-party actions to a version tag or SHA.
 - Keep the Cloudflare account ID and other non-secret identifiers in workflow `env:` or repository **variables** (`vars.*`), not in secrets.
 - Set the least `permissions:` the workflow needs (usually `contents: read`).
 - Use `concurrency:` groups on deploy workflows so two deploys of the same target can't run at once.
