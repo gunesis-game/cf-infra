@@ -29,7 +29,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   attach:
-    if: inputs.confirm && github.ref == 'refs/heads/main'
+    # Block live domain activation until aggregate cost admission is established.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

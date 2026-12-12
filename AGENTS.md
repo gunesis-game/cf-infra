@@ -22,6 +22,10 @@ The account has the **Workers Paid plan ($5 USD/month)**. Its paid-only features
 - Products billed separately from the $5 subscription (for example Containers beyond its included usage, Argo, Load Balancing, paid Access seats) are new costs and need authorization.
 - Never assume the subscription will continue: prefer designs that would still work if the account went back to the Free plan.
 
+### Cost admission (mandatory)
+
+Before activating usage-generating resources, establish enforceable account-wide daily and billing-period ceilings, including external workloads. An inventory or analytics snapshot, per-invocation guard, or product spending policy does not prove the 50% usage ceiling. Existing billing spending policies may be inspected read-only, never modified without explicit owner authorization. Keep live deployment and domain attachment disabled until admission is established.
+
 ### Exceptions require authorization
 
 An exception is allowed **only when the repository owner explicitly authorizes it** for that specific cost or quota. Before asking, state:
