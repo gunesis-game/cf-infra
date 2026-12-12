@@ -62,3 +62,16 @@ test("blocked redirect reports only DNS hostname, without URL secrets",async()=>
  });
  await assert.rejects(downloadArchive(initial,"secret-token",async()=>new Response(null,{status:302,headers:{location:"https://[::1]/private"}})),/hostname: \[non-DNS destination\]/);
 });
+
+test("observed GitHub npm download host is allowed without registry authorization",async()=>{
+ const calls:string[]=[];
+ const bytes=await downloadArchive(new URL("https://npm.pkg.github.com/archive"),"fake-token",async(input,init)=>{
+  const url=new URL(String(input));calls.push(url.hostname);
+  if(calls.length===1){assert.equal(new Headers(init?.headers).get("authorization"),"Bearer fake-token");return new Response(null,{status:302,headers:{location:"https://pkg-npm.githubusercontent.com/blob?signature=test"}});}
+  assert.equal(new Headers(init?.headers).get("authorization"),null);
+  return new Response("archive");
+ });
+ assert.deepEqual(calls,["npm.pkg.github.com","pkg-npm.githubusercontent.com"]);
+ assert.equal(bytes.toString(),"archive");
+ await assert.rejects(downloadArchive(new URL("https://npm.pkg.github.com/archive"),"fake-token",async()=>new Response(null,{status:302,headers:{location:"https://pkg-npm.githubusercontent.com.evil.example/blob"}})),/Untrusted/);
+});

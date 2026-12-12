@@ -33,7 +33,7 @@ function diagnosticHost(url:URL){
  return host.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host)?host:"[non-DNS destination]";
 }
 function trustedDownload(url:URL){
- return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&!url.hash&&(url.origin===registryOrigin||url.hostname==="pkg-containers.githubusercontent.com"||url.hostname==="objects.githubusercontent.com"||url.hostname==="release-assets.githubusercontent.com");
+ return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&!url.hash&&(url.origin===registryOrigin||url.hostname==="pkg-npm.githubusercontent.com"||url.hostname==="pkg-containers.githubusercontent.com"||url.hostname==="objects.githubusercontent.com"||url.hostname==="release-assets.githubusercontent.com");
 }
 export async function downloadArchive(initial:URL,token:string,request:typeof fetch=fetch){
  if(!token||initial.origin!==registryOrigin||initial.username||initial.password||initial.search||initial.hash)throw Error("Unexpected registry archive URL");
