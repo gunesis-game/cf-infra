@@ -61,7 +61,7 @@ jobs:
           fi
       - name: Verify prepared Worker rejects unauthenticated requests
         run: |
-          pnpm exec node --input-type=module -e 'import {prepareWorker} from "./scripts/prepare-worker.ts"; import {pathToFileURL} from "node:url"; const app=process.env.RUNNER_TEMP+"/reference-consumer",out=app+"/modules"; await prepareWorker(app,app+"/node_modules/@gunesis-game/cf-kernel/src",out); const {default:worker}=await import(pathToFileURL(out+"/worker.js").href); if((await worker.fetch(new Request("https://example.com/health"),{ACCESS_ISSUER:"https://example.cloudflareaccess.com",ACCESS_AUDIENCE:"reference"},{waitUntil(){}})).status!==403)throw Error("Unauthenticated reference request was not denied"); console.log("Published kernel Worker module graph and authentication verified");'
+          pnpm exec node --input-type=module -e 'import {prepareInstalledWorker} from "./scripts/prepare-worker.ts"; import {pathToFileURL} from "node:url"; const app=process.env.RUNNER_TEMP+"/reference-consumer",out=app+"/modules"; await prepareInstalledWorker(app,out); const {default:worker}=await import(pathToFileURL(out+"/worker.js").href); if((await worker.fetch(new Request("https://example.com/health"),{ACCESS_ISSUER:"https://example.cloudflareaccess.com",ACCESS_AUDIENCE:"reference"},{waitUntil(){}})).status!==403)throw Error("Unauthenticated reference request was not denied"); console.log("Published kernel Worker module graph and authentication verified");'
       - name: Report proposed generated files for review
         if: inputs.refresh
         run: |

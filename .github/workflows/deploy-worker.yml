@@ -52,7 +52,6 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           node --input-type=module -e 'if(!/^[a-z0-9][a-z0-9-]*$/.test(process.env.APP))throw Error("Invalid app name")'
-          if [ "$APP" = reference ] && [ ! -f "apps/$APP/package.json" ]; then exit 0; fi
           cd "apps/$APP"
           test -f package.json && test -f pnpm-lock.yaml
           umask 077
@@ -65,19 +64,14 @@ jobs:
         env:
           APP: ${{ inputs.application }}
         run: |
-          if [ "$APP" = reference ] && [ ! -f "apps/$APP/package.json" ]; then exit 0; fi
-          (cd "apps/$APP" && pnpm exec cf-plugins-sync)
+          (cd "apps/$APP" && pnpm run plugins:sync)
           pnpm exec node scripts/check-generated.ts "apps/$APP"
       - name: Prepare reviewed modules
         env:
           APP: ${{ inputs.application }}
         run: |
           node --input-type=module -e 'if(!/^[a-z0-9][a-z0-9-]*$/.test(process.env.APP))throw Error("Invalid app name")'
-          if [ "$APP" = reference ] && [ ! -f "apps/$APP/package.json" ]; then
-            pnpm exec node scripts/prepare-worker.ts "apps/$APP" "$RUNNER_TEMP/worker-modules"
-          else
-            pnpm exec node --input-type=module -e 'import {prepareWorker} from "./scripts/prepare-worker.ts"; const app="apps/"+process.env.APP; await prepareWorker(app,app+"/node_modules/@gunesis-game/cf-kernel/src",process.env.RUNNER_TEMP+"/worker-modules")'
-          fi
+          pnpm exec node scripts/prepare-worker.ts "apps/$APP" "$RUNNER_TEMP/worker-modules"
       - uses: actions/upload-artifact@v4
         with:
           name: worker-modules

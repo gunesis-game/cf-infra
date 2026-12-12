@@ -60,7 +60,7 @@ export async function prepareWorker(appRoot:string,kernelRoot:string,output:stri
     if(!inside(root,real)||real!==path||!(await lstat(path)).isFile()||!(/\.(ts|js)$/.test(path)))throw Error("Unsafe module path");
     const relPath=relative(root,path).split(sep).join("/");
     if(relPath.split("/").includes("node_modules")||(!namespace&&/^(kernel|deps)\//.test(relPath)))throw Error("Reserved module path");
-    if(installed.has(root)&&!path.endsWith(".js"))throw Error("Installed runtime must be JavaScript");
+    if((installed.has(root)||(root===kernelRoot&&kernelExt===".js"))&&!path.endsWith(".js"))throw Error("Installed runtime must be JavaScript");
     const name=namespace+relPath.split("/").map(p=>p.startsWith("@")?"scope-"+p.slice(1):p).join("/").replace(/\.ts$/,".js");
     if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.js$/.test(name))throw Error("Unsupported module name");
     if(modules.has(name)){if(origins.get(name)!==real)throw Error("Module name collision");return name;}
@@ -98,7 +98,23 @@ export async function prepareWorker(appRoot:string,kernelRoot:string,output:stri
     const target=join(output,name);await mkdir(dirname(target),{recursive:true});await writeFile(target,code);
   }
 }
+// Production entrypoint: never substitute the repository source tree for an installed package.
+export async function prepareInstalledWorker(appRoot:string,output:string){
+  const app=await realpath(appRoot);
+  const manifest=JSON.parse(await readFile(join(app,"package.json"),"utf8"));
+  const version=manifest.dependencies?.[kernel];
+  if(typeof version!=="string"||!/^1\.\d+\.\d+$/.test(version))throw Error("Exact installed Kernel v1 dependency required");
+  if(!(await lstat(join(app,"pnpm-lock.yaml"))).isFile())throw Error("Committed application lockfile required");
+  const root=await realpath(join(app,"node_modules",kernel));
+  const rel=relative(app,root);
+  if(!rel.startsWith("node_modules"+sep))throw Error("Installed Kernel escapes application");
+  const pkg=JSON.parse(await readFile(join(root,"package.json"),"utf8"));
+  if(pkg.name!==kernel||pkg.version!==version||pkg.type!=="module"||pkg.exports?.["."]?.default!=="./src/index.js"||pkg.exports?.["./contract"]?.default!=="./src/contract.js")throw Error("Installed Kernel manifest mismatch");
+  const src=join(root,"src");
+  if(await realpath(src)!==src||!(await lstat(join(src,"index.js"))).isFile()||!(await lstat(join(src,"contract.js"))).isFile())throw Error("Installed Kernel JavaScript required");
+  await prepareWorker(app,src,output);
+}
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   if(!process.argv[2]||!process.argv[3])throw Error("Application root and new output directory required");
-  await prepareWorker(process.argv[2],resolve("packages/cf-kernel/src"),process.argv[3]);
+  await prepareInstalledWorker(process.argv[2],process.argv[3]);
 }
