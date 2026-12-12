@@ -32,3 +32,7 @@ Worker deployment transport: `scripts/deploy-worker.ts` uploads a reviewed, preb
 - Deploy Worker: manually confirmed main-branch staged upload. Inputs: reviewed `apps/<application>` directory containing `worker.ts`, managed Worker name, existing Access hostname and policy. Builds a restricted native module graph in a secret-free job, then uploads in a separate job. No public domain attachment during upload. External app repositories and general package resolution are not yet supported.
 
 - Setup protected Worker domain: explicitly confirmed manual attachment from main. Inputs: managed Worker, existing Access hostname and policy, active zone ID. Requires matching Access bindings and disabled alternate endpoints; refuses existing DNS and conflicting attachments. Token needs Worker Scripts read/write, Access read, Zone read and DNS read as applicable. Never creates a zone or changes Google.
+
+## Reference application
+
+`apps/reference` is a permanent logger-only native-module integration example with protected `/health` and hourly scheduled hook. CI covers registration and prepared JavaScript execution. It uses repository-local Kernel source and a reviewed manual registration; published package consumption and automatic sync integration remain outstanding. Do not dispatch live deployment until cost preflight and authorization are complete.

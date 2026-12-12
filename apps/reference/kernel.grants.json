@@ -1,0 +1,10 @@
+{
+  "plugins": {
+    "reference-health": {
+      "mount": "/health",
+      "grants": [
+        "logger"
+      ]
+    }
+  }
+}
