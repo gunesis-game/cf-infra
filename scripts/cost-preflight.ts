@@ -1,4 +1,5 @@
 import {resolve} from "node:path";
+import {analyticsClient,measureUsage} from "./usage-headroom.ts";
 import {pathToFileURL} from "node:url";
 type Reader={get<T>(path:string):Promise<T>};
 type SpendPolicy={product_id:string;action:string;enabled:boolean;threshold_cents:number;current_state?:{status:string;balance_cents:number|null}};
@@ -37,6 +38,7 @@ export function readOnlyClient(account:string,token:string):Reader{
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   const report=await inspectCost(readOnlyClient(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""));
-  console.log(JSON.stringify(report,null,2));
+  const usage=await measureUsage(analyticsClient(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"");
+  console.log(JSON.stringify({...report,usage},null,2));
   if(report.unavailable.length)process.exitCode=1;
 }
