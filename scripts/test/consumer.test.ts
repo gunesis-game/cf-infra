@@ -17,10 +17,11 @@ test("packed kernel installs and syncs an ordinary plugin in an isolated consume
     await writeFile(join(plugin,"package.json"),json({name:"reference-health",version:"1.0.0",type:"module",peerDependencies:{"@gunesis-game/cf-kernel":"^1.0.0"},kernelPlugin:{adapters:"adapters/"}}));
     await writeFile(join(plugin,"adapters/index.ts"),await readFile("apps/reference/plugins/reference-health/index.ts"));
     const pnpm=(args:string[],cwd:string)=>execFileSync("pnpm",args,{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"],env:{...process.env,CI:"true"}});
+    assert.equal(pnpm(["--version"],app).trim(),"12.29.0");
     for(const dir of [join(release,"cf-kernel"),join(release,"pnpm-plugin-cf-kernel"),plugin])pnpm(["pack","--pack-destination",archives],dir);
     const kernelFile="gunesis-game-cf-kernel-"+version+".tgz";
     const policyFile="gunesis-game-pnpm-plugin-cf-kernel-"+version+".tgz";
-    await writeFile(join(app,"package.json"),json({name:"reference-consumer",private:true,type:"module",packageManager:"pnpm@12.29.0",dependencies:{"@gunesis-game/cf-kernel":"file:../archives/"+kernelFile,"reference-health":"file:../archives/reference-health-1.0.0.tgz"},devDependencies:{"@gunesis-game/pnpm-plugin-cf-kernel":"file:../archives/"+policyFile}}));
+    await writeFile(join(app,"package.json"),json({name:"reference-consumer",private:true,type:"module",dependencies:{"@gunesis-game/cf-kernel":"file:../archives/"+kernelFile,"reference-health":"file:../archives/reference-health-1.0.0.tgz"},devDependencies:{"@gunesis-game/pnpm-plugin-cf-kernel":"file:../archives/"+policyFile}}));
     await writeFile(join(app,"pnpm-workspace.yaml"),"packages: []\nstrictDepBuilds: true\nallowBuilds: {}\n");
     await writeFile(join(app,"kernel.grants.json"),await readFile("apps/reference/kernel.grants.json"));
     await writeFile(join(app,"worker.ts"),await readFile("apps/reference/worker.ts"));
@@ -30,6 +31,7 @@ test("packed kernel installs and syncs an ordinary plugin in an isolated consume
     const first=await readFile(join(app,"plugins/index.ts"),"utf8");
     pnpm(["exec","plugins:sync"],app);
     assert.equal(await readFile(join(app,"plugins/index.ts"),"utf8"),first);
+    await writeFile(join(app,".pnpmfile.mjs"),'export { hooks } from "./node_modules/@gunesis-game/pnpm-plugin-cf-kernel/pnpmfile.mjs";\n');
     const policy=await import(pathToFileURL(await realpath(join(app,"node_modules/@gunesis-game/pnpm-plugin-cf-kernel/pnpmfile.mjs"))).href);
     assert.equal(policy.hooks.updateConfig({}).minimumReleaseAge,10080);
     const kernel=await realpath(join(app,"node_modules/@gunesis-game/cf-kernel/src"));
