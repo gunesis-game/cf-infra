@@ -24,7 +24,7 @@ A **kernel** for any Cloudflare application, into which **plugins** are installe
 
 - **Updates reach apps by version bump.** A new `@gunesis-game/cf-kernel` version is picked up with `pnpm update`, subject to the same package-age rule and review as any dependency. There is no template drift to merge by hand.
 - **The app's Worker entry point is a one-liner** that hands the generated plugin registration to the kernel, for example `export default createApp(plugins)`. All entry-point, authentication and composition logic lives in the kernel package.
-- **The sync tool ships in the kernel package** as a `bin`; the app's own `postinstall` script calls it. (This is the app's root script, not a dependency's lifecycle script, so it doesn't need the build-script allowlist.)
+- **The sync tool ships in the kernel package** as a `bin`; the app explicitly invokes its reviewed sync script, never automatically in postinstall.
 - **Breaking contract changes are a new major version** of `@gunesis-game/cf-kernel`. Plugins declare which majors they support through their peer dependency range.
 
 ### cf-infra owns and publishes the kernel
@@ -411,3 +411,7 @@ The SQLite adapter uses transactionSync for a single bounded state row and await
 ### Conservative storage and admission controls
 
 An optional storage ledger now reserves 16,896 bytes (maximum value plus key) for every authorized write, permanently across day/month resets. Deletes, failed writes and overwrites do not refund storage. The initial local account allocation ceiling is 500,000,000 bytes, with explicit per-plugin allocations. This measures conservative logical key/value bytes, not verified provider metadata overhead or usage outside the kernel; only an empty exclusively managed namespace can use this initial ledger. Missing existing ledger state fails closed. A separate invocation-local wrapper permits at most four reservation RPC attempts, including denied and failed attempts; it must be instantiated once per invocation when runtime wiring occurs. This wrapper cannot bound aggregate incoming invocations, Durable Object request or duration charges, or external account consumption. Global admission remains unresolved; do not enable KV or deploy the coordinator on the assumption these local guards guarantee zero additional cost.
+
+### Initial plugin conformance checks
+
+Sync now checks direct plugin manifest dependency names and copied adapter imports before importing the adapter. Contract imports must be type-only; adapter runtime imports may reference copied relative files or the plugin's own package. Forbidden platform dependencies, runtime kernel imports, unrelated package imports, and common dynamic loading patterns are rejected. These checks are deliberately restricted source-pattern checks, not a full parser, transitive dependency audit, or sandbox. They do not inspect the plugin's own packaged runtime graph yet; module preparation still rejects arbitrary package imports. Trusted review is mandatory. A standalone published conformance entry point remains outstanding.

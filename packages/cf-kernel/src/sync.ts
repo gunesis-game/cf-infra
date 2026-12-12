@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { assertGrantList, assertRegistration } from "./contract.ts";
 import type { Plugin, GrantList } from "./contract.ts";
+import {checkPluginManifest,checkAdapterSources} from "./conformance.ts";
 
 type Manifest = {name?:string;version?:string;dependencies?:Record<string,string>;peerDependencies?:Record<string,string>;kernelPlugin?:unknown};
 const kernel="@gunesis-game/cf-kernel";
@@ -73,6 +74,7 @@ export async function syncPlugins(root:string,validate:(path:string)=>Promise<un
       if(dep.kernelPlugin===undefined)continue;
       if(dep.name!==name || !dep.version)throw new Error("Plugin package identity mismatch");
       version(dep.version);
+      checkPluginManifest(dep);
       const metadata=dep.kernelPlugin as {adapters?:unknown};
       if(!metadata || metadata.adapters!=="adapters/")throw new Error("Expected kernelPlugin.adapters = adapters/");
       if(!compatible(dep.peerDependencies?.[kernel]??"",installed.version))throw new Error("Incompatible kernel peer: "+name);
@@ -80,6 +82,7 @@ export async function syncPlugins(root:string,validate:(path:string)=>Promise<un
       if(!(await lstat(source)).isDirectory())throw new Error("Invalid adapter directory");
       const list=await collect(source);
       if(!list.some(f=>f.path==="index.ts"))throw new Error("Missing adapter index: "+name);
+      checkAdapterSources(list.map(f=>({path:f.path,source:f.data.toString("utf8")})),name);
       const dest=join(output,name);
       for(const f of list){const path=join(dest,f.path);await mkdir(dirname(path),{recursive:true});await writeFile(path,f.data);}
       await writeFile(join(dest,".plugin.json"),JSON.stringify({name,version:dep.version,checksum:hash(list)},null,2)+"\n");
