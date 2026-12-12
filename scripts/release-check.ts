@@ -1,4 +1,4 @@
-import {readFile} from "node:fs/promises";
+import {readFile,lstat} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 export const packages=Object.freeze(["cf-kernel","pnpm-plugin-cf-kernel"]);
@@ -9,7 +9,14 @@ export async function checkRelease(root:string,version:string){
     if(m.name!=="@gunesis-game/"+name||m.version!==version||m.private!==false||m.type!=="module"||m.publishConfig?.registry!=="https://npm.pkg.github.com"||m.publishConfig?.access!=="public")throw Error("Invalid release manifest: "+name);
     if(m.scripts||m.dependencies||m.optionalDependencies)throw Error("Unexpected release dependencies or scripts: "+name);
     if(name==="cf-kernel"&&(m.bin?.["cf-plugins-sync"]!=="./src/sync.js"||m.bin?.["cf-plugin-check"]!=="./src/plugin-check.js"||m.exports?.["."]?.default!=="./src/index.js"||m.exports?.["./contract"]?.default!=="./src/contract.js"))throw Error("Kernel exports mismatch");
-    if(name==="pnpm-plugin-cf-kernel")await readFile(join(root,name,"pnpmfile.mjs"));
+    const required=name==="cf-kernel"?["src/index.js","src/contract.js","src/sync.js","src/plugin-check.js"]:["pnpmfile.mjs"];
+    for(const file of [...required,"LICENSE"]){
+      const target=join(root,name,file);
+      if(!(await lstat(target)).isFile()||!(await readFile(target)).length)throw Error("Missing or invalid release file: "+name+"/"+file);
+    }
+    if(name==="cf-kernel")for(const file of ["src/sync.js","src/plugin-check.js"]){
+      if(!(await readFile(join(root,name,file),"utf8")).startsWith("#!/usr/bin/env node\n"))throw Error("Invalid executable header");
+    }
   }
 }
 export function checkRegistryPair(statuses:number[]){

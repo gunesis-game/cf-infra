@@ -51,6 +51,9 @@ jobs:
       packages: write
       contents: read
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: pnpm/setup@v3
         with:
           version: 12.29.0
@@ -65,6 +68,7 @@ jobs:
           umask 077
           printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
           trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"' EXIT
+          pnpm exec node scripts/promotion-check.ts "$RELEASE_VERSION"
           for p in cf-kernel pnpm-plugin-cf-kernel; do
             test "$(pnpm view "@gunesis-game/$p@candidate" version --registry=https://npm.pkg.github.com)" = "$RELEASE_VERSION"
           done

@@ -30,7 +30,7 @@ jobs:
           runtime: node@26
           install: false
       - run: pnpm run check:toolchain
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm test
       - run: pnpm audit --registry=https://registry.npmjs.org/
       - name: Prepare release
@@ -82,7 +82,7 @@ jobs:
               if(r.status!==404)throw Error("Version exists or registry check failed: "+p+" ("+r.status+")");
             }'
           for p in cf-kernel pnpm-plugin-cf-kernel; do
-            (cd "$RUNNER_TEMP/kernel-release/$p" && chmod +x src/sync.js 2>/dev/null || test "$p" = pnpm-plugin-cf-kernel)
+            if [ "$p" = cf-kernel ]; then chmod +x "$RUNNER_TEMP/kernel-release/$p/src/sync.js" "$RUNNER_TEMP/kernel-release/$p/src/plugin-check.js"; fi
             (cd "$RUNNER_TEMP/kernel-release/$p" && pnpm publish --registry=https://npm.pkg.github.com --access public --no-git-checks --tag candidate)
           done
           for p in cf-kernel pnpm-plugin-cf-kernel; do

@@ -20,3 +20,12 @@ test("existing or ambiguous registry versions block the entire pair",()=>{
   assert.doesNotThrow(()=>checkRegistryPair([404,404]));
   for(const pair of [[200,404],[404,200],[403,404],[200,200],[500,404]])assert.throws(()=>checkRegistryPair(pair));
 });
+
+test("release checks reject missing packaged executable",async()=>{
+ const tmp=await mkdtemp(join(tmpdir(),"release-executable-"));
+ try{
+  const root=join(tmp,"release"),version=await preparePackages(process.cwd(),root);
+  await rm(join(root,"cf-kernel/src/plugin-check.js"));
+  await assert.rejects(checkRelease(root,version));
+ }finally{await rm(tmp,{recursive:true,force:true});}
+});
