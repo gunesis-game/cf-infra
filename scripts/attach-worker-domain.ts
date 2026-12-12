@@ -1,4 +1,5 @@
 import {resolve} from "node:path";
+import {assertLiveAdmission} from "./cost-admission.ts";
 import {pathToFileURL} from "node:url";
 import {client,validateAccess} from "./deploy-worker.ts";
 import type {API} from "./deploy-worker.ts";
@@ -30,6 +31,7 @@ export async function attachDomain(api:API,account:string,name:string,hostname:s
   await api.put("workers/domains",{hostname,service:name,zone_id:zoneId,enabled:true,previews_enabled:false});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+  assertLiveAdmission("domain-attachment");
   await attachDomain(client(),process.env.CF_ACCOUNT_ID??"",process.env.WORKER_NAME??"",process.env.ACCESS_HOSTNAME??"",process.env.ACCESS_POLICY??"",process.env.CF_ZONE_ID??"");
   console.log("Protected custom domain configured");
 }

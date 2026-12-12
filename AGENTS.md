@@ -24,7 +24,7 @@ The account has the **Workers Paid plan ($5 USD/month)**. Its paid-only features
 
 ### Cost admission (mandatory)
 
-Before activating usage-generating resources, establish enforceable account-wide daily and billing-period ceilings, including external workloads. An inventory or analytics snapshot, per-invocation guard, or product spending policy does not prove the 50% usage ceiling. Existing billing spending policies may be inspected read-only, never modified without explicit owner authorization. Keep live deployment and domain attachment disabled until admission is established.
+Before activating usage-generating resources, establish enforceable account-wide daily and billing-period ceilings, including external workloads. An inventory or analytics snapshot, per-invocation guard, or product spending policy does not prove the 50% usage ceiling. Existing billing spending policies may be inspected read-only, never modified without explicit owner authorization. Keep live deployment and domain attachment disabled until admission is established. The live command entrypoints and shared Worker API mutation client must also fail closed; never introduce a confirmation flag or estimated-usage override.
 
 ### Exceptions require authorization
 

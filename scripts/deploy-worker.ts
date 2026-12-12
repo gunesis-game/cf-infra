@@ -1,4 +1,5 @@
 import {readFile,readdir,lstat} from "node:fs/promises";
+import {assertLiveAdmission} from "./cost-admission.ts";
 import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {createHash} from "node:crypto";
@@ -88,6 +89,7 @@ export function client():API{
   const account=process.env.CF_ACCOUNT_ID,token=process.env.CF_INFRA_TOKEN;
   if(!account||! /^[a-f0-9]{32}$/.test(account)||!token)throw Error("Cloudflare configuration required");
   async function call<T>(method:string,path:string,body?:unknown):Promise<T>{
+    if(method!=="GET")assertLiveAdmission("worker-upload");
     const form=body instanceof FormData;
     const response=await fetch("https://api.cloudflare.com/client/v4/"+(path.startsWith("zones/")||path.startsWith("zones?")?path:"accounts/"+account+"/"+path),{method,headers:{Authorization:"Bearer "+token,...(form?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:form?body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(30000)});
     const result=await response.json();
@@ -98,6 +100,7 @@ export function client():API{
   return {get:path=>call("GET",path),put:(path,body)=>call("PUT",path,body),post:(path,body)=>call("POST",path,body)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+  assertLiveAdmission("worker-upload");
   if(!process.argv[2]||!(await lstat(process.argv[2])).isDirectory())throw Error("Prepared module directory required");
   await deploy(client(),process.env.WORKER_NAME??"",process.env.ACCESS_HOSTNAME??"",process.env.ACCESS_POLICY??"",await readModules(process.argv[2]));
   console.log("Worker uploaded; public domain attachment is a separate step");
