@@ -8,10 +8,28 @@ export function classifyBillingRecords(rows:unknown[]){
  const groups=new Map<string,Group>();
  const seen=new Set<string>();
  let unclassifiedRecords=0;
+ const rejectionCounts:Record<string,number>={};
+ const count=(code:string)=>{rejectionCounts[code]=(rejectionCounts[code]??0)+1;};
+ const labelReason=(v:unknown)=>v===undefined?"missing":v===null?"null":typeof v!=="string"?"type":v===""?"empty":!safeLabel(v)?"unsafe":null;
+ const dateReason=(v:unknown)=>v===undefined?"missing":v===null?"null":typeof v!=="string"?"type":!date(v)?Number.isFinite(Date.parse(v))?"unsupported-format":"invalid-date":null;
+ const quantityReason=(v:unknown)=>v===undefined?"missing":v===null?"null":typeof v!=="number"?"type":!quantity(v)?"out-of-range":null;
  for(const raw of rows){
-  if(!raw||typeof raw!=="object"){unclassifiedRecords++;continue;}
+  if(!raw||typeof raw!=="object"||Array.isArray(raw)){unclassifiedRecords++;count("record.type");continue;}
   const r=raw as Record<string,unknown>;
-  if(!safeLabel(r.ServiceName)||!safeLabel(r.ConsumedUnit)||!safeLabel(r.PricingUnit)||!date(r.BillingPeriodStart)||!date(r.ChargePeriodStart)||!date(r.ChargePeriodEnd)||Date.parse(r.ChargePeriodStart)>=Date.parse(r.ChargePeriodEnd)||!quantity(r.ConsumedQuantity)||!quantity(r.PricingQuantity)||typeof r.SubscriptionId!=="string"||!(r.ZoneId===null||typeof r.ZoneId==="string")){unclassifiedRecords++;continue;}
+  // Fixed field names and reason codes only; never log provider values.
+  const checks=[
+   ["ServiceName",labelReason(r.ServiceName)],["ConsumedUnit",labelReason(r.ConsumedUnit)],["PricingUnit",labelReason(r.PricingUnit)],
+   ["BillingPeriodStart",dateReason(r.BillingPeriodStart)],["ChargePeriodStart",dateReason(r.ChargePeriodStart)],["ChargePeriodEnd",dateReason(r.ChargePeriodEnd)],
+   ["ConsumedQuantity",quantityReason(r.ConsumedQuantity)],["PricingQuantity",quantityReason(r.PricingQuantity)],
+   ["SubscriptionId",r.SubscriptionId===undefined?"missing":r.SubscriptionId===null?"null":typeof r.SubscriptionId!=="string"?"type":null],
+   ["ZoneId",r.ZoneId===undefined?"missing":r.ZoneId!==null&&typeof r.ZoneId!=="string"?"type":null],
+   ["ChargePeriod",date(r.ChargePeriodStart)&&date(r.ChargePeriodEnd)&&Date.parse(r.ChargePeriodStart)>=Date.parse(r.ChargePeriodEnd)?"invalid-order":null]
+  ];
+  let rejected=false;
+  for(const [field,reason] of checks){if(reason){count(field+"."+reason);rejected=true;}}
+  if(rejected){unclassifiedRecords++;continue;}
+  // Retain the original validation boundary independently of diagnostics.
+  if(!safeLabel(r.ServiceName)||!safeLabel(r.ConsumedUnit)||!safeLabel(r.PricingUnit)||!date(r.BillingPeriodStart)||!date(r.ChargePeriodStart)||!date(r.ChargePeriodEnd)||Date.parse(r.ChargePeriodStart)>=Date.parse(r.ChargePeriodEnd)||!quantity(r.ConsumedQuantity)||!quantity(r.PricingQuantity)||typeof r.SubscriptionId!=="string"||!(r.ZoneId===null||typeof r.ZoneId==="string")){unclassifiedRecords++;count("record.validation-mismatch");continue;}
   const period=new Date(r.BillingPeriodStart).toISOString();
   const key=JSON.stringify([r.ServiceName,r.ConsumedUnit,r.PricingUnit,period]);
   const identity=JSON.stringify([key,r.SubscriptionId,r.ZoneId,new Date(r.ChargePeriodStart).toISOString(),new Date(r.ChargePeriodEnd).toISOString()]);
@@ -19,6 +37,8 @@ export function classifyBillingRecords(rows:unknown[]){
   g.records++;
   // Duplicate interval/dimension records may represent distinct hidden SKUs.
   // Without a stable metric identifier, refuse to aggregate that group.
+  if(seen.has(identity))count("group.duplicate-interval");
+  if(g.status!=="unknown"&&(!quantity((g.consumedQuantity??0)+r.ConsumedQuantity)||!quantity((g.pricingQuantity??0)+r.PricingQuantity)))count("group.quantity-overflow");
   if(seen.has(identity)||g.status==="unknown"||!quantity((g.consumedQuantity??0)+r.ConsumedQuantity)||!quantity((g.pricingQuantity??0)+r.PricingQuantity)){
    g.status="unknown";g.consumedQuantity=null;g.pricingQuantity=null;
   }else{
@@ -29,5 +49,5 @@ export function classifyBillingRecords(rows:unknown[]){
   g.explicitZeroConsumption=g.status==="recorded-only"&&g.consumedQuantity===0;
   groups.set(key,g);
  }
- return {status:"diagnostic-only",groups:[...groups.values()].sort((a,b)=>JSON.stringify([a.service,a.unit,a.pricingUnit,a.period]).localeCompare(JSON.stringify([b.service,b.unit,b.pricingUnit,b.period]),"en")),unclassifiedRecords,quotaMapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
+ return {status:"diagnostic-only",groups:[...groups.values()].sort((a,b)=>JSON.stringify([a.service,a.unit,a.pricingUnit,a.period]).localeCompare(JSON.stringify([b.service,b.unit,b.pricingUnit,b.period]),"en")),unclassifiedRecords,rejectionCounts,quotaMapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
 }
