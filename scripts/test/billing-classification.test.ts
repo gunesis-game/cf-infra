@@ -20,7 +20,7 @@ test("billing classification refuses ambiguous duplicate records and invalid inp
 test("billing rejection diagnostics count every failing field without exposing values",()=>{
  const r=classifyBillingRecords([{...row,ServiceName:"ghp_privatefixture",ConsumedUnit:"",PricingUnit:null,ZoneId:undefined,ChargePeriodStart:"2026-12-01T00:00:00+00:00",ConsumedQuantity:-1,PricingQuantity:"privatefixture"},null]);
  assert.equal(r.unclassifiedRecords,2);
- assert.deepEqual(r.rejectionCounts,{"ServiceName.unsafe":1,"PricingUnit.null":1,"ChargePeriodStart.unsupported-format":1,"ConsumedQuantity.out-of-range":1,"PricingQuantity.type":1,"record.type":1});
+ assert.deepEqual(r.rejectionCounts,{"ServiceName.unsafe":1,"ServiceName.unsafe.potential-credential":1,"PricingUnit.null":1,"ChargePeriodStart.unsupported-format":1,"ConsumedQuantity.out-of-range":1,"PricingQuantity.type":1,"record.type":1});
  assert.ok(!JSON.stringify(r).includes("privatefixture"));assert.equal(r.admission,"blocked");
 });
 test("billing diagnostics distinguish invalid dates, reversed intervals and duplicate groups",()=>{
@@ -45,5 +45,35 @@ test("missing and null zone IDs share a conservative duplicate identity",()=>{
 });
 test("optional field handling does not permit missing units, empty pricing units or invalid zones",()=>{
  const r=classifyBillingRecords([{...row,ConsumedUnit:undefined},{...row,PricingUnit:""},{...row,ZoneId:42},{...row,ServiceName:"https://example.com/private"}]);
- assert.equal(r.unclassifiedRecords,4);assert.deepEqual(r.rejectionCounts,{"ConsumedUnit.missing":1,"PricingUnit.empty":1,"ZoneId.type":1,"ServiceName.unsafe":1});
+ assert.equal(r.unclassifiedRecords,4);assert.deepEqual(r.rejectionCounts,{"ConsumedUnit.missing":1,"PricingUnit.empty":1,"ZoneId.type":1,"ServiceName.unsafe":1,"ServiceName.unsafe.unsupported-punctuation":1});
+});
+
+test("service label subreasons are fixed, overlapping and private",()=>{
+ const fixtures=[
+  ["X".repeat(81),["excessive-length"]],
+  ["Workers: privatefixture",["unsupported-punctuation"]],
+  [" Workers",["invalid-start"]],
+  ["Workers\tprivatefixture",["control-character"]],
+  ["Workers \u00e9",["non-ascii"]],
+  ["github_pat_privatefixture",["potential-credential"]],
+  ["Workers "+"ab".repeat(12),["identifier-like"]],
+  ["!ghp_privatefixture\n\u00e9",["invalid-start","unsupported-punctuation","control-character","non-ascii","potential-credential"]]
+ ] as const;
+ for(const [label,reasons] of fixtures){
+  const r=classifyBillingRecords([{...row,ServiceName:label}]);
+  assert.equal(r.unclassifiedRecords,1);assert.equal(r.groups.length,0);
+  assert.deepEqual(r.rejectionCounts,Object.fromEntries([["ServiceName.unsafe",1],...reasons.map(reason=>["ServiceName.unsafe."+reason,1])]));
+  assert.ok(!JSON.stringify(r).includes(label));assert.ok(!JSON.stringify(r).includes("privatefixture"));
+  assert.equal(r.confirmedHeadroom,null);assert.equal(r.admission,"blocked");
+ }
+});
+test("service label diagnostics preserve the original acceptance boundary",()=>{
+ const original=(v:string)=>/^[A-Za-z0-9][A-Za-z0-9 ._()/-]{0,79}$/.test(v)&&!/gh[pousr]_|github_pat_|[a-f0-9]{24,}/i.test(v);
+ const labels=["A","A".repeat(80),"A".repeat(81),"Workers (first 10M) / ms._-","A\n","A\r","A\r\n","ghp_fixture","a".repeat(24)];
+ for(let i=0;i<256;i++){const c=String.fromCharCode(i);labels.push(c+"Workers","Workers"+c,"Workers"+c+"X");}
+ for(const label of labels){
+  const r=classifyBillingRecords([{...row,ServiceName:label}]);
+  assert.equal(r.unclassifiedRecords,original(label)?0:1);
+  if(original(label))assert.deepEqual(r.rejectionCounts,{});
+ }
 });

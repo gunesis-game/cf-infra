@@ -2,6 +2,18 @@
 // Report exact safe label/unit combinations; never infer a quota mapping.
 type Group={service:string;unit:string;unitMeaning:"explicit"|"implicit-unverified";pricingUnit:string;period:string;records:number;consumedQuantity:number|null;pricingQuantity:number|null;explicitZeroConsumption:boolean;status:"recorded-only"|"unknown"};
 const safeLabel=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9 ._()/-]{0,79}$/.test(v)&&!/gh[pousr]_|github_pat_|[a-f0-9]{24,}/i.test(v);
+// Only diagnose rejected labels; safeLabel remains the acceptance authority.
+const unsafeLabelReasons=(v:string):string[]=>{
+ const reasons:string[]=[];
+ if(v.length>80)reasons.push("excessive-length");
+ if(!/^[A-Za-z0-9]/.test(v))reasons.push("invalid-start");
+ if(/[\x00-\x1f\x7f]/.test(v))reasons.push("control-character");
+ if(/[^\x00-\x7f]/.test(v))reasons.push("non-ascii");
+ if(/[\x20-\x7e]/.test(v.replace(/[A-Za-z0-9 ._()/-]/g,"")))reasons.push("unsupported-punctuation");
+ if(/gh[pousr]_|github_pat_/i.test(v))reasons.push("potential-credential");
+ if(/[a-f0-9]{24,}/i.test(v))reasons.push("identifier-like");
+ return reasons.length?reasons:["other"];
+};
 const quantity=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER;
 const date=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v)&&Number.isFinite(Date.parse(v));
 export function classifyBillingRecords(rows:unknown[]){
@@ -31,6 +43,10 @@ export function classifyBillingRecords(rows:unknown[]){
   ];
   let rejected=false;
   for(const [field,reason] of checks){if(reason){count(field+"."+reason);rejected=true;}}
+  // Preserve aggregate unsafe counts; subreasons may overlap.
+  if(typeof r.ServiceName==="string"&&r.ServiceName!==""&&!safeLabel(r.ServiceName)){
+   for(const reason of unsafeLabelReasons(r.ServiceName))count("ServiceName.unsafe."+reason);
+  }
   if(rejected){unclassifiedRecords++;continue;}
   // Retain the validation boundary independently of diagnostics.
   if(!safeLabel(r.ServiceName)||!(r.ConsumedUnit===""||safeLabel(r.ConsumedUnit))||!safeLabel(r.PricingUnit)||!date(r.BillingPeriodStart)||!date(r.ChargePeriodStart)||!date(r.ChargePeriodEnd)||Date.parse(r.ChargePeriodStart)>=Date.parse(r.ChargePeriodEnd)||!quantity(r.ConsumedQuantity)||!quantity(r.PricingQuantity)||typeof r.SubscriptionId!=="string"||!(r.ZoneId===undefined||r.ZoneId===null||typeof r.ZoneId==="string")){unclassifiedRecords++;count("record.validation-mismatch");continue;}
