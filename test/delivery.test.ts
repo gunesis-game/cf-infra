@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -34,7 +35,7 @@ function setup(t: TestContext, { dryRun = false } = {}) {
     installer,
     new ContractChecker(fixtures.contractDir),
     new WorkerBuilder(fixtures.hostDir),
-    dryRun ? undefined : new WorkerPlatform(new CloudflareApi('acc', 'token', cloudflare.fetch), 'cf-infra apps'),
+    dryRun ? undefined : new WorkerPlatform(cloudflare, 'cf-infra-apps'),
     buildId,
   ).run();
   return { cloudflare, installs, run };
@@ -42,10 +43,10 @@ function setup(t: TestContext, { dryRun = false } = {}) {
 
 test('delivers a compliant app behind Access, and does nothing the second time', async (t) => {
   const { cloudflare, installs, run } = setup(t);
-  assert.deepEqual(await run(), [{ subject: '@gunesis-game/demo@1.0.0', status: 'delivered', details: ['https://demo.org.workers.dev'] }]);
+  assert.deepEqual(await run(), [{ subject: '@gunesis-game/demo@1.0.0', status: 'delivered', details: ['https://cf-infra-demo.org.workers.dev'] }]);
   // Access comes before the URL.
-  assert.deepEqual(cloudflare.changes, ['POST /storage/kv/namespaces', 'PUT /workers/scripts/demo', 'POST /access/apps', 'POST /workers/scripts/demo/subdomain']);
-  assert.deepEqual(cloudflare.access[0].destinations, [{ type: 'worker', worker_id: 'id-demo' }]);
+  assert.deepEqual(cloudflare.changes, ['POST /storage/kv/namespaces', 'PUT /workers/scripts/cf-infra-demo', 'POST /access/apps', 'POST /workers/scripts/cf-infra-demo/subdomain']);
+  assert.deepEqual(cloudflare.access[0].destinations, [{ type: 'worker', worker_id: 'id-cf-infra-demo' }]);
   assert.deepEqual(cloudflare.access[0].policies, [{ id: 'p1', precedence: 1 }]);
   const metadata = await cloudflare.metadata();
   assert.ok(cloudflare.uploads[0].has(metadata.main_module));
@@ -58,7 +59,7 @@ test('delivers a compliant app behind Access, and does nothing the second time',
   assert.equal((await run('b2'))[0].status, 'delivered');
   cloudflare.packages.demo = '1.1.0';
   assert.equal((await run('b2'))[0].subject, '@gunesis-game/demo@1.1.0');
-  assert.deepEqual(cloudflare.changes, ['PUT /workers/scripts/demo', 'PUT /workers/scripts/demo']);
+  assert.deepEqual(cloudflare.changes, ['PUT /workers/scripts/cf-infra-demo', 'PUT /workers/scripts/cf-infra-demo']);
 });
 
 test('repairs missing protection of an unchanged app', async (t) => {
@@ -86,16 +87,21 @@ test('changes nothing in a dry run', async (t) => {
 
 test('uploads nothing without the Access policy', async (t) => {
   const { cloudflare, run } = setup(t);
-  for (const policies of [[], [{ id: 'p', name: 'cf-infra apps', decision: 'bypass' }]]) {
+  for (const policies of [
+    [],
+    [{ ...cloudflare.policies[0], decision: 'bypass' }],
+    [{ ...cloudflare.policies[0], include: [{ everyone: {} }] }],
+    [{ ...cloudflare.policies[0], require: [] }],
+  ]) {
     cloudflare.policies = policies;
-    assert.match((await run())[0].details[0], /no reusable Access policy named "cf-infra apps"/);
+    assert.match((await run())[0].details[0], /no Google-only reusable Access policy named "cf-infra-apps"/);
   }
   assert.deepEqual(cloudflare.changes, []);
 });
 
 test('never takes over a Worker it does not own, and stops at the limit', async (t) => {
   const { cloudflare, run } = setup(t);
-  cloudflare.scripts.push({ id: 'demo', tag: 'x', tags: [], enabled: true });
+  cloudflare.scripts.push({ id: 'cf-infra-demo', tag: 'x', tags: [], enabled: true });
   assert.match((await run())[0].details[0], /already exists and does not belong/);
   cloudflare.scripts.splice(0, 1, ...Array.from({ length: 25 }, (_, i) => ({ id: `w${i}`, tag: `${i}`, tags: [], enabled: true })));
   assert.match((await run())[0].details[0], /already has 25 Workers/);
@@ -108,8 +114,35 @@ test('reports Workers whose package is gone, without deleting them', async (t) =
   cloudflare.packages = {};
   cloudflare.changes.length = 0;
   const outcomes = await run();
-  assert.deepEqual(outcomes.map(({ subject, status }) => [subject, status]), [['demo', 'orphaned']]);
+  assert.deepEqual(outcomes.map(({ subject, status }) => [subject, status]), [['cf-infra-demo', 'orphaned']]);
   assert.equal(new Report(outcomes).failed(), false);
+  assert.deepEqual(cloudflare.changes, []);
+});
+
+test('the real client never writes while cost admission is blocked', async () => {
+  const cloudflare = new FakeCloudflare();
+  const api = new CloudflareApi('acc', 'token', cloudflare.fetch);
+  assert.deepEqual(await api.call('GET', '/workers/scripts'), []);
+  for (const method of ['POST', 'PUT'] as const) await assert.rejects(api.call(method, '/workers/scripts/x', {}), /Cost admission blocked/);
+  assert.deepEqual(cloudflare.changes, []);
+});
+
+test('a live run stops at cost admission before it needs any credentials', () => {
+  const { status, stderr } = spawnSync(process.execPath, ['--experimental-vm-modules', '--experimental-import-meta-resolve', join(import.meta.dirname, '../deliver.ts')], {
+    encoding: 'utf8', env: { ...process.env, CF_INFRA_TOKEN: 'test-only-fake', CONFIRM: 'true', COST_APPROVED: 'true' },
+  });
+  assert.equal(status, 1);
+  assert.match(stderr, /Cost admission blocked/);
+});
+
+test('refuses an Access application that is less strict than its own', async (t) => {
+  const { cloudflare, run } = setup(t);
+  await run();
+  cloudflare.changes.length = 0;
+  for (const change of [{ allowed_idps: [] }, { allowed_idps: ['google'], policies: [{ id: 'other' }] }]) {
+    Object.assign(cloudflare.access[0], change);
+    assert.match((await run())[0].details[0], /review it by hand/);
+  }
   assert.deepEqual(cloudflare.changes, []);
 });
 

@@ -20,7 +20,7 @@ export class Delivery {
   readonly #platform: WorkerPlatform | undefined;
   /** Identifies this repository's host, builder and contract version. */
   readonly #buildId: string;
-  readonly #ownTag = 'cf-infra';
+  readonly #ownTag = 'cf-infra-managed';
   /** Half of the 50 custom Access applications on the free plan, the tightest limit per app. */
   readonly #workerLimit = 25;
 
@@ -71,7 +71,7 @@ export class Delivery {
       if (entry === undefined) return { subject, status: 'not compliant', details: problems };
       if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(workerName)) throw new Error(`"${workerName}" cannot be the name of a Worker`);
       const modules = this.#builder.build(root, entry);
-      if (!this.#platform) return { subject, status: 'compliant', details: [`${modules.size} modules; not delivered in a dry run`] };
+      if (!this.#platform) return { subject, status: 'compliant', details: [`${modules.size} modules; nothing was uploaded`] };
       if (existing && !owned) throw new Error(`the Worker ${workerName} already exists and does not belong to this package`);
       if (!existing && workers.size >= this.#workerLimit) throw new Error(`the account already has ${workers.size} Workers, the limit for staying far below the free plan`);
       const tags = [this.#ownTag, this.#packageTag(release.name), buildTag];
@@ -90,7 +90,7 @@ export class Delivery {
   }
 
   #workerName(packageName: string): string {
-    return packageName.slice(packageName.indexOf('/') + 1);
+    return `cf-infra-${packageName.slice(packageName.indexOf('/') + 1)}`;
   }
 
   #packageTag(packageName: string): string {

@@ -5,7 +5,9 @@ export class FakeCloudflare {
   readonly scripts: { id: string; tag: string; tags: string[]; enabled: boolean }[] = [];
   readonly access: any[] = [];
   readonly namespaces: { id: string; title: string }[] = [];
-  policies: object[] = [{ id: 'p1', name: 'cf-infra apps', decision: 'allow' }];
+  policies: object[] = [{
+    id: 'p1', name: 'cf-infra-apps', decision: 'allow', include: [{ email: { email: 'a@example.test' } }], require: [{ login_method: { id: 'google' } }], exclude: [],
+  }];
   packages: Record<string, string> = {};
 
   readonly fetch = (async (url: string, init: RequestInit = {}) => {
@@ -24,12 +26,23 @@ export class FakeCloudflare {
       : Response.json({ success: true, errors: [], result });
   }) as typeof fetch;
 
+  /** The same methods as CloudflareApi, without its cost admission, so that tests can cover the writes. */
+  async call(method: string, path: string, body?: object): Promise<any> {
+    if (method !== 'GET') this.changes.push(`${method} ${path}`);
+    return this.#answer(method, path, body && !(body instanceof FormData) ? JSON.stringify(body) : body);
+  }
+
+  async list(path: string): Promise<any[]> {
+    return this.call('GET', path);
+  }
+
   async #answer(method: string, path: string, body: unknown): Promise<unknown> {
     const json = typeof body === 'string' ? JSON.parse(body) : undefined;
     const [, name, part] = /^\/workers\/scripts\/([^/]+)(\/subdomain)?$/.exec(path) ?? [];
     const script = this.scripts.find(({ id }) => id === name);
     if (path === '/workers/scripts') return this.scripts;
     if (path === '/workers/subdomain') return { subdomain: 'org' };
+    if (path === '/access/identity_providers') return [{ id: 'google', name: 'Google', type: 'google' }];
     if (path === '/access/policies') return this.policies;
     if (path === '/access/apps') return method === 'GET' ? this.access : this.#added(this.access, json);
     if (path === '/storage/kv/namespaces') return method === 'GET' ? this.namespaces : this.#added(this.namespaces, { ...json, id: 'n1' });

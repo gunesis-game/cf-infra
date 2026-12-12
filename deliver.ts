@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { assertLiveAdmission } from './scripts/cost-admission.ts';
 import { AppInstaller } from './src/app-installer.ts';
 import { BuildId } from './src/build-id.ts';
 import { CloudflareApi } from './src/cloudflare-api.ts';
@@ -14,6 +15,7 @@ import { WorkerBuilder } from './src/worker-builder.ts';
 import { WorkerPlatform } from './src/worker-platform.ts';
 
 const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean', default: false } } });
+if (!values['dry-run']) assertLiveAdmission('worker-upload');
 const required = (name: string): string => {
   const value = process.env[name];
   if (!value) throw new Error(`the environment variable ${name} is not set`);
@@ -23,7 +25,7 @@ const required = (name: string): string => {
 const contractDir = dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')));
 const platform = values['dry-run']
   ? undefined
-  : new WorkerPlatform(new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch), 'cf-infra apps');
+  : new WorkerPlatform(new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch), 'cf-infra-apps');
 
 const delivery = new Delivery(
   new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch),

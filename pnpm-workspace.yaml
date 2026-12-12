@@ -1,4 +1,3 @@
-# The same supply-chain rules the contract package enforces on apps. Also used to install each app.
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@gunesis-game/*'

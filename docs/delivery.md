@@ -19,9 +19,21 @@ Nothing of the contract is copied here. Its version is pinned in `package.json`;
 3. **Install** (`src/app-installer.ts`): in a temporary folder, under this repository's supply-chain rules, without package scripts and without the Cloudflare token.
 4. **Check** (`src/contract-checker.ts`): run the contract package's own pnpm hook on a copy of the published package. A package with neither a `./bootstrap` export nor `config/cf-infra.json` is not an app, and is ignored. The hook repairs what it can, so an `exports` field that it would change is also a failure.
 5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler, so the app and its dependencies must be ES modules, without `cloudflare:` imports, import attributes or computed dynamic imports.
-6. **Deliver** (`src/worker-platform.ts`): KV namespace, upload, Access application, and only then the URL.
+6. **Deliver** (`src/worker-platform.ts`), **blocked by [cost admission](cost-admission.md)**: KV namespace, upload, Access application, and only then the URL.
 
 App code is never run in a workflow: it is only read, parsed and uploaded.
+
+Steps 1 and 3 to 5 run today, with `deliver --dry-run` in a job without Cloudflare credentials. Without a Cloudflare account to compare with, step 2 is skipped and every package is checked each time.
+
+Step 6 is refused in three places: the workflow job is disabled, `deliver.ts` stops before it reads any credentials, and `src/cloudflare-api.ts` refuses every write. All use `scripts/cost-admission.ts`, which has no override. Tests cover step 6 with an in-memory account.
+
+## Access
+
+Delivery uses only the existing Google provider and the reusable policy `cf-infra-apps`, which the owner creates with the **Setup Access policy** workflow. It never creates or changes either. An existing Access application that differs from what delivery would create stops the delivery of that app.
+
+## Custom domains
+
+`scripts/attach-worker-domain.ts` and `scripts/deploy-worker.ts`, whose API client it shares, predate this design. They expect a Worker that verifies the Access token itself, with `ACCESS_ISSUER` and `ACCESS_AUDIENCE` bindings and no workers.dev URL. They refuse the Workers built here, which rely on the identity that Access gives the Worker. Both stay blocked by cost admission; adapt or remove them when custom domains are needed.
 
 ## The host
 
@@ -52,7 +64,8 @@ Limits read from the Cloudflare docs on 2026-12-12. Nothing here needs a paid fe
 
 - KV usage is the one limit that an app can exceed. On the paid plan there is no hard stop, and counting it would itself cost KV writes, so check an app's writes before publishing it.
 - If the account returns to the free plan, remove `limits` from the upload metadata.
-- A daily run of an unchanged registry makes only read calls.
+- Today's runs make no Cloudflare calls at all. Once live, a daily run of an unchanged registry makes only read calls.
+- Before cost admission is opened, per-app KV usage and logging need a bound too, not only requests and CPU time.
 
 ## Is the contract enough?
 

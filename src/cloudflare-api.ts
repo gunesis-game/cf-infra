@@ -1,4 +1,6 @@
-/** Calls the Cloudflare API for one account, and fails on every answer that is not a success. */
+import { assertLiveAdmission } from '../scripts/cost-admission.ts';
+
+/** Calls the Cloudflare API for one account, and fails on every answer that is not a success. Writes need cost admission. */
 export class CloudflareApi {
   readonly #account: string;
   readonly #token: string;
@@ -12,6 +14,7 @@ export class CloudflareApi {
 
   /** The path is relative to the account. Objects are sent as JSON. */
   async call(method: 'GET' | 'POST' | 'PUT', path: string, body?: object): Promise<any> {
+    if (method !== 'GET') assertLiveAdmission('worker-upload');
     const headers: Record<string, string> = { authorization: `Bearer ${this.#token}` };
     const form = body instanceof FormData;
     if (body && !form) headers['content-type'] = 'application/json';
@@ -19,6 +22,8 @@ export class CloudflareApi {
       method,
       headers,
       body: form ? body : body && JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
     });
     const answer = await response.json().catch(() => undefined) as { success?: boolean; errors?: { code: number; message: string }[]; result?: unknown } | undefined;
     if (answer?.success === true) return answer.result;

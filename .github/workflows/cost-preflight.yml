@@ -1,0 +1,27 @@
+name: Cloudflare cost preflight (read only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cf-infra-deploy
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - name: Inspect account resource counts and existing spend policies
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
+        run: pnpm exec node scripts/cost-preflight.ts

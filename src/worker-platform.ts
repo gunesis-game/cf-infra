@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { googleProvider, isManagedPolicy } from '../scripts/access.ts';
 import type { CloudflareApi } from './cloudflare-api.ts';
 import type { DeployedWorker } from './deployed-worker.ts';
 
@@ -6,14 +8,14 @@ import type { DeployedWorker } from './deployed-worker.ts';
  * front of it. Every step looks first and only creates what is missing. Nothing is ever deleted.
  */
 export class WorkerPlatform {
-  readonly #api: CloudflareApi;
-  /** A reusable Access policy that a person creates, because it decides who may sign in. */
+  readonly #api: Pick<CloudflareApi, 'call' | 'list'>;
+  /** Created with the Setup Access policy workflow, because the owner decides who may sign in. */
   readonly #policyName: string;
   readonly #compatibilityDate = '2026-12-01';
   /** The free plan's limit, so that an app cannot come to depend on the paid plan. */
   readonly #cpuMs = 10;
 
-  constructor(api: CloudflareApi, policyName: string) {
+  constructor(api: Pick<CloudflareApi, 'call' | 'list'>, policyName: string) {
     this.#api = api;
     this.#policyName = policyName;
   }
@@ -26,7 +28,7 @@ export class WorkerPlatform {
   /** Uploads a new version of the Worker. A new Worker has no URL until it is published. */
   async upload(name: string, modules: Map<string, string>, mainModule: string, tags: string[], message: string): Promise<DeployedWorker> {
     // Checked first, so that a missing policy does not leave a Worker behind that cannot be published.
-    await this.#policy();
+    await this.#access();
     const form = new FormData();
     form.append('metadata', new Blob([JSON.stringify({
       main_module: mainModule,
@@ -46,17 +48,7 @@ export class WorkerPlatform {
 
   /** Puts Access in front of the Worker, and only then gives it a URL. */
   async publish(worker: DeployedWorker): Promise<string> {
-    const apps = await this.#api.list('/access/apps', 100);
-    const isProtected = apps.some(({ destinations }) =>
-      destinations?.some((destination: Record<string, unknown>) => destination.type === 'worker' && destination.worker_id === worker.id));
-    if (!isProtected) {
-      await this.#api.call('POST', '/access/apps', {
-        type: 'self_hosted',
-        name: `cf-infra: ${worker.name}`,
-        destinations: [{ type: 'worker', worker_id: worker.id }],
-        policies: [{ id: await this.#policy(), precedence: 1 }],
-      });
-    }
+    await this.#protect(worker);
     const current = await this.#api.call('GET', `/workers/scripts/${worker.name}/subdomain`);
     if (!current.enabled || current.previews_enabled) {
       await this.#api.call('POST', `/workers/scripts/${worker.name}/subdomain`, { enabled: true, previews_enabled: false });
@@ -65,20 +57,49 @@ export class WorkerPlatform {
     return `https://${worker.name}.${subdomain}.workers.dev`;
   }
 
-  async #namespace(worker: string): Promise<string> {
-    const title = `cf-infra-${worker}`;
+  /** Creates the Access application, or makes sure that the existing one is as strict as a new one. */
+  async #protect(worker: DeployedWorker): Promise<void> {
+    const { google, policy } = await this.#access();
+    const apps = (await this.#api.list('/access/apps', 100)).filter(({ name, destinations }) =>
+      name === worker.name
+      || destinations?.some((destination: Record<string, unknown>) => destination.type === 'worker' && destination.worker_id === worker.id));
+    if (apps.length === 0) {
+      await this.#api.call('POST', '/access/apps', {
+        type: 'self_hosted',
+        name: worker.name,
+        destinations: [{ type: 'worker', worker_id: worker.id }],
+        allowed_idps: [google],
+        auto_redirect_to_identity: true,
+        policies: [{ id: policy, precedence: 1 }],
+      });
+      return;
+    }
+    const [app] = apps;
+    const matches = apps.length === 1
+      && app.type === 'self_hosted'
+      && app.destinations?.length === 1
+      && app.destinations[0].type === 'worker'
+      && app.destinations[0].worker_id === worker.id
+      && isDeepStrictEqual(app.allowed_idps, [google])
+      && isDeepStrictEqual(app.policies?.map(({ id }: { id: string }) => id), [policy]);
+    if (!matches) throw new Error(`the Access application of ${worker.name} was changed or is not unique; review it by hand`);
+  }
+
+  /** The KV namespace has the same name as the Worker. */
+  async #namespace(title: string): Promise<string> {
     const namespaces = await this.#api.list('/storage/kv/namespaces', 100);
     const { id } = namespaces.find((namespace) => namespace.title === title)
       ?? await this.#api.call('POST', '/storage/kv/namespaces', { title });
     return id;
   }
 
-  async #policy(): Promise<string> {
-    const policies = await this.#api.list('/access/policies', 100);
-    const policy = policies.find(({ name }) => name === this.#policyName);
-    if (policy?.decision !== 'allow') {
-      throw new Error(`the account has no reusable Access policy named "${this.#policyName}" with the action Allow, see "Setup" in README.md`);
+  /** The IDs of the existing Google provider and of the approved policy. Never creates or changes either. */
+  async #access(): Promise<{ google: string; policy: string }> {
+    const google = googleProvider(await this.#api.list('/access/identity_providers', 100)).id;
+    const policies = (await this.#api.list('/access/policies', 100)).filter(({ name }) => name === this.#policyName);
+    if (policies.length !== 1 || !isManagedPolicy(policies[0], google)) {
+      throw new Error(`the account has no Google-only reusable Access policy named "${this.#policyName}"; create it with the Setup Access policy workflow`);
     }
-    return policy.id;
+    return { google, policy: policies[0].id };
   }
 }

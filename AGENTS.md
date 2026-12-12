@@ -22,6 +22,10 @@ The account has the **Workers Paid plan ($5 USD/month)**. Its paid-only features
 - Products billed separately from the $5 subscription (for example Containers beyond its included usage, Argo, Load Balancing, paid Access seats) are new costs and need authorization.
 - Never assume the subscription will continue: prefer designs that would still work if the account went back to the Free plan.
 
+### Cost admission (mandatory)
+
+Before activating usage-generating resources, establish enforceable account-wide daily and billing-period ceilings, including external workloads. An inventory or analytics snapshot, per-invocation guard, or product spending policy does not prove the 50% usage ceiling. Existing billing spending policies may be inspected read-only, never modified without explicit owner authorization. Keep live deployment and domain attachment disabled until admission is established. The live command entrypoints and shared Worker API mutation client must also fail closed; never introduce a confirmation flag or estimated-usage override.
+
 ### Exceptions require authorization
 
 An exception is allowed **only when the repository owner explicitly authorizes it** for that specific cost or quota. Before asking, state:
@@ -38,23 +42,37 @@ None.
 
 ## Language and runtime (strict)
 
+- **pnpm 12 only, without exception.** Use pnpm and its own toolchain for all package-management operations, locally, in CI, scripts, workflows, releases, and deployment: installation, dependency management, execution, auditing, packing and publishing.
+- **Never use npm or its associated tooling**, including `npm`, `npx`, `npm exec`, `npm ci`, `npm install`, `npm run`, or `npm publish`, even for bootstrapping pnpm or as a temporary fallback. Do not use alternative package managers either. Bootstrap pnpm using a pnpm-native standalone distribution or the official pnpm setup action, without invoking npm. Use `pnpm exec`, `pnpm dlx` (subject to dependency security rules), `pnpm run`, `pnpm audit`, `pnpm pack` and `pnpm publish` as appropriate.
+- Commit only pnpm lockfiles; reject npm lockfiles and npm/npx command usage in project scripts and workflows. Pin the pnpm version and enforce this rule in CI and the workspace rules.
+- The npm-compatible package format, registry protocol, `.npmrc` configuration and external packages hosted on npmjs are not npm tooling and remain permitted. Native Node.js execution and built-in APIs remain permitted under the runtime rules.
+
 - **Node.js 26 only**, everywhere: packages, scripts and every GitHub Actions job (`node-version: 26`). No other Node version.
 - **Native TypeScript only:** code runs through Node 26's built-in type stripping. **Never add `typescript`** or any other compiler/transpiler (`tsc`, `tsx`, `ts-node`, Babel, etc.) as a dependency.
 - Erasable syntax only: no `enum`, runtime `namespace`, parameter properties, `import =` aliases, decorators or `.tsx`. Use `import type` for types and `.ts` extensions in relative imports. ESM (`"type": "module"`).
 - Node does no type checking, so behaviour is covered by tests (`node:test`).
-- **pnpm 12 only.** Never use npm, npx or another package manager.
-- Code style follows cf-infra-app: one class or interface per file in `src/`, no free functions, no `static`, `#private` fields, collaborators passed to the constructor. `deliver.ts` only connects the classes.
-
+- Code in `src/` follows cf-infra-app's style: one class or interface per file, no free functions, no `static`, `#private` fields, collaborators passed to the constructor. `deliver.ts` only connects the classes.
 
 ## Project overview
 
-`cf-infra` is the **provisioning and CI/CD project for Cloudflare**. It scans GitHub Packages for the npm packages of the organisation that owns this repository, checks each one against the contract, and delivers the compliant ones to Cloudflare. Read [docs/delivery.md](docs/delivery.md) before changing any of it.
+`cf-infra` is the **provisioning and CI/CD project for Cloudflare**. It scans GitHub Packages for the npm packages of the organisation that owns this repository, checks each one against the contract, and builds the compliant ones for delivery to Cloudflare. Read [docs/delivery.md](docs/delivery.md) before changing any of it.
 
 - **The contract lives in [cf-infra-app](https://github.com/gunesis-game/cf-infra-app)**, published as `@gunesis-game/pnpm-plugin-cf-infra`. Never define, copy or extend its interfaces or rules here: use the published package.
 - **Never change cf-infra-app from work on this repository.** If something in it blocks this project, create an issue there.
-- **This repository owns everything that is specific to Cloudflare:** `src/host/` implements the contract's interfaces on Workers, and the rest of `src/` provisions and delivers.
+- **This repository owns everything that is specific to Cloudflare:** `src/host/` implements the contract's interfaces on Workers, the rest of `src/` checks, builds and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
 - **Apps are untrusted input.** Never run their code or package scripts in a workflow, and never give their installation the Cloudflare token.
 - **Access comes first.** A Worker gets a URL only after Cloudflare Access protects it, and the host refuses requests that Access did not authenticate.
+
+## Package registry
+
+Read packages from the organisation-specific endpoint `https://npm.pkg.github.com/gunesis-game/`: external package metadata is proxied by GitHub, while external tarball URLs point directly to npmjs. GitHub Packages needs authentication even for public packages: a token with `read:packages`, kept out of committed configuration. This repository publishes no packages. Do not introduce a new organisation or a Cloudflare registry.
+
+## Zero Trust (mandatory)
+
+- Preserve the existing Google identity provider (type `google`). Discover it by name and type using the Access API; fail if missing or ambiguous. Never create, replace, disable, or modify it.
+- Human Access applications must allow only this provider. Reusable Allow policies must require its login method and explicitly include authorized email identities. Never use Everyone or bypass policies.
+- Do not infer authorized email addresses from repository ownership or account metadata. Require explicit membership supplied by the owner. Machine access requires a separately approved service-token policy.
+- Access policy and application setup must be idempotent, default-deny, and use only reusable policy references. Do not overwrite unmanaged existing policies or applications.
 
 ## Authentication and secrets
 
@@ -82,9 +100,17 @@ None.
 - Use `concurrency:` groups on deploy workflows so two deploys of the same target can't run at once.
 - Destructive operations (deleting zones, records, buckets, databases) need an explicit `workflow_dispatch` input to confirm and should never run on `push`.
 
+## Temporary work and cleanup (mandatory)
+
+- Do not create proofs of concept or validation workflows for functionality already established by official documentation. Consult the documentation and implement directly; investigate experimentally only when behaviour is undocumented or genuinely ambiguous.
+- **All temporary work MUST be cleaned up as soon as a conclusion is reached**, whether the experiment succeeds, fails or is abandoned. Cleanup is part of completing the task, not a separate optional follow-up.
+- Remove temporary POCs, workflows, scripts, test fixtures, branches, generated files, deployments, resources, credentials and configuration created solely for the experiment. Track what was created and verify cleanup; preserve existing or shared resources, and follow the explicit authorization and confirmation rules for destructive operations.
+- Record the conclusion and relevant evidence in the permanent project documentation before removing temporary work. Keep normal production tests, conformance tests and operational workflows; do not confuse these with temporary experiments.
+- If anything cannot be cleaned up safely or due to missing permissions, explicitly report the remaining items and required action. Never claim cleanup is complete while temporary items remain.
+
 ## Making changes
 
 - Look up endpoints in the Cloudflare API docs (https://developers.cloudflare.com/api/) rather than guessing paths or payloads.
 - Validate workflow YAML (e.g. with `actionlint`) before committing when it is available.
-- Run `pnpm run test`.
+- Run `pnpm test`.
 - Keep `README.md` up to date with the list of workflows, their inputs and what they create.

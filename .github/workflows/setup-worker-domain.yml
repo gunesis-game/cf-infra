@@ -1,0 +1,53 @@
+name: Setup protected Worker domain
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: Managed Worker name
+        required: true
+        type: string
+      hostname:
+        description: Existing Access-protected non-apex hostname
+        required: true
+        type: string
+      policy:
+        description: Existing Google-only reusable policy
+        required: true
+        type: string
+      zone_id:
+        description: Active Cloudflare zone ID
+        required: true
+        type: string
+      confirm:
+        description: Confirm live hostname attachment
+        required: true
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: cf-infra-deploy
+  cancel-in-progress: false
+jobs:
+  attach:
+    # Block live domain activation until aggregate cost admission is established.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - name: Validate and attach domain
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
+          WORKER_NAME: ${{ inputs.worker }}
+          ACCESS_HOSTNAME: ${{ inputs.hostname }}
+          ACCESS_POLICY: ${{ inputs.policy }}
+          CF_ZONE_ID: ${{ inputs.zone_id }}
+        run: pnpm exec node scripts/attach-worker-domain.ts
