@@ -42,7 +42,11 @@ const characterCategories=(v:string):Set<string>=>{
 };
 const quantity=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER;
 const date=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v)&&Number.isFinite(Date.parse(v));
-export function classifyBillingRecords(rows:unknown[]){
+export function classifyBillingRecords(rows:unknown[],asOf?:Date){
+ const clock=asOf?.getTime();
+ const reference=clock!==undefined&&Number.isFinite(clock)?clock:null;
+ let earliest:number|null=null,latest:number|null=null,oldestDimensionEnd:number|null=null;
+ let gapCount=0,dimensionsWithGaps=0,dimensionsStartingLate=0,futureEndRecords=0;
  const groups=new Map<string,Group>();
  const seen=new Set<string>();
  const intervals=new Map<string,{group:Group;start:number;end:number}[]>();
@@ -83,6 +87,9 @@ export function classifyBillingRecords(rows:unknown[]){
   const key=JSON.stringify([r.ServiceName,r.ConsumedUnit,r.PricingUnit,period]);
   const dimension=JSON.stringify([key,r.SubscriptionId,r.ZoneId??null]);
   const start=Date.parse(r.ChargePeriodStart),end=Date.parse(r.ChargePeriodEnd);
+  earliest=earliest===null?start:Math.min(earliest,start);
+  latest=latest===null?end:Math.max(latest,end);
+  if(reference!==null&&end>reference)futureEndRecords++;
   const identity=JSON.stringify([dimension,start,end]);
   const g=groups.get(key)??{service:r.ServiceName,unit:r.ConsumedUnit,unitMeaning:r.ConsumedUnit===""?"implicit-unverified":"explicit",pricingUnit:r.PricingUnit,period,records:0,consumedQuantity:0,pricingQuantity:0,explicitZeroConsumption:false,status:"recorded-only"};
   g.records++;
@@ -115,7 +122,10 @@ export function classifyBillingRecords(rows:unknown[]){
  for(const list of intervals.values()){
   list.sort((a,b)=>a.start-b.start||a.end-b.end);
   let maxEnd=-Infinity;
+  let hasGap=false;
+  if(list[0].start>Date.parse(list[0].group.period))dimensionsStartingLate++;
   for(const {group,start,end} of list){
+   if(maxEnd!==-Infinity&&start>maxEnd){gapCount++;hasGap=true;}
    if(start<maxEnd){
     chargePeriodIntegrity.overlappingIntervals++;
     count("group.overlapping-interval");
@@ -123,7 +133,24 @@ export function classifyBillingRecords(rows:unknown[]){
    }else if(start===maxEnd)chargePeriodIntegrity.adjacentIntervals++;
    maxEnd=Math.max(maxEnd,end);
   }
+  if(hasGap)dimensionsWithGaps++;
+  oldestDimensionEnd=oldestDimensionEnd===null?maxEnd:Math.min(oldestDimensionEnd,maxEnd);
  }
+ // Boundary age is not provider publication latency. Future ends and missing
+ // observations cannot establish freshness; no billing end is inferred.
+ const iso=(value:number|null)=>value===null?null:new Date(value).toISOString();
+ const age=(value:number|null)=>reference===null||value===null||value>reference||futureEndRecords>0?null:reference-value;
+ const temporalCoverage={
+  status:intervals.size?"observed-only":"unknown",
+  asOf:iso(reference),observedDimensions:intervals.size||null,
+  earliestChargeStart:iso(earliest),latestChargeEnd:iso(latest),
+  oldestDimensionLatestChargeEnd:iso(oldestDimensionEnd),
+  internalGaps:intervals.size?gapCount:null,dimensionsWithInternalGaps:intervals.size?dimensionsWithGaps:null,
+  dimensionsStartingAfterBillingStart:intervals.size?dimensionsStartingLate:null,
+  futureChargeEndRecords:reference!==null&&intervals.size?futureEndRecords:null,
+  latestBoundaryAgeMs:age(latest),oldestDimensionBoundaryAgeMs:age(oldestDimensionEnd),
+  completeBillingCoverage:null,providerReportingDelayMs:null
+ } as const;
  const sorted=[...groups.values()].sort((a,b)=>JSON.stringify([a.service,a.unit,a.pricingUnit,a.period]).localeCompare(JSON.stringify([b.service,b.unit,b.pricingUnit,b.period]),"en"));
- return {status:"diagnostic-only",groups:sorted,metrics:identifyRecordedMetrics(sorted,unclassifiedRecords),unclassifiedRecords,rejectionCounts,observations,chargePeriodIntegrity,quotaMapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
+ return {status:"diagnostic-only",groups:sorted,metrics:identifyRecordedMetrics(sorted,unclassifiedRecords),unclassifiedRecords,rejectionCounts,observations,chargePeriodIntegrity,temporalCoverage,quotaMapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
 }

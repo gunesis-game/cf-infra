@@ -29,7 +29,7 @@ export async function inspectBillableCatalog(api:Reader,serviceNames:readonly st
  }
  return {...base,status:"diagnostic-only",metricCount:ids.size,uniqueNameMatchRecords:unique,ambiguousNameMatchRecords:ambiguous,unmatchedRecords:unmatched,reason:"name-comparison-only"} as const;
 }
-export async function inspectBillableUsage(api:Reader){
+export async function inspectBillableUsage(api:Reader,asOf?:Date){
   let info:unknown;
   try{info=await api.get<unknown>("billable-usage/info");}catch(error){return {...unknown,reason:"coverage-unavailable",failure:describeRestFailure(error)};}
   if(!info||typeof info!=="object"||!("covered" in info)||typeof info.covered!=="boolean"||!("subscriptions" in info)||!Array.isArray(info.subscriptions))return {...unknown,reason:"invalid-coverage"};
@@ -51,5 +51,5 @@ export async function inspectBillableUsage(api:Reader){
     if(!row||!activeIds.has(row.SubscriptionId)||row.ChargeCategory!=="Usage"||typeof row.BillingPeriodStart!=="string"||!Number.isFinite(Date.parse(row.BillingPeriodStart))||typeof row.ConsumedQuantity!=="number"||!Number.isFinite(row.ConsumedQuantity)||row.ConsumedQuantity<0||typeof row.BilledCost!=="number"||!Number.isFinite(row.BilledCost)||row.BilledCost<0||typeof row.ServiceName!=="string"||!row.ServiceName)return {...base,reason:"invalid-or-unattributed-record"};
   }
   // Never sum heterogeneous units, infer absent SKUs, or expose raw billing records.
-  return {...base,status:"recorded-only",recordCount:rows.length,recordedPositiveCost:rows.some(r=>r.BilledCost>0),classification:classifyBillingRecords(rows),catalog:await inspectBillableCatalog(api,rows.map(r=>r.ServiceName)),reason:"retrospective-not-admission"};
+  return {...base,status:"recorded-only",recordCount:rows.length,recordedPositiveCost:rows.some(r=>r.BilledCost>0),classification:classifyBillingRecords(rows,asOf),catalog:await inspectBillableCatalog(api,rows.map(r=>r.ServiceName)),reason:"retrospective-not-admission"};
 }
