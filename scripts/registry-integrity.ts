@@ -26,6 +26,12 @@ export function verifyArchive(bytes:Uint8Array,advertised:string,expected:string
  if(integrity(bytes)!==advertised||advertised!==expected)throw Error("Registry archive integrity mismatch");
 }
 const registryOrigin="https://npm.pkg.github.com";
+// Only a normalized DNS hostname may appear in diagnostics. Never log URL
+// paths, queries, fragments, embedded credentials or raw Location headers.
+function diagnosticHost(url:URL){
+ const host=url.hostname;
+ return host.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host)?host:"[non-DNS destination]";
+}
 function trustedDownload(url:URL){
  return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&!url.hash&&(url.origin===registryOrigin||url.hostname==="pkg-containers.githubusercontent.com"||url.hostname==="objects.githubusercontent.com"||url.hostname==="release-assets.githubusercontent.com");
 }
@@ -34,7 +40,7 @@ export async function downloadArchive(initial:URL,token:string,request:typeof fe
  let url=new URL(initial.href),sendAuth=true;
  const signal=AbortSignal.timeout(30000);
  for(let hop=0;hop<=5;hop++){
-  if(!trustedDownload(url))throw Error("Untrusted registry download destination");
+  if(!trustedDownload(url))throw Error("Untrusted registry download destination (hostname: "+diagnosticHost(url)+")");
   if(url.origin!==registryOrigin)sendAuth=false;
   let response:Response;
   try{response=await request(url,{headers:sendAuth?{Authorization:"Bearer "+token}:{},redirect:"manual",signal});}
@@ -65,6 +71,7 @@ export async function verifyRegistryArchives(root:string,version:string,token:st
   let url:URL;
   try{url=new URL(dist.tarball);}catch{throw Error("Invalid registry archive URL");}
   verifyArchive(await downloadArchive(url,token),dist.integrity,expected[name]);
+  console.log("Verified registry archive: @gunesis-game/"+name+"@"+version);
  }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

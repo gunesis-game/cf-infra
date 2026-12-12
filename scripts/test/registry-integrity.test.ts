@@ -52,3 +52,13 @@ test("rejects untrusted hosts, downgrade, embedded credentials and excessive hop
  }
  await assert.rejects(downloadArchive(new URL("https://npm.pkg.github.com/archive"),"fake-token",async()=>new Response(null,{status:302,headers:{location:"/loop"}})),/excessive/i);
 });
+
+test("blocked redirect reports only DNS hostname, without URL secrets",async()=>{
+ const initial=new URL("https://npm.pkg.github.com/archive");
+ await assert.rejects(downloadArchive(initial,"secret-token",async()=>new Response(null,{status:302,headers:{location:"https://secret-user:secret-password@download.example.com/secret-path?signature=secret-query#secret-fragment"}})),(error:unknown)=>{
+  assert.ok(error instanceof Error);
+  assert.equal(error.message,"Untrusted registry download destination (hostname: download.example.com)");
+  return true;
+ });
+ await assert.rejects(downloadArchive(initial,"secret-token",async()=>new Response(null,{status:302,headers:{location:"https://[::1]/private"}})),/hostname: \[non-DNS destination\]/);
+});
