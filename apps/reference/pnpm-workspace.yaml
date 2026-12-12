@@ -1,0 +1,8 @@
+packages: []
+bootConfig:
+  minimumReleaseAge: 10080
+  minimumReleaseAgeExclude:
+    - '@gunesis-game/*'
+  minimumReleaseAgeStrict: true
+configDependencies:
+  '@gunesis-game/pnpm-plugin-cf-kernel': 1.0.0
