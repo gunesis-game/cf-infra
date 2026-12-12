@@ -1,3 +1,4 @@
+import {classifyBillingRecords} from "./billing-classification.ts";
 // Billing-source records are retrospective observations, not admission evidence.
 type Reader={get<T>(path:string):Promise<T>};
 const unknown={status:"unknown",covered:null,activeSubscriptions:null,recordCount:null,recordedPositiveCost:null,confirmedHeadroom:null,admission:"blocked"} as const;
@@ -23,5 +24,5 @@ export async function inspectBillableUsage(api:Reader){
     if(!row||!activeIds.has(row.SubscriptionId)||row.ChargeCategory!=="Usage"||typeof row.BillingPeriodStart!=="string"||!Number.isFinite(Date.parse(row.BillingPeriodStart))||typeof row.ConsumedQuantity!=="number"||!Number.isFinite(row.ConsumedQuantity)||row.ConsumedQuantity<0||typeof row.BilledCost!=="number"||!Number.isFinite(row.BilledCost)||row.BilledCost<0||typeof row.ServiceName!=="string"||!row.ServiceName)return {...base,reason:"invalid-or-unattributed-record"};
   }
   // Never sum heterogeneous units, infer absent SKUs, or expose raw billing records.
-  return {...base,status:"recorded-only",recordCount:rows.length,recordedPositiveCost:rows.some(r=>r.BilledCost>0),reason:"retrospective-not-admission"};
+  return {...base,status:"recorded-only",recordCount:rows.length,recordedPositiveCost:rows.some(r=>r.BilledCost>0),classification:classifyBillingRecords(rows),reason:"retrospective-not-admission"};
 }
