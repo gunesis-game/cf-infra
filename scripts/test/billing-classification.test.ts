@@ -45,24 +45,24 @@ test("missing and null zone IDs share a conservative duplicate identity",()=>{
 });
 test("optional field handling does not permit missing units, empty pricing units or invalid zones",()=>{
  const r=classifyBillingRecords([{...row,ConsumedUnit:undefined},{...row,PricingUnit:""},{...row,ZoneId:42},{...row,ServiceName:"https://example.com/private"}]);
- assert.equal(r.unclassifiedRecords,4);assert.deepEqual(r.rejectionCounts,{"ConsumedUnit.missing":1,"PricingUnit.empty":1,"ZoneId.type":1,"ServiceName.unsafe":1,"ServiceName.unsafe.unsupported-punctuation":1});
+ assert.equal(r.unclassifiedRecords,4);assert.deepEqual(r.rejectionCounts,{"ConsumedUnit.missing":1,"PricingUnit.empty":1,"ZoneId.type":1,"ServiceName.unsafe":1,"ServiceName.unsafe.unsupported-punctuation":1,"ServiceName.character-category.ascii-separator":1});
 });
 
 test("service label subreasons are fixed, overlapping and private",()=>{
  const fixtures=[
   ["X".repeat(81),["excessive-length"]],
-  ["Workers: privatefixture",["unsupported-punctuation"]],
+  ["Workers: privatefixture",["unsupported-punctuation"],["ascii-separator"]],
   [" Workers",["invalid-start"]],
   ["Workers\tprivatefixture",["control-character"]],
-  ["Workers \u00e9",["non-ascii"]],
+  ["Workers \u00e9",["non-ascii"],["unicode-letter"]],
   ["github_pat_privatefixture",["potential-credential"]],
   ["Workers "+"ab".repeat(12),["identifier-like"]],
-  ["!ghp_privatefixture\n\u00e9",["invalid-start","unsupported-punctuation","control-character","non-ascii","potential-credential"]]
+  ["!ghp_privatefixture\n\u00e9",["invalid-start","unsupported-punctuation","control-character","non-ascii","potential-credential"],["ascii-separator","unicode-letter"]]
  ] as const;
- for(const [label,reasons] of fixtures){
+ for(const [label,reasons,categories=[]] of fixtures){
   const r=classifyBillingRecords([{...row,ServiceName:label}]);
   assert.equal(r.unclassifiedRecords,1);assert.equal(r.groups.length,0);
-  assert.deepEqual(r.rejectionCounts,Object.fromEntries([["ServiceName.unsafe",1],...reasons.map(reason=>["ServiceName.unsafe."+reason,1])]));
+  assert.deepEqual(r.rejectionCounts,Object.fromEntries([["ServiceName.unsafe",1],...reasons.map(reason=>["ServiceName.unsafe."+reason,1]),...categories.map(category=>["ServiceName.character-category."+category,1])]));
   assert.ok(!JSON.stringify(r).includes(label));assert.ok(!JSON.stringify(r).includes("privatefixture"));
   assert.equal(r.confirmedHeadroom,null);assert.equal(r.admission,"blocked");
  }
@@ -76,4 +76,28 @@ test("service label diagnostics preserve the original acceptance boundary",()=>{
   assert.equal(r.unclassifiedRecords,original(label)?0:1);
   if(original(label))assert.deepEqual(r.rejectionCounts,{});
  }
+});
+
+test("rejected service character categories count presence once per record without revealing characters",()=>{
+ const fixtures=[
+  [":;!","ascii-separator"],["[{}]","ascii-bracket"],["'\"","ascii-quote"],
+  ["%+$","ascii-math-currency"],["@#&","ascii-special"],
+  ["\u2013\u2014","unicode-punctuation"],["\u00a0\u2003","unicode-separator"],
+  ["\u00e9\u03b1","unicode-letter"],["\u0301\u0302","unicode-mark"],
+  ["\u00b2\u0661","unicode-number"],["\u20ac\u{1f600}","unicode-symbol"],
+  ["\u200d\ud800","unicode-other"]
+ ] as const;
+ for(const [chars,category] of fixtures){
+  const label="Workers privatefixture "+chars+chars;
+  const r=classifyBillingRecords([{...row,ServiceName:label},{...row,ServiceName:label}]);
+  assert.equal(r.unclassifiedRecords,2);assert.equal(r.groups.length,0);
+  assert.deepEqual(Object.fromEntries(Object.entries(r.rejectionCounts).filter(([key])=>key.startsWith("ServiceName.character-category."))),{["ServiceName.character-category."+category]:2});
+  assert.ok(!JSON.stringify(r).includes("privatefixture"));assert.ok(!JSON.stringify(r).includes(label));
+  assert.equal(r.confirmedHeadroom,null);assert.equal(r.admission,"blocked");
+ }
+});
+test("character diagnostics overlap across categories but do not count allowed characters",()=>{
+ const r=classifyBillingRecords([{...row,ServiceName:"Workers (ms)/._- :\u2014\u00a0"}]);
+ assert.deepEqual(r.rejectionCounts,{"ServiceName.unsafe":1,"ServiceName.unsafe.non-ascii":1,"ServiceName.unsafe.unsupported-punctuation":1,"ServiceName.character-category.ascii-separator":1,"ServiceName.character-category.unicode-punctuation":1,"ServiceName.character-category.unicode-separator":1});
+ assert.deepEqual(classifyBillingRecords([row]).rejectionCounts,{});
 });

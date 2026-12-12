@@ -14,6 +14,31 @@ const unsafeLabelReasons=(v:string):string[]=>{
  if(/[a-f0-9]{24,}/i.test(v))reasons.push("identifier-like");
  return reasons.length?reasons:["other"];
 };
+// Fixed category presence per rejected record, never character values or positions.
+const characterCategories=(v:string):Set<string>=>{
+ const categories=new Set<string>();
+ for(const c of v){
+  if(/^[A-Za-z0-9 ._()/-]$/.test(c))continue;
+  if(/^[\x20-\x7e]$/.test(c)){
+   if(/^[,:;!?]$/.test(c))categories.add("ascii-separator");
+   else if(/^[\[\]{}<>]$/.test(c))categories.add("ascii-bracket");
+   else if(/^['"\x60]$/.test(c))categories.add("ascii-quote");
+   else if(/^[%$+=*^~]$/.test(c))categories.add("ascii-math-currency");
+   else if(/^[\\|@#&]$/.test(c))categories.add("ascii-special");
+   else categories.add("ascii-other");
+  }else if(/[^\x00-\x7f]/.test(c)){
+   if(/\p{P}/u.test(c))categories.add("unicode-punctuation");
+   else if(/\p{Z}/u.test(c))categories.add("unicode-separator");
+   else if(/\p{L}/u.test(c))categories.add("unicode-letter");
+   else if(/\p{M}/u.test(c))categories.add("unicode-mark");
+   else if(/\p{N}/u.test(c))categories.add("unicode-number");
+   else if(/\p{S}/u.test(c))categories.add("unicode-symbol");
+   else if(/\p{C}/u.test(c))categories.add("unicode-other");
+   else categories.add("unicode-unclassified");
+  }
+ }
+ return categories;
+};
 const quantity=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER;
 const date=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v)&&Number.isFinite(Date.parse(v));
 export function classifyBillingRecords(rows:unknown[]){
@@ -46,6 +71,7 @@ export function classifyBillingRecords(rows:unknown[]){
   // Preserve aggregate unsafe counts; subreasons may overlap.
   if(typeof r.ServiceName==="string"&&r.ServiceName!==""&&!safeLabel(r.ServiceName)){
    for(const reason of unsafeLabelReasons(r.ServiceName))count("ServiceName.unsafe."+reason);
+   for(const category of characterCategories(r.ServiceName))count("ServiceName.character-category."+category);
   }
   if(rejected){unclassifiedRecords++;continue;}
   // Retain the validation boundary independently of diagnostics.
