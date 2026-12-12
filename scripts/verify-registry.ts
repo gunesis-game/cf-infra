@@ -4,6 +4,7 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {packages} from "./release-check.ts";
+import {verifyPolicyBehavior} from "./policy-behavior.ts";
 export function verifyCandidate(meta:unknown,name:string,version:string){
   const m=meta as {name?:string;visibility?:string;["dist-tags"]?:Record<string,string>;versions?:Record<string,{version?:string;dist?:{integrity?:string}} >};
   if(m.name!=="@gunesis-game/"+name||m["dist-tags"]?.candidate!==version||m.versions?.[version]?.version!==version||!/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(m.versions[version].dist?.integrity??""))throw Error("Invalid candidate metadata: "+name);
@@ -40,8 +41,8 @@ export async function verifyRegistry(version:string,token:string){
     verifyConfigPin(config,await readFile(join(root,"pnpm-lock.yaml"),"utf8"),version,policyIntegrity);
     pnpm(["add","--save-exact","--ignore-scripts","@gunesis-game/cf-kernel@"+version]);
     pnpm(["install","--frozen-lockfile","--ignore-scripts"]);
-    const effective=pnpm(["config","get","minimumReleaseAge"]).trim();
-    if(effective!=="10080")throw Error("Effective policy not confirmed by pnpm");
+    await verifyPolicyBehavior(root);
+    pnpm(["install","--frozen-lockfile","--ignore-scripts"]);
     await writeFile(join(root,"kernel.grants.json"),'{"plugins":{}}');
     pnpm(["run","plugins:sync"]);
     const registration=await import(pathToFileURL(join(root,"plugins/index.ts")).href);

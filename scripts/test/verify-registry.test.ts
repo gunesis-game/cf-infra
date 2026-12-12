@@ -18,3 +18,11 @@ test("bootstrap exempts only trusted organization and retains external release a
  assert.throws(()=>verifyConfigPin(config.replace(": 1.0.0",": ^1.0.0"),lock,"1.0.0",pin));
  assert.throws(()=>verifyConfigPin(config,lock.replace(pin,"sha512-other"),"1.0.0",pin));
 });
+
+import {isAgeRejection} from "../policy-behavior.ts";
+test("policy probe requires specific age rejection, not arbitrary command failure",()=>{
+ assert.equal(isAgeRejection({code:1,output:"cf-policy-age-probe violates minimumReleaseAge"}),true);
+ assert.equal(isAgeRejection({code:0,output:"cf-policy-age-probe violates minimumReleaseAge"}),false);
+ assert.equal(isAgeRejection({code:1,output:"cf-policy-age-probe network error"}),false);
+ assert.equal(isAgeRejection({code:1,output:"another package violates minimumReleaseAge"}),false);
+});
