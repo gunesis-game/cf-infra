@@ -1,0 +1,78 @@
+name: Deliver
+# Scans the organisation's npm packages and checks and builds the ones that comply with the contract.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deliver.yml'
+      - 'deliver.ts'
+      - 'src/**'
+      - 'scripts/access.ts'
+      - 'scripts/cost-admission.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  # Once a day: GitHub has no event for a package that another repository publishes.
+  schedule:
+    - cron: '17 4 * * *'
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: cf-infra-deploy
+  cancel-in-progress: false
+jobs:
+  # Has no Cloudflare credentials and never contacts Cloudflare.
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - run: pnpm run check:toolchain
+      - name: Scan, check and build
+        env:
+          # The workflow's own token may not be allowed to list or read every package of the organisation.
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
+        run: |
+          umask 077
+          export PNPM_CONFIG_NPMRC_AUTH_FILE="$RUNNER_TEMP/pnpm-auth.ini"
+          printf '%s\n' '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
+          trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"' EXIT
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run deliver --dry-run
+  deliver:
+    # Fail closed until aggregate account cost admission is implemented. deliver.ts and its API client refuse as well.
+    if: ${{ false }}
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - name: Deliver compliant packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
+        run: |
+          umask 077
+          export PNPM_CONFIG_NPMRC_AUTH_FILE="$RUNNER_TEMP/pnpm-auth.ini"
+          printf '%s\n' '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
+          trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"' EXIT
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run deliver

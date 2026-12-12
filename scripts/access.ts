@@ -29,7 +29,7 @@ function sameRules(a:unknown[],b:unknown[]) {
   const sort=(v:unknown[])=>v.map(x=>JSON.stringify(x)).sort();
   return isDeepStrictEqual(sort(a),sort(b));
 }
-function isManagedPolicy(p:Policy,id:string) {
+export function isManagedPolicy(p:Policy,id:string) {
   return p.reusable!==false && p.decision==="allow" && Array.isArray(p.include) && p.include.length>0 &&
     p.include.every(r=>Object.keys(r).length===1 && "email" in r && typeof r.email?.email==="string") &&
     Array.isArray(p.require) && sameRules(p.require,[{login_method:{id}}]) &&

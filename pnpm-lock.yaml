@@ -6,8 +6,18 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      '@gunesis-game/pnpm-plugin-cf-infra':
+        specifier: 0.1.0
+        version: 0.1.0
 
-  packages/cf-kernel: {}
+packages:
 
-  packages/pnpm-plugin-cf-kernel: {}
+  '@gunesis-game/pnpm-plugin-cf-infra@0.1.0':
+    resolution: {integrity: sha512-371urtyz3BhzPUxxnoC09aR3o/zEPZPvV5GvZPvm22+zTUuOSmuN27rZee11eKpPU/AHkCdYaVpmZHrfde2CYQ==, tarball: https://npm.pkg.github.com/download/@gunesis-game/pnpm-plugin-cf-infra/0.1.0/f301f208caa803e543475417d8fe818f5c1c7503}
+    engines: {node: '>=26 <27', pnpm: '>=12 <13'}
+
+snapshots:
+
+  '@gunesis-game/pnpm-plugin-cf-infra@0.1.0': {}

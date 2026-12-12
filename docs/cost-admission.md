@@ -9,7 +9,7 @@ The existing Workers Paid subscription is not a request cap. The account has no 
 - Product spending limits: block new invocations after estimated overage spending reaches a threshold and enforcement propagates. They are not a zero-overage guarantee, do not apply at 50% of included units and do not cover all products. No billing mutation is authorized.
 - WAF and Workers rate limiting: useful defence in depth, but distributed counters and propagation delay are not a strict account-wide quota gate. Worker bindings run after an invocation has started.
 - Access: explicit Google identities reduce exposure but cannot bound their request rates. An hourly cron alone is at most 744 nominal scheduled ticks in a 31-day period per Worker, excluding retries, other triggers and platform behavior. This is a planning estimate, not admission evidence.
-- Kernel KV reservation: protects admitted backend operations, not the Worker or coordinator invocations that precede reservation.
+- Reserving KV usage in the Worker: would protect admitted backend operations, not the invocations that precede the reservation. The kernel that did this has moved out of this repository.
 
 ## Decision
 
