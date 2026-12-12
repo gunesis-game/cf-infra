@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtemp,writeFile,rm,symlink} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {archiveName,archiveIntegrities,integrity,verifyArchive} from "../registry-integrity.ts";
+import {archiveName,archiveIntegrities,integrity,verifyArchive,downloadArchive} from "../registry-integrity.ts";
 import {packages} from "../release-check.ts";
 test("archive verification binds downloaded bytes to independently expected digest",()=>{
  const bytes=Buffer.from("packed release"),digest=integrity(bytes);
@@ -23,4 +23,32 @@ test("archive collection must contain exactly the expected regular files",async(
   await rm(path);await symlink(join(dir,archiveName("pnpm-plugin-cf-kernel","1.0.0")),path);
   await assert.rejects(archiveIntegrities(dir,"1.0.0"),/Invalid archive/);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("trusted redirect strips authorization permanently after leaving registry",async()=>{
+ const calls:{url:string;auth:string|null}[]=[];
+ const bytes=await downloadArchive(new URL("https://npm.pkg.github.com/archive"),"fake-token",async(input,init)=>{
+  calls.push({url:String(input),auth:new Headers(init?.headers).get("authorization")});
+  assert.equal(init?.redirect,"manual");
+  if(calls.length===1)return new Response(null,{status:302,headers:{location:"https://pkg-containers.githubusercontent.com/blob?signature=test"}});
+  if(calls.length===2)return new Response(null,{status:307,headers:{location:"https://npm.pkg.github.com/final"}});
+  return new Response("archive");
+ });
+ assert.equal(bytes.toString(),"archive");
+ assert.deepEqual(calls.map(c=>c.auth),["Bearer fake-token",null,null]);
+});
+test("same-origin redirects retain authorization",async()=>{
+ let calls=0;
+ await downloadArchive(new URL("https://npm.pkg.github.com/archive"),"fake-token",async(_,init)=>{
+  assert.equal(new Headers(init?.headers).get("authorization"),"Bearer fake-token");
+  return ++calls===1?new Response(null,{status:302,headers:{location:"/next"}}):new Response("archive");
+ });
+});
+test("rejects untrusted hosts, downgrade, embedded credentials and excessive hops",async()=>{
+ for(const target of ["https://evil.example/file","https://pkg-containers.githubusercontent.com.evil.example/file","http://pkg-containers.githubusercontent.com/file","https://user@pkg-containers.githubusercontent.com/file","https://pkg-containers.githubusercontent.com:444/file"]){
+  let calls=0;
+  await assert.rejects(downloadArchive(new URL("https://npm.pkg.github.com/archive"),"fake-token",async()=>{calls++;return new Response(null,{status:302,headers:{location:target}});}),/Untrusted/);
+  assert.equal(calls,1);
+ }
+ await assert.rejects(downloadArchive(new URL("https://npm.pkg.github.com/archive"),"fake-token",async()=>new Response(null,{status:302,headers:{location:"/loop"}})),/excessive/i);
 });

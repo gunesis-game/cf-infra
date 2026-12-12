@@ -25,6 +25,34 @@ export async function archiveIntegrities(root:string,version:string){
 export function verifyArchive(bytes:Uint8Array,advertised:string,expected:string){
  if(integrity(bytes)!==advertised||advertised!==expected)throw Error("Registry archive integrity mismatch");
 }
+const registryOrigin="https://npm.pkg.github.com";
+function trustedDownload(url:URL){
+ return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&!url.hash&&(url.origin===registryOrigin||url.hostname==="pkg-containers.githubusercontent.com"||url.hostname==="objects.githubusercontent.com"||url.hostname==="release-assets.githubusercontent.com");
+}
+export async function downloadArchive(initial:URL,token:string,request:typeof fetch=fetch){
+ if(!token||initial.origin!==registryOrigin||initial.username||initial.password||initial.search||initial.hash)throw Error("Unexpected registry archive URL");
+ let url=new URL(initial.href),sendAuth=true;
+ const signal=AbortSignal.timeout(30000);
+ for(let hop=0;hop<=5;hop++){
+  if(!trustedDownload(url))throw Error("Untrusted registry download destination");
+  if(url.origin!==registryOrigin)sendAuth=false;
+  let response:Response;
+  try{response=await request(url,{headers:sendAuth?{Authorization:"Bearer "+token}:{},redirect:"manual",signal});}
+  catch{throw Error("Registry archive request failed");}
+  if([301,302,303,307,308].includes(response.status)){
+   const location=response.headers.get("location");
+   await response.body?.cancel();
+   if(!location||hop===5)throw Error("Invalid or excessive registry redirects");
+   try{url=new URL(location,url);}catch{throw Error("Invalid registry redirect");}
+   continue;
+  }
+  if(!response.ok||!response.body)throw Error("Registry archive unavailable ("+response.status+")");
+  const chunks:Uint8Array[]=[];let length=0;
+  for await(const chunk of response.body){length+=chunk.length;if(length>10_000_000)throw Error("Registry archive exceeds size limit");chunks.push(chunk);}
+  return Buffer.concat(chunks);
+ }
+ throw Error("Excessive registry redirects");
+}
 export async function verifyRegistryArchives(root:string,version:string,token:string){
  if(!token)throw Error("Registry read token required");
  const expected=await archiveIntegrities(root,version);
@@ -34,13 +62,9 @@ export async function verifyRegistryArchives(root:string,version:string,token:st
   if(!meta.ok)throw Error("Registry metadata unavailable: "+name+" ("+meta.status+")");
   const m=await meta.json(),v=m.versions?.[version],dist=v?.dist;
   if(m.name!=="@gunesis-game/"+name||m["dist-tags"]?.candidate!==version||v?.version!==version||dist?.integrity!==expected[name])throw Error("Registry candidate integrity mismatch: "+name);
-  const url=new URL(dist.tarball);
-  if(url.origin!=="https://npm.pkg.github.com"||url.username||url.password||url.search||url.hash)throw Error("Unexpected registry archive URL");
-  const response=await fetch(url,{headers,redirect:"error",signal:AbortSignal.timeout(30000)});
-  if(!response.ok||!response.body)throw Error("Registry archive unavailable: "+name);
-  const chunks:Uint8Array[]=[];let length=0;
-  for await(const chunk of response.body){length+=chunk.length;if(length>10_000_000)throw Error("Registry archive exceeds size limit");chunks.push(chunk);}
-  verifyArchive(Buffer.concat(chunks),dist.integrity,expected[name]);
+  let url:URL;
+  try{url=new URL(dist.tarball);}catch{throw Error("Invalid registry archive URL");}
+  verifyArchive(await downloadArchive(url,token),dist.integrity,expected[name]);
  }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
