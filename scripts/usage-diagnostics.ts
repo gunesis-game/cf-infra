@@ -1,3 +1,4 @@
+import {AnalyticsFailure,describeFailure,analyticsRows} from "./analytics-errors.ts";
 type Query=(query:string,variables:Record<string,string>)=>Promise<unknown>;
 type Reader={get<T>(path:string):Promise<T>};
 export function billingPeriods(raw:unknown,now:Date){
@@ -20,7 +21,8 @@ const datasets=[
 export async function diagnostics(api:Reader,query:Query,account:string,now=new Date()){
  const end=now.toISOString(),day=end.slice(0,10),from=day+"T00:00:00.000Z";
  let periods:ReturnType<typeof billingPeriods>|null=null;
- try{periods=billingPeriods(await api.get<unknown>("subscriptions"),now);}catch{}
+ let subscriptionFailure:unknown=null;
+ try{periods=billingPeriods(await api.get<unknown>("subscriptions"),now);}catch(e){subscriptionFailure=describeFailure(e);}
  const measurements:Record<string,unknown>={};
  for(const d of datasets){
   try{
@@ -29,17 +31,16 @@ export async function diagnostics(api:Reader,query:Query,account:string,now=new 
    const filter=d.time?"datetime_geq:$from,datetime_leq:$to":"date_geq:$from,date_leq:$to";
    const q="query Diagnostic($account:string!,$from:"+scalar+"!,$to:"+scalar+"!){viewer{accounts(filter:{accountTag:$account}){"+d.node+"(limit:100,filter:{"+filter+"}){"+d.fields+"}}}}";
    const r=await query(q,variables) as any;
-   const accounts=r?.data?.viewer?.accounts;
-   const rows=accounts?.[0]?.[d.node];
-   if(r?.errors?.length||accounts?.length!==1||!Array.isArray(rows)||rows.length!==1)throw Error("Ambiguous analytics");
+   const rows=analyticsRows(r,d.node);
+   if(rows.length!==1)throw new AnalyticsFailure("unexpected-aggregate");
    const values:Record<string,number>={};
    for(const key of d.keys){
     const v=rows[0]?.[d.group]?.[key];
-    if(typeof v!=="number"||!Number.isFinite(v)||v<0)throw Error("Invalid metric");
+    if(typeof v!=="number"||!Number.isFinite(v)||v<0)throw new AnalyticsFailure("invalid-metric");
     values[key]=v;
    }
    measurements[d.metric]={status:"diagnostic-only",values};
-  }catch{measurements[d.metric]={status:"unknown",values:null};}
+  }catch(e){measurements[d.metric]={status:"unknown",values:null,failure:describeFailure(e)};}
  }
- return {asOf:end,activeSubscriptionPeriods:periods,measurements,confirmed:{workerCpuMs:null,durableObjectDurationGbSeconds:null,accountKvStorageBytes:null,accountDurableObjectStorageBytes:null,billingPeriodUsage:null},admission:"blocked"};
+ return {asOf:end,activeSubscriptionPeriods:periods,subscriptionFailure,measurements,confirmed:{workerCpuMs:null,durableObjectDurationGbSeconds:null,accountKvStorageBytes:null,accountDurableObjectStorageBytes:null,billingPeriodUsage:null},admission:"blocked"};
 }
