@@ -24,6 +24,7 @@ on:
         type: boolean
 permissions:
   contents: read
+  packages: read
 concurrency:
   group: cf-infra-deploy
   cancel-in-progress: false
@@ -41,21 +42,53 @@ jobs:
           version: 12.29.0
           runtime: node@26
           install: false
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:toolchain
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm audit --registry=https://registry.npmjs.org/
       - run: pnpm test
+      - name: Install and audit reviewed application
+        env:
+          APP: ${{ inputs.application }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --input-type=module -e 'if(!/^[a-z0-9][a-z0-9-]*$/.test(process.env.APP))throw Error("Invalid app name")'
+          if [ "$APP" = reference ] && [ ! -f "apps/$APP/package.json" ]; then exit 0; fi
+          cd "apps/$APP"
+          test -f package.json && test -f pnpm-lock.yaml
+          umask 077
+          export PNPM_CONFIG_NPMRC_AUTH_FILE="$RUNNER_TEMP/app-auth.ini"
+          printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
+          trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"' EXIT
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm audit --registry=https://registry.npmjs.org/
+      - name: Synchronize and verify committed adapters
+        env:
+          APP: ${{ inputs.application }}
+        run: |
+          if [ "$APP" = reference ] && [ ! -f "apps/$APP/package.json" ]; then exit 0; fi
+          (cd "apps/$APP" && pnpm exec cf-plugins-sync)
+          pnpm exec node scripts/check-generated.ts "apps/$APP"
       - name: Prepare reviewed modules
         env:
           APP: ${{ inputs.application }}
         run: |
           node --input-type=module -e 'if(!/^[a-z0-9][a-z0-9-]*$/.test(process.env.APP))throw Error("Invalid app name")'
-          pnpm exec node scripts/prepare-worker.ts "apps/$APP" "$RUNNER_TEMP/worker-modules"
+          if [ "$APP" = reference ] && [ ! -f "apps/$APP/package.json" ]; then
+            pnpm exec node scripts/prepare-worker.ts "apps/$APP" "$RUNNER_TEMP/worker-modules"
+          else
+            pnpm exec node --input-type=module -e 'import {prepareWorker} from "./scripts/prepare-worker.ts"; const app="apps/"+process.env.APP; await prepareWorker(app,app+"/node_modules/@gunesis-game/cf-kernel/src",process.env.RUNNER_TEMP+"/worker-modules")'
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: worker-modules
           path: ${{ runner.temp }}/worker-modules
           retention-days: 1
   deploy:
+    # Fail closed until aggregate account cost admission is implemented.
+    if: ${{ false }}
     needs: build
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
