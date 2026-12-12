@@ -2,6 +2,32 @@ import {classifyBillingRecords} from "./billing-classification.ts";
 // Billing-source records are retrospective observations, not admission evidence.
 type Reader={get<T>(path:string):Promise<T>};
 const unknown={status:"unknown",covered:null,activeSubscriptions:null,recordCount:null,recordedPositiveCost:null,confirmedHeadroom:null,admission:"blocked"} as const;
+// Catalog visibility is independent of quota semantics. Never emit catalog values.
+export async function inspectBillableCatalog(api:Reader,serviceNames:readonly string[]){
+ const base={status:"unknown",metricCount:null,uniqueNameMatchRecords:null,ambiguousNameMatchRecords:null,unmatchedRecords:null,window:"current-calendar-month-to-date",mapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
+ let result:unknown;
+ try{result=await api.get<unknown>("billable/usage/billable-metrics");}catch{return {...base,reason:"catalog-unavailable"};}
+ if(!Array.isArray(result))return {...base,reason:"invalid-catalog"};
+ if(!result.length)return {...base,reason:"empty-catalog"};
+ const ids=new Set<string>();
+ const names=new Map<string,number>();
+ const nonempty=(v:unknown):v is string=>typeof v==="string"&&v.length>0;
+ const strings=(v:unknown)=>Array.isArray(v)&&v.every(nonempty);
+ const entries=(v:unknown)=>Array.isArray(v)&&v.every(x=>x&&typeof x==="object"&&!Array.isArray(x)&&nonempty(x.Id)&&nonempty(x.Name));
+ for(const metric of result){
+  if(!metric||typeof metric!=="object"||Array.isArray(metric)||!nonempty(metric.Id)||!nonempty(metric.Name)||ids.has(metric.Id)||!entries(metric.ProductCategory)||!entries(metric.ProductFamily)||!strings(metric.DimensionKeys)||!strings(metric.TagKeys))return {...base,reason:"invalid-catalog"};
+  ids.add(metric.Id);
+  names.set(metric.Name,(names.get(metric.Name)??0)+1);
+ }
+ let unique=0,ambiguous=0,unmatched=0;
+ for(const label of serviceNames){
+  const matches=names.get(label)??0;
+  if(matches===1)unique++;
+  else if(matches>1)ambiguous++;
+  else unmatched++;
+ }
+ return {...base,status:"diagnostic-only",metricCount:ids.size,uniqueNameMatchRecords:unique,ambiguousNameMatchRecords:ambiguous,unmatchedRecords:unmatched,reason:"name-comparison-only"} as const;
+}
 export async function inspectBillableUsage(api:Reader){
   let info:unknown;
   try{info=await api.get<unknown>("billable-usage/info");}catch{return {...unknown,reason:"coverage-unavailable"};}
@@ -24,5 +50,5 @@ export async function inspectBillableUsage(api:Reader){
     if(!row||!activeIds.has(row.SubscriptionId)||row.ChargeCategory!=="Usage"||typeof row.BillingPeriodStart!=="string"||!Number.isFinite(Date.parse(row.BillingPeriodStart))||typeof row.ConsumedQuantity!=="number"||!Number.isFinite(row.ConsumedQuantity)||row.ConsumedQuantity<0||typeof row.BilledCost!=="number"||!Number.isFinite(row.BilledCost)||row.BilledCost<0||typeof row.ServiceName!=="string"||!row.ServiceName)return {...base,reason:"invalid-or-unattributed-record"};
   }
   // Never sum heterogeneous units, infer absent SKUs, or expose raw billing records.
-  return {...base,status:"recorded-only",recordCount:rows.length,recordedPositiveCost:rows.some(r=>r.BilledCost>0),classification:classifyBillingRecords(rows),reason:"retrospective-not-admission"};
+  return {...base,status:"recorded-only",recordCount:rows.length,recordedPositiveCost:rows.some(r=>r.BilledCost>0),classification:classifyBillingRecords(rows),catalog:await inspectBillableCatalog(api,rows.map(r=>r.ServiceName)),reason:"retrospective-not-admission"};
 }
