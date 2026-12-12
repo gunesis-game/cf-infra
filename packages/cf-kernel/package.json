@@ -12,6 +12,7 @@
     ".": "./src/index.ts"
   },
   "bin": {
-    "cf-plugins-sync": "./src/sync.ts"
+    "cf-plugins-sync": "./src/sync.ts",
+    "cf-plugin-check": "./src/plugin-check.ts"
   }
 }

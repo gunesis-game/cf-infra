@@ -8,7 +8,7 @@ export async function checkRelease(root:string,version:string){
     const m=JSON.parse(await readFile(join(root,name,"package.json"),"utf8"));
     if(m.name!=="@gunesis-game/"+name||m.version!==version||m.private!==false||m.type!=="module"||m.publishConfig?.registry!=="https://npm.pkg.github.com"||m.publishConfig?.access!=="public")throw Error("Invalid release manifest: "+name);
     if(m.scripts||m.dependencies||m.optionalDependencies)throw Error("Unexpected release dependencies or scripts: "+name);
-    if(name==="cf-kernel"&&(m.bin?.["cf-plugins-sync"]!=="./src/sync.js"||m.exports?.["."]?.default!=="./src/index.js"||m.exports?.["./contract"]?.default!=="./src/contract.js"))throw Error("Kernel exports mismatch");
+    if(name==="cf-kernel"&&(m.bin?.["cf-plugins-sync"]!=="./src/sync.js"||m.bin?.["cf-plugin-check"]!=="./src/plugin-check.js"||m.exports?.["."]?.default!=="./src/index.js"||m.exports?.["./contract"]?.default!=="./src/contract.js"))throw Error("Kernel exports mismatch");
     if(name==="pnpm-plugin-cf-kernel")await readFile(join(root,name,"pnpmfile.mjs"));
   }
 }

@@ -23,11 +23,11 @@ export async function preparePackages(root:string,output:string) {
       const js=stripTypeScriptTypes(text,{mode:"strip"}).replace(/(["'])(\.\.?\/[a-zA-Z0-9_./-]+)\.ts\1/g,"$1$2.js$1");
       await writeFile(target,js);
       await copyFile(join(source,filename),join(dest,"src",filename));
-      if(filename==="sync.ts")await chmod(target,0o755);
+      if(filename==="sync.ts"||filename==="plugin-check.ts")await chmod(target,0o755);
     }
     if(name==="cf-kernel"){
       manifest.exports={".":{types:"./src/index.ts",default:"./src/index.js"},"./contract":{types:"./src/contract.ts",default:"./src/contract.js"}};
-      manifest.bin={"cf-plugins-sync":"./src/sync.js"};
+      manifest.bin={"cf-plugins-sync":"./src/sync.js","cf-plugin-check":"./src/plugin-check.js"};
     }
     await writeFile(join(dest,"package.json"),JSON.stringify(manifest,null,2)+"\n");
     await copyFile(join(root,"LICENSE"),join(dest,"LICENSE"));
