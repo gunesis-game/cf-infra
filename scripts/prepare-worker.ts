@@ -111,7 +111,7 @@ export async function prepareInstalledWorker(appRoot:string,output:string){
   const pkg=JSON.parse(await readFile(join(root,"package.json"),"utf8"));
   if(pkg.name!==kernel||pkg.version!==version||pkg.type!=="module"||pkg.exports?.["."]?.default!=="./src/index.js"||pkg.exports?.["./contract"]?.default!=="./src/contract.js")throw Error("Installed Kernel manifest mismatch");
   const src=join(root,"src");
-  if(await realpath(src)!==src||!(await lstat(join(src,"index.js"))).isFile()||!(await lstat(join(src,"contract.js"))).isFile())throw Error("Installed Kernel JavaScript required");
+  if(await realpath(src).catch(()=>null)!==src||!(await lstat(join(src,"index.js")).catch(()=>null))?.isFile()||!(await lstat(join(src,"contract.js")).catch(()=>null))?.isFile())throw Error("Installed Kernel JavaScript required");
   await prepareWorker(app,src,output);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
