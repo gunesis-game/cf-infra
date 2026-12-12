@@ -38,10 +38,7 @@ jobs:
         run: |
           pnpm exec node scripts/package-kernel.ts "$RUNNER_TEMP/kernel-release"
           pnpm exec node scripts/release-check.ts "$RUNNER_TEMP/kernel-release" "$RELEASE_VERSION"
-          mkdir "$RUNNER_TEMP/kernel-archives"
-          for p in cf-kernel pnpm-plugin-cf-kernel; do
-            (cd "$RUNNER_TEMP/kernel-release/$p" && pnpm pack --pack-destination "$RUNNER_TEMP/kernel-archives")
-          done
+          pnpm exec node scripts/pack-release.ts "$RUNNER_TEMP/kernel-release" "$RUNNER_TEMP/kernel-archives" "$RELEASE_VERSION"
       - name: Verify actual public registry consumers
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

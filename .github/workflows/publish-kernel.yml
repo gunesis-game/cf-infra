@@ -85,18 +85,13 @@ jobs:
           printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
           trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"; rm -rf "$RUNNER_TEMP/kernel-release" "$RUNNER_TEMP/kernel-archives"' EXIT
           pnpm exec node scripts/release-check.ts "$RUNNER_TEMP/kernel-release" "$RELEASE_VERSION"
-          mkdir "$RUNNER_TEMP/kernel-archives"
           node --input-type=module -e '
             for(const p of ["cf-kernel","pnpm-plugin-cf-kernel"]){
               const u="https://npm.pkg.github.com/@gunesis-game%2f"+p+"/"+encodeURIComponent(process.env.RELEASE_VERSION);
               const r=await fetch(u,{headers:{Authorization:"Bearer "+process.env.NODE_AUTH_TOKEN},redirect:"error"});
               if(r.status!==404)throw Error("Version exists or registry check failed: "+p+" ("+r.status+")");
             }'
-          for p in cf-kernel pnpm-plugin-cf-kernel; do
-            if [ "$p" = cf-kernel ]; then chmod +x "$RUNNER_TEMP/kernel-release/$p/src/sync.js" "$RUNNER_TEMP/kernel-release/$p/src/plugin-check.js"; fi
-            (cd "$RUNNER_TEMP/kernel-release/$p" && pnpm pack --pack-destination "$RUNNER_TEMP/kernel-archives")
-          done
-          pnpm exec node scripts/registry-integrity.ts digest "$RUNNER_TEMP/kernel-archives" "$RELEASE_VERSION"
+          pnpm exec node scripts/pack-release.ts "$RUNNER_TEMP/kernel-release" "$RUNNER_TEMP/kernel-archives" "$RELEASE_VERSION"
           for p in cf-kernel pnpm-plugin-cf-kernel; do
             pnpm publish "$RUNNER_TEMP/kernel-archives/gunesis-game-$p-$RELEASE_VERSION.tgz" --registry=https://npm.pkg.github.com --access public --no-git-checks --tag candidate
           done
