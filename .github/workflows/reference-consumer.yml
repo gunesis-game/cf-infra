@@ -57,6 +57,7 @@ jobs:
           if [ "${{ inputs.refresh }}" = false ]; then
             diff -r "$GITHUB_WORKSPACE/apps/reference/plugins" plugins
             cmp "$GITHUB_WORKSPACE/apps/reference/pnpm-lock.yaml" pnpm-lock.yaml
+            cmp "$GITHUB_WORKSPACE/apps/reference/pnpm-workspace.yaml" pnpm-workspace.yaml
           fi
       - name: Verify prepared Worker rejects unauthenticated requests
         run: |
@@ -64,7 +65,7 @@ jobs:
       - name: Report proposed generated files for review
         if: inputs.refresh
         run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs"; const root=process.env.RUNNER_TEMP+"/reference-consumer"; for(const path of ["pnpm-lock.yaml","plugins/.kernel-generated","plugins/index.ts","plugins/reference-health/.plugin.json","plugins/reference-health/index.ts"]){const data=readFileSync(root+"/"+path,"utf8"); if(data.length>32000||/https?:\/\/[^\s"\x27]*[?@]|_authToken|Authorization:|gh[pousr]_/i.test(data))throw Error("Proposed file requires private review"); console.log("BEGIN_REVIEW "+path+"\n"+data+"\nEND_REVIEW "+path);}'
+          pnpm exec node scripts/report-reference-review.ts "$RUNNER_TEMP/reference-consumer"
       - name: Clean isolated consumer
         if: always()
         run: rm -rf "$RUNNER_TEMP/reference-consumer" "$RUNNER_TEMP/reference-auth.ini"
