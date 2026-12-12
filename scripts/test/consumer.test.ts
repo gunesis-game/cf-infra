@@ -12,10 +12,11 @@ test("packed kernel installs and syncs an ordinary plugin in an isolated consume
   try{
     const release=join(root,"release"),app=join(root,"app"),plugin=join(root,"plugin"),archives=join(root,"archives");
     const version=await preparePackages(process.cwd(),release);
-    await mkdir(app);await mkdir(plugin);await mkdir(archives);await mkdir(join(plugin,"adapters"));
+    await mkdir(app);await mkdir(plugin);await mkdir(archives);await mkdir(join(plugin,"adapters"));await mkdir(join(plugin,"dist"));
     const json=(v:unknown)=>JSON.stringify(v,null,2)+"\n";
-    await writeFile(join(plugin,"package.json"),json({name:"reference-health",version:"1.0.0",type:"module",peerDependencies:{"@gunesis-game/cf-kernel":"^1.0.0"},kernelPlugin:{adapters:"adapters/"}}));
-    await writeFile(join(plugin,"adapters/index.ts"),await readFile("apps/reference/plugins/reference-health/index.ts"));
+    await writeFile(join(plugin,"package.json"),json({name:"reference-health",version:"1.0.0",type:"module",peerDependencies:{"@gunesis-game/cf-kernel":"^1.0.0"},kernelPlugin:{adapters:"adapters/"},exports:{".":"./dist/index.js"}}));
+    await writeFile(join(plugin,"dist/index.js"),'export const status="ok";\n');
+    await writeFile(join(plugin,"adapters/index.ts"),'import { status } from "reference-health";\n'+(await readFile("apps/reference/plugins/reference-health/index.ts","utf8")).replace('status:"ok"','status:status'));
     const pnpm=(args:string[],cwd:string)=>execFileSync("pnpm",args,{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"],env:{...process.env,CI:"true"}});
     assert.equal(pnpm(["--version"],app).trim(),"12.29.0");
     for(const dir of [join(release,"cf-kernel"),join(release,"pnpm-plugin-cf-kernel"),plugin])pnpm(["pack","--pack-destination",archives],dir);

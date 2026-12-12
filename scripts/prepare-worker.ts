@@ -1,4 +1,6 @@
-import {stripTypeScriptTypes} from "node:module";
+import {stripTypeScriptTypes,isBuiltin} from "node:module";
+import {createHash} from "node:crypto";
+import {checkPluginPackage} from "../packages/cf-kernel/src/plugin-check.ts";
 import {readFile,writeFile,mkdir,realpath,lstat} from "node:fs/promises";
 import {resolve,relative,dirname,join,posix,sep} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -10,14 +12,59 @@ const kernel="@gunesis-game/cf-kernel";
 export async function prepareWorker(appRoot:string,kernelRoot:string,output:string){
   appRoot=await realpath(appRoot);kernelRoot=await realpath(kernelRoot);output=resolve(output);
   const modules=new Map<string,string>();
+  const origins=new Map<string,string>();
+  type Manifest={name:string;type?:string;version?:string;exports?:unknown;main?:string;dependencies?:Record<string,string>;optionalDependencies?:Record<string,string>;kernelPlugin?:unknown};
+  const manifest=async(root:string):Promise<Manifest>=>JSON.parse(await readFile(join(root,"package.json"),"utf8"));
+  const installed=new Map<string,Manifest>();
+  async function packageImport(root:string,spec:string,from:string){
+    const match=/^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)(\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/.exec(spec);
+    if(!match||isBuiltin(spec)||match[1]==="wrangler"||match[1].startsWith("@cloudflare/")||match[1]===kernel)throw Error("Unsupported module import: "+spec);
+    const name=match[1],key=match[2]?"."+match[2]:".";
+    const owner=await manifest(root);
+    let targetRoot:string;
+    if(root!==appRoot&&owner.name===name)targetRoot=root;
+    else{
+      if(!Object.hasOwn(owner.dependencies??{},name)&&!Object.hasOwn(owner.optionalDependencies??{},name))throw Error("Undeclared module import: "+spec);
+      let cursor=root;
+      for(;;){
+        const candidate=join(cursor,"node_modules",name);
+        try{targetRoot=await realpath(candidate);break;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
+        if(cursor===appRoot||dirname(cursor)===cursor)throw Error("Missing installed dependency: "+name);
+        cursor=dirname(cursor);
+        if(cursor!==appRoot&&!inside(appRoot,cursor))throw Error("Dependency resolution escapes application");
+      }
+    }
+    if(!inside(appRoot,targetRoot!)||!relative(appRoot,targetRoot!).split(sep).includes("node_modules"))throw Error("Installed package escapes application");
+    let m=installed.get(targetRoot!);
+    if(!m){
+      m=await manifest(targetRoot!);
+      if(m.name!==name||m.type!=="module")throw Error("Expected matching ESM package: "+name);
+      if(m.kernelPlugin!==undefined)await checkPluginPackage(targetRoot!);
+      installed.set(targetRoot!,m);
+    }
+    if(root===appRoot){
+      const parts=relative(appRoot,from).split(sep);
+      const adapterName=parts[1]?.startsWith("@")?parts.slice(1,3).join("/"):parts[1];
+      if(parts[0]!=="plugins"||adapterName!==name||!m.kernelPlugin)throw Error("Application package imports must originate in matching plugin adapter");
+    }
+    const exports=m.exports;
+    const target=typeof exports==="string"&&key==="."?exports:exports&&typeof exports==="object"&&!Array.isArray(exports)?(exports as Record<string,unknown>)[key]:exports===undefined&&key==="."?m.main:undefined;
+    if(typeof target!=="string"||!/^\.\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.js$/.test(target)||target.slice(2).split("/").some(p=>p==="."||p===".."||p==="node_modules"))throw Error("Unsupported explicit ESM export: "+spec);
+    const id=createHash("sha256").update(relative(appRoot,targetRoot!).split(sep).join("/")).digest("hex").slice(0,24);
+    return visit(targetRoot!,resolve(targetRoot!,target),"deps/"+id+"/");
+  }
   const kernelExt=(await lstat(join(kernelRoot,"index.js")).catch(()=>null))?.isFile()?".js":".ts";
   function inside(root:string,path:string){const r=relative(root,path);return r!==""&&!r.startsWith(".."+sep)&&r!==".."&&!r.startsWith(sep);}
   async function visit(root:string,path:string,namespace:string){
     const real=await realpath(path);
     if(!inside(root,real)||real!==path||!(await lstat(path)).isFile()||!(/\.(ts|js)$/.test(path)))throw Error("Unsafe module path");
-    const name=namespace+relative(root,path).split(sep).join("/").replace(/\.ts$/,".js");
+    const relPath=relative(root,path).split(sep).join("/");
+    if(relPath.split("/").includes("node_modules")||(!namespace&&/^(kernel|deps)\//.test(relPath)))throw Error("Reserved module path");
+    if(installed.has(root)&&!path.endsWith(".js"))throw Error("Installed runtime must be JavaScript");
+    const name=namespace+relPath.split("/").map(p=>p.startsWith("@")?"scope-"+p.slice(1):p).join("/").replace(/\.ts$/,".js");
     if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.js$/.test(name))throw Error("Unsupported module name");
-    if(modules.has(name))return name;
+    if(modules.has(name)){if(origins.get(name)!==real)throw Error("Module name collision");return name;}
+    origins.set(name,real);
     if(modules.size>=100)throw Error("Module budget exceeded");
     modules.set(name,"");
     const raw=await readFile(path,"utf8");
@@ -31,10 +78,12 @@ export async function prepareWorker(appRoot:string,kernelRoot:string,output:stri
       if(!match)throw Error("Unsupported static import declaration: "+name);
       const spec=match[3];let target:string;
       if(spec===kernel||spec===kernel+"/contract"){
+        if(root!==appRoot||relative(appRoot,path).startsWith("plugins"+sep))throw Error("Forbidden runtime Kernel import");
         target=await visit(kernelRoot,join(kernelRoot,(spec===kernel?"index":"contract")+kernelExt),"kernel/");
-      }else if(/^\.\.?\/[a-zA-Z0-9_./-]+\.(?:ts|js)$/.test(spec)){
+      }else if(/^\.\.?\/[a-zA-Z0-9_@./-]+\.(?:ts|js)$/.test(spec)){
         target=await visit(root,resolve(dirname(path),spec),namespace);
-      }else throw Error("Unsupported module import: "+spec);
+      }else if(root===kernelRoot)throw Error("Unsupported module import: "+spec);
+      else target=await packageImport(root,spec,path);
       let rel=posix.relative(posix.dirname(name),target);
       if(!rel.startsWith("."))rel="./"+rel;
       lines[i]=match[1]+JSON.stringify(rel)+match[4];
