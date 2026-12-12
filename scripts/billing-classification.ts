@@ -1,3 +1,4 @@
+import {identifyRecordedMetrics} from "./billing-metrics.ts";
 // V1 service labels are display names, not stable catalog identifiers.
 // Report exact safe label/unit combinations; never infer a quota mapping.
 type Group={service:string;unit:string;unitMeaning:"explicit"|"implicit-unverified";pricingUnit:string;period:string;records:number;consumedQuantity:number|null;pricingQuantity:number|null;explicitZeroConsumption:boolean;status:"recorded-only"|"unknown"};
@@ -95,5 +96,6 @@ export function classifyBillingRecords(rows:unknown[]){
   g.explicitZeroConsumption=g.status==="recorded-only"&&g.consumedQuantity===0;
   groups.set(key,g);
  }
- return {status:"diagnostic-only",groups:[...groups.values()].sort((a,b)=>JSON.stringify([a.service,a.unit,a.pricingUnit,a.period]).localeCompare(JSON.stringify([b.service,b.unit,b.pricingUnit,b.period]),"en")),unclassifiedRecords,rejectionCounts,observations,quotaMapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
+ const sorted=[...groups.values()].sort((a,b)=>JSON.stringify([a.service,a.unit,a.pricingUnit,a.period]).localeCompare(JSON.stringify([b.service,b.unit,b.pricingUnit,b.period]),"en"));
+ return {status:"diagnostic-only",groups:sorted,metrics:identifyRecordedMetrics(sorted,unclassifiedRecords),unclassifiedRecords,rejectionCounts,observations,quotaMapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
 }
