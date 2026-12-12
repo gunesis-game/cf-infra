@@ -32,6 +32,16 @@ jobs:
           version: 12.29.0
           runtime: node@26
           install: false
+      - name: Reconstruct reviewed source archives
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          pnpm exec node scripts/package-kernel.ts "$RUNNER_TEMP/kernel-release"
+          pnpm exec node scripts/release-check.ts "$RUNNER_TEMP/kernel-release" "$RELEASE_VERSION"
+          mkdir "$RUNNER_TEMP/kernel-archives"
+          for p in cf-kernel pnpm-plugin-cf-kernel; do
+            (cd "$RUNNER_TEMP/kernel-release/$p" && pnpm pack --pack-destination "$RUNNER_TEMP/kernel-archives")
+          done
       - name: Verify actual public registry consumers
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -40,7 +50,8 @@ jobs:
         run: |
           umask 077
           printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
-          trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"' EXIT
+          trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"; rm -rf "$RUNNER_TEMP/kernel-release" "$RUNNER_TEMP/kernel-archives"' EXIT
+          pnpm exec node scripts/registry-integrity.ts verify "$RUNNER_TEMP/kernel-archives" "$RELEASE_VERSION"
           pnpm exec node scripts/verify-registry.ts "$RELEASE_VERSION"
   promote:
     needs: verify
