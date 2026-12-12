@@ -1,3 +1,4 @@
+import {describeRestFailure} from "./rest-errors.ts";
 import {classifyBillingRecords} from "./billing-classification.ts";
 // Billing-source records are retrospective observations, not admission evidence.
 type Reader={get<T>(path:string):Promise<T>};
@@ -6,7 +7,7 @@ const unknown={status:"unknown",covered:null,activeSubscriptions:null,recordCoun
 export async function inspectBillableCatalog(api:Reader,serviceNames:readonly string[]){
  const base={status:"unknown",metricCount:null,uniqueNameMatchRecords:null,ambiguousNameMatchRecords:null,unmatchedRecords:null,window:"current-calendar-month-to-date",mapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
  let result:unknown;
- try{result=await api.get<unknown>("billable/usage/billable-metrics");}catch{return {...base,reason:"catalog-unavailable"};}
+ try{result=await api.get<unknown>("billable/usage/billable-metrics");}catch(error){return {...base,reason:"catalog-unavailable",failure:describeRestFailure(error)};}
  if(!Array.isArray(result))return {...base,reason:"invalid-catalog"};
  if(!result.length)return {...base,reason:"empty-catalog"};
  const ids=new Set<string>();
@@ -30,7 +31,7 @@ export async function inspectBillableCatalog(api:Reader,serviceNames:readonly st
 }
 export async function inspectBillableUsage(api:Reader){
   let info:unknown;
-  try{info=await api.get<unknown>("billable-usage/info");}catch{return {...unknown,reason:"coverage-unavailable"};}
+  try{info=await api.get<unknown>("billable-usage/info");}catch(error){return {...unknown,reason:"coverage-unavailable",failure:describeRestFailure(error)};}
   if(!info||typeof info!=="object"||!("covered" in info)||typeof info.covered!=="boolean"||!("subscriptions" in info)||!Array.isArray(info.subscriptions))return {...unknown,reason:"invalid-coverage"};
   if(!info.covered)return {...unknown,covered:false,reason:"account-not-covered"};
   const ids=new Set<string>();
@@ -43,7 +44,7 @@ export async function inspectBillableUsage(api:Reader){
   if(!active.length)return {...base,reason:"no-active-subscription"};
   let rows:unknown;
   // Documented V1 default is the current billing period, not calendar month.
-  try{rows=await api.get<unknown>("billable-usage");}catch{return {...base,reason:"usage-unavailable"};}
+  try{rows=await api.get<unknown>("billable-usage");}catch(error){return {...base,reason:"usage-unavailable",failure:describeRestFailure(error)};}
   if(!Array.isArray(rows)||!rows.length)return {...base,reason:"missing-records"};
   const activeIds=new Set(active.map(s=>s.id));
   for(const row of rows){

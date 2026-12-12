@@ -1,3 +1,4 @@
+import {RestFailure} from "../rest-errors.ts";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {inspectBillableUsage,inspectBillableCatalog} from "../billable-usage.ts";
@@ -58,5 +59,20 @@ test("catalog evidence cannot widen V1 label acceptance and catalog failure pres
   assert.equal(report.catalog?.uniqueNameMatchRecords,available?1:null);
   assert.equal(report.confirmedHeadroom,null);assert.equal(report.admission,"blocked");
   assert.ok(!JSON.stringify(report).includes("private"));
+ }
+});
+
+test("billing catalog reports only sanitized REST failure classifications",async()=>{
+ for(const reason of ["authorization-failure","endpoint-unavailable","rate-limited","timeout","invalid-response","incomplete-response","private-provider-error"]){
+  const r=await inspectBillableUsage({async get<T>(path:string){
+   if(path==="billable-usage/info")return info as T;
+   if(path==="billable-usage")return [row] as T;
+   throw new RestFailure(reason);
+  }});
+  assert.equal(r.status,"recorded-only");assert.equal(r.recordCount,1);
+  assert.equal(r.catalog?.reason,"catalog-unavailable");
+  assert.equal(r.catalog?.failure,reason==="private-provider-error"?"transport-failure":reason);
+  assert.equal(r.catalog?.metricCount,null);assert.equal(r.admission,"blocked");
+  assert.ok(!JSON.stringify(r).includes("private-provider-error"));
  }
 });

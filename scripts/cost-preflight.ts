@@ -1,3 +1,4 @@
+import {RestFailure,httpFailure,transportFailure} from "./rest-errors.ts";
 import {resolve} from "node:path";
 import {analyticsClient,measureUsage} from "./usage-headroom.ts";
 import {inspectBillableUsage} from "./billable-usage.ts";
@@ -31,10 +32,28 @@ export async function inspectCost(api:Reader){
 export function readOnlyClient(account:string,token:string):Reader{
   if(!/^[a-f0-9]{32}$/.test(account)||!token)throw Error("Cloudflare configuration required");
   return {async get<T>(path:string):Promise<T>{
-    const response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+account+"/"+path,{headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(30000)});
-    const data=await response.json();
-    if(!response.ok||data.success!==true)throw Error("Inventory API unavailable");
-    if(data.result_info?.cursor||data.result_info?.total_pages>1||data.result_info?.total_count>data.result?.length)throw Error("Incomplete inventory");
+    const signal=AbortSignal.timeout(30000);
+    let response:Response;
+    try{response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+account+"/"+path,{headers:{Authorization:"Bearer "+token},redirect:"error",signal});}catch(error){throw transportFailure(error,signal);}
+    if(!response.ok)throw httpFailure(response.status);
+    let data:any;
+    try{data=await response.json();}catch(error){
+      if(signal.aborted||error instanceof DOMException&&error.name==="TimeoutError")throw new RestFailure("timeout");
+      if(error instanceof SyntaxError)throw new RestFailure("invalid-response");
+      throw transportFailure(error,signal);
+    }
+    if(!data||typeof data!=="object"||Array.isArray(data)||typeof data.success!=="boolean")throw new RestFailure("invalid-response");
+    if(!data.success)throw new RestFailure("api-rejected");
+    if(!Object.hasOwn(data,"result"))throw new RestFailure("invalid-response");
+    const info=data.result_info;
+    if(info!==undefined&&info!==null){
+      if(typeof info!=="object"||Array.isArray(info))throw new RestFailure("invalid-response");
+      if(info.cursor||info.total_pages>1||info.total_count>data.result?.length)throw new RestFailure("incomplete-response");
+      for(const key of ["total_pages","total_count"]){
+        if(info[key]!==undefined&&(!Number.isSafeInteger(info[key])||info[key]<0))throw new RestFailure("invalid-response");
+      }
+      if(info.total_count!==undefined&&!Array.isArray(data.result))throw new RestFailure("invalid-response");
+    }
     return data.result as T;
   }};
 }
