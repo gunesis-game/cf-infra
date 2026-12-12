@@ -7,3 +7,5 @@ trustLockfile: false
 blockExoticSubdeps: true
 strictDepBuilds: true
 allowBuilds: {}
+# Workflows that only run scripts/ do not install dependencies, and have no registry token.
+verifyDepsBeforeRun: false
