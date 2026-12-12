@@ -36,3 +36,5 @@ Worker deployment transport: `scripts/deploy-worker.ts` uploads a reviewed, preb
 ## Reference application
 
 `apps/reference` is a permanent logger-only native-module integration example with protected `/health` and hourly scheduled hook. CI covers registration and prepared JavaScript execution. It uses repository-local Kernel source and a reviewed manual registration; published package consumption and automatic sync integration remain outstanding. Do not dispatch live deployment until cost preflight and authorization are complete.
+
+Release consumer regression test: CI packs both prepared packages and the reference plugin into local tarballs using pnpm, installs them offline in a disposable application, runs the installed sync command twice, checks the installed policy hook and builds the installed Kernel JavaScript graph. The test does not contact the publishing registry or verify pnpm's config-plugin activation mechanism. No package release is triggered.

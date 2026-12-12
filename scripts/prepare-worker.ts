@@ -10,16 +10,18 @@ const kernel="@gunesis-game/cf-kernel";
 export async function prepareWorker(appRoot:string,kernelRoot:string,output:string){
   appRoot=await realpath(appRoot);kernelRoot=await realpath(kernelRoot);output=resolve(output);
   const modules=new Map<string,string>();
+  const kernelExt=(await lstat(join(kernelRoot,"index.js")).catch(()=>null))?.isFile()?".js":".ts";
   function inside(root:string,path:string){const r=relative(root,path);return r!==""&&!r.startsWith(".."+sep)&&r!==".."&&!r.startsWith(sep);}
   async function visit(root:string,path:string,namespace:string){
     const real=await realpath(path);
-    if(!inside(root,real)||real!==path||!(await lstat(path)).isFile()||!path.endsWith(".ts"))throw Error("Unsafe module path");
+    if(!inside(root,real)||real!==path||!(await lstat(path)).isFile()||!(/\.(ts|js)$/.test(path)))throw Error("Unsafe module path");
     const name=namespace+relative(root,path).split(sep).join("/").replace(/\.ts$/,".js");
     if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.js$/.test(name))throw Error("Unsupported module name");
     if(modules.has(name))return name;
     if(modules.size>=100)throw Error("Module budget exceeded");
     modules.set(name,"");
-    const source=stripTypeScriptTypes(await readFile(path,"utf8"),{mode:"strip"});
+    const raw=await readFile(path,"utf8");
+    const source=path.endsWith(".ts")?stripTypeScriptTypes(raw,{mode:"strip"}):raw;
     if(/\bimport\s*\(|\brequire\s*\(/.test(source))throw Error("Dynamic loading is unsupported");
     const lines=source.split("\n");
     for(let i=0;i<lines.length;i++){
@@ -29,8 +31,8 @@ export async function prepareWorker(appRoot:string,kernelRoot:string,output:stri
       if(!match)throw Error("Unsupported static import declaration: "+name);
       const spec=match[3];let target:string;
       if(spec===kernel||spec===kernel+"/contract"){
-        target=await visit(kernelRoot,join(kernelRoot,spec===kernel?"index.ts":"contract.ts"),"kernel/");
-      }else if(/^\.\.?\/[a-zA-Z0-9_./-]+\.ts$/.test(spec)){
+        target=await visit(kernelRoot,join(kernelRoot,(spec===kernel?"index":"contract")+kernelExt),"kernel/");
+      }else if(/^\.\.?\/[a-zA-Z0-9_./-]+\.(?:ts|js)$/.test(spec)){
         target=await visit(root,resolve(dirname(path),spec),namespace);
       }else throw Error("Unsupported module import: "+spec);
       let rel=posix.relative(posix.dirname(name),target);

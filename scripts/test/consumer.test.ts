@@ -1,0 +1,41 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,mkdir,writeFile,readFile,rm,realpath} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {execFileSync} from "node:child_process";
+import {pathToFileURL} from "node:url";
+import {preparePackages} from "../package-kernel.ts";
+import {prepareWorker} from "../prepare-worker.ts";
+test("packed kernel installs and syncs an ordinary plugin in an isolated consumer",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"kernel-consumer-"));
+  try{
+    const release=join(root,"release"),app=join(root,"app"),plugin=join(root,"plugin"),archives=join(root,"archives");
+    const version=await preparePackages(process.cwd(),release);
+    await mkdir(app);await mkdir(plugin);await mkdir(archives);await mkdir(join(plugin,"adapters"));
+    const json=(v:unknown)=>JSON.stringify(v,null,2)+"\n";
+    await writeFile(join(plugin,"package.json"),json({name:"reference-health",version:"1.0.0",type:"module",peerDependencies:{"@gunesis-game/cf-kernel":"^1.0.0"},kernelPlugin:{adapters:"adapters/"}}));
+    await writeFile(join(plugin,"adapters/index.ts"),await readFile("apps/reference/plugins/reference-health/index.ts"));
+    const pnpm=(args:string[],cwd:string)=>execFileSync("pnpm",args,{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"],env:{...process.env,CI:"true"}});
+    for(const dir of [join(release,"cf-kernel"),join(release,"pnpm-plugin-cf-kernel"),plugin])pnpm(["pack","--pack-destination",archives],dir);
+    const kernelFile="gunesis-game-cf-kernel-"+version+".tgz";
+    const policyFile="gunesis-game-pnpm-plugin-cf-kernel-"+version+".tgz";
+    await writeFile(join(app,"package.json"),json({name:"reference-consumer",private:true,type:"module",packageManager:"pnpm@12.29.0",dependencies:{"@gunesis-game/cf-kernel":"file:../archives/"+kernelFile,"reference-health":"file:../archives/reference-health-1.0.0.tgz"},devDependencies:{"@gunesis-game/pnpm-plugin-cf-kernel":"file:../archives/"+policyFile}}));
+    await writeFile(join(app,"pnpm-workspace.yaml"),"packages: []\nstrictDepBuilds: true\nallowBuilds: {}\n");
+    await writeFile(join(app,"kernel.grants.json"),await readFile("apps/reference/kernel.grants.json"));
+    await writeFile(join(app,"worker.ts"),await readFile("apps/reference/worker.ts"));
+    pnpm(["install","--offline","--ignore-scripts","--no-frozen-lockfile"],app);
+    pnpm(["install","--offline","--ignore-scripts","--frozen-lockfile"],app);
+    pnpm(["exec","plugins:sync"],app);
+    const first=await readFile(join(app,"plugins/index.ts"),"utf8");
+    pnpm(["exec","plugins:sync"],app);
+    assert.equal(await readFile(join(app,"plugins/index.ts"),"utf8"),first);
+    const policy=await import(pathToFileURL(await realpath(join(app,"node_modules/@gunesis-game/pnpm-plugin-cf-kernel/pnpmfile.mjs"))).href);
+    assert.equal(policy.hooks.updateConfig({}).minimumReleaseAge,10080);
+    const kernel=await realpath(join(app,"node_modules/@gunesis-game/cf-kernel/src"));
+    const out=join(app,"modules");
+    await prepareWorker(app,kernel,out);
+    const {default:worker}=await import(pathToFileURL(join(out,"worker.js")).href);
+    assert.equal((await worker.fetch(new Request("https://example.com/health"),{ACCESS_ISSUER:"https://example.cloudflareaccess.com",ACCESS_AUDIENCE:"reference"},{waitUntil(){}})).status,403);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
