@@ -1,0 +1,19 @@
+{
+  "name": "cf-infra",
+  "private": true,
+  "description": "Delivers the organisation's compliant npm packages to Cloudflare Workers",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26 <27",
+    "pnpm": ">=12 <13"
+  },
+  "scripts": {
+    "deliver": "node --experimental-vm-modules --experimental-import-meta-resolve --conditions=workerd --conditions=worker deliver.ts",
+    "test": "node --experimental-vm-modules --experimental-import-meta-resolve --conditions=workerd --conditions=worker --test \"test/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@gunesis-game/pnpm-plugin-cf-infra": "0.1.0"
+  },
+  "packageManager": "pnpm@12.15.0"
+}

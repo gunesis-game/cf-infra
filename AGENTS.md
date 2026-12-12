@@ -41,33 +41,20 @@ None.
 - **Node.js 26 only**, everywhere: packages, scripts and every GitHub Actions job (`node-version: 26`). No other Node version.
 - **Native TypeScript only:** code runs through Node 26's built-in type stripping. **Never add `typescript`** or any other compiler/transpiler (`tsc`, `tsx`, `ts-node`, Babel, etc.) as a dependency.
 - Erasable syntax only: no `enum`, runtime `namespace`, parameter properties, `import =` aliases, decorators or `.tsx`. Use `import type` for types and `.ts` extensions in relative imports. ESM (`"type": "module"`).
-- Node does no type checking, so contracts are enforced with runtime validators and tests.
+- Node does no type checking, so behaviour is covered by tests (`node:test`).
+- **pnpm 12 only.** Never use npm, npx or another package manager.
+- Code style follows cf-infra-app: one class or interface per file in `src/`, no free functions, no `static`, `#private` fields, collaborators passed to the constructor. `deliver.ts` only connects the classes.
 
-Details: [docs/plugin-architecture.md](docs/plugin-architecture.md#language-and-runtime).
 
 ## Project overview
 
-`cf-infra` provisions, configures and deploys Cloudflare resources using **GitHub Actions workflows** that call the **Cloudflare API** directly. It also **owns the base packages** (`@scope/cf-base`, the base app, and `@scope/pnpm-plugin-cf-base`, its workspace-rules pnpm plugin) and publishes them together from its workflows.
+`cf-infra` is the **provisioning and CI/CD project for Cloudflare**. It scans GitHub Packages for the npm packages of the organisation that owns this repository, checks each one against the contract, and delivers the compliant ones to Cloudflare. Read [docs/delivery.md](docs/delivery.md) before changing any of it.
 
-Typical responsibilities of the workflows:
-
-- **Provision** – create Cloudflare resources (zones, DNS records, Workers, KV namespaces, D1 databases, R2 buckets, Pages projects, etc.).
-- **Setup** – configure those resources (settings, routes, bindings, rules, access policies).
-- **Publish** – check, test and publish the base packages.
-- **Deploy** – build apps and upload them to the provisioned resources.
-
-The base packages' source lives in this repository (see [docs/plugin-architecture.md](docs/plugin-architecture.md#cf-infra-owns-and-publishes-the-base-app)). Keep it in step with what the workflows provision: a capability the base app offers must be backed by a resource cf-infra provisions.
-
-The Cloudflare applications deployed this way follow the plugin architecture in [docs/plugin-architecture.md](docs/plugin-architecture.md): a base app (`@scope/cf-base`) plus plugins that are single ordinary packages, synced in by the base app's `plugins:sync`, with workspace rules enforced by `@scope/pnpm-plugin-cf-base`. Follow it when working on the base app, plugins or their deployment.
-
-**Everything flows top-down: cf-infra → base app → plugins.** cf-infra provisions and configures Cloudflare; the base app turns what was provisioned into platform-neutral capabilities and decides what each plugin may use; plugins know nothing about Cloudflare or Wrangler and use only what the base app injects. Never let a plugin declare or depend on Cloudflare resources, bindings or configuration.
-
-The contract (v1) is in [docs/plugin-architecture.md](docs/plugin-architecture.md#contract-v1-scopecf-basecontract):
-- **Hooks:** plugins implement neutral hooks (`onRequest`, `onSchedule`).
-- **Routing:** each plugin gets its own path mount, and there is no middleware chain.
-- **Capabilities:** plugins declare the capabilities they need in `uses`, and the app must grant them explicitly.
-- **Scheduling:** cf-infra provisions one hourly cron tick, and plugins only choose `"hourly"` or `"daily"`.
-- **Adding to the catalogue:** a new capability is added only after cf-infra provisions the resource behind it.
+- **The contract lives in [cf-infra-app](https://github.com/gunesis-game/cf-infra-app)**, published as `@gunesis-game/pnpm-plugin-cf-infra`. Never define, copy or extend its interfaces or rules here: use the published package.
+- **Never change cf-infra-app from work on this repository.** If something in it blocks this project, create an issue there.
+- **This repository owns everything that is specific to Cloudflare:** `src/host/` implements the contract's interfaces on Workers, and the rest of `src/` provisions and delivers.
+- **Apps are untrusted input.** Never run their code or package scripts in a workflow, and never give their installation the Cloudflare token.
+- **Access comes first.** A Worker gets a URL only after Cloudflare Access protects it, and the host refuses requests that Access did not authenticate.
 
 ## Authentication and secrets
 
@@ -84,8 +71,8 @@ The contract (v1) is in [docs/plugin-architecture.md](docs/plugin-architecture.m
 
 ## Workflow conventions
 
-- Workflows live in `.github/workflows/*.yml`, one concern per workflow (e.g. `provision-*.yml`, `setup-*.yml`, `deploy-*.yml`).
-- Prefer `workflow_dispatch` (with typed `inputs`) for provisioning and setup; deploy workflows may also trigger on `push` to `main`.
+- Workflows live in `.github/workflows/*.yml`, one concern per workflow.
+- Prefer `workflow_dispatch` (with typed `inputs`) for provisioning and setup; delivery also runs on `push` to `main` and once a day.
 - Make every step **idempotent**: look the resource up first (GET/list), create it only if missing, update it only if it differs. Re-running a workflow must be safe.
 - Check API results: Cloudflare responses carry `"success": true|false` and an `errors` array. Fail the step (`exit 1`) when `success` is not `true`, printing only the `errors`/`messages`, never headers.
 - **Cloudflare API only:** every provisioning, setup, build and deploy step calls the Cloudflare API directly (`curl --fail-with-body -sS` plus `jq`, or Node 26 scripts). **Never use Wrangler** (no `wrangler` package, no `cloudflare/wrangler-action`), including for Workers deploys.
@@ -99,4 +86,5 @@ The contract (v1) is in [docs/plugin-architecture.md](docs/plugin-architecture.m
 
 - Look up endpoints in the Cloudflare API docs (https://developers.cloudflare.com/api/) rather than guessing paths or payloads.
 - Validate workflow YAML (e.g. with `actionlint`) before committing when it is available.
+- Run `pnpm run test`.
 - Keep `README.md` up to date with the list of workflows, their inputs and what they create.
