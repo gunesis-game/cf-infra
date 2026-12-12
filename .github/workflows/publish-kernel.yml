@@ -39,6 +39,7 @@ jobs:
         run: |
           node --input-type=module -e 'import {readFileSync} from "node:fs"; for(const p of ["cf-kernel","pnpm-plugin-cf-kernel"]){if(JSON.parse(readFileSync("packages/"+p+"/package.json","utf8")).version!==process.env.RELEASE_VERSION)throw Error("Version mismatch")}'
           pnpm exec node scripts/package-kernel.ts "$RUNNER_TEMP/kernel-release"
+          pnpm exec node scripts/release-check.ts "$RUNNER_TEMP/kernel-release" "$RELEASE_VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: kernel-release
@@ -52,6 +53,9 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: pnpm/setup@v3
         with:
           version: 12.29.0
@@ -70,6 +74,7 @@ jobs:
           umask 077
           printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
           trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"; rm -rf "$RUNNER_TEMP/kernel-release"' EXIT
+          pnpm exec node scripts/release-check.ts "$RUNNER_TEMP/kernel-release" "$RELEASE_VERSION"
           node --input-type=module -e '
             for(const p of ["cf-kernel","pnpm-plugin-cf-kernel"]){
               const u="https://npm.pkg.github.com/@gunesis-game%2f"+p+"/"+encodeURIComponent(process.env.RELEASE_VERSION);
@@ -80,4 +85,7 @@ jobs:
             (cd "$RUNNER_TEMP/kernel-release/$p" && chmod +x src/sync.js 2>/dev/null || test "$p" = pnpm-plugin-cf-kernel)
             (cd "$RUNNER_TEMP/kernel-release/$p" && pnpm publish --registry=https://npm.pkg.github.com --access public --no-git-checks --tag candidate)
           done
-          echo "Both packages published with candidate tag; verify public visibility and compatibility before promoting."
+          for p in cf-kernel pnpm-plugin-cf-kernel; do
+            pnpm view "@gunesis-game/$p@$RELEASE_VERSION" version --registry=https://npm.pkg.github.com
+          done
+          echo "Both candidate publications returned successfully; independently verify public visibility and registry consumer integration before promoting. Partial releases require owner review; never delete or overwrite automatically."
