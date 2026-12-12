@@ -27,6 +27,7 @@ export async function verifyRegistry(version:string,token:string){
     if(!meta.ok)throw Error("Registry metadata unavailable: "+name);
     const metadata=await meta.json();
     verifyCandidate(metadata,name,version);
+    console.log("Verified public visibility, repository linkage and candidate tag: @gunesis-game/"+name+"@"+version);
     if(name==="pnpm-plugin-cf-kernel")policyIntegrity=metadata.versions[version].dist.integrity;
   }
   const root=await mkdtemp(join(tmpdir(),"registry-consumer-"));
@@ -39,16 +40,22 @@ export async function verifyRegistry(version:string,token:string){
     pnpm(["add","--config","--save-exact","@gunesis-game/pnpm-plugin-cf-kernel@"+version]);
     const config=await readFile(join(root,"pnpm-workspace.yaml"),"utf8");
     verifyConfigPin(config,await readFile(join(root,"pnpm-lock.yaml"),"utf8"),version,policyIntegrity);
+    console.log("Installed exact configuration dependency and verified boot lockfile SHA-512");
     pnpm(["add","--save-exact","--ignore-scripts","@gunesis-game/cf-kernel@"+version]);
     pnpm(["install","--frozen-lockfile","--ignore-scripts"]);
+    console.log("Installed exact kernel dependency and verified frozen lockfile");
     await verifyPolicyBehavior(root);
     pnpm(["install","--frozen-lockfile","--ignore-scripts"]);
+    console.log("Restored consumer configuration and verified frozen lockfile again");
     await writeFile(join(root,"kernel.grants.json"),'{"plugins":{}}');
     pnpm(["run","plugins:sync"]);
     const registration=await import(pathToFileURL(join(root,"plugins/index.ts")).href);
     if(registration.default.plugins.length!==0)throw Error("Unexpected plugin registration");
+    console.log("Plugin synchronization passed: expected empty registration");
     const kernel=await import(pathToFileURL(join(root,"node_modules/@gunesis-game/cf-kernel/src/index.js")).href);
     if(typeof kernel.createApp!=="function")throw Error("Kernel runtime unavailable");
+    console.log("Kernel runtime import and createApp export verified");
   }finally{await rm(root,{recursive:true,force:true});}
+  console.log("Registry consumer verification complete");
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await verifyRegistry(process.argv[2],process.env.NODE_AUTH_TOKEN??"");

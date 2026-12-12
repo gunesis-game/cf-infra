@@ -24,19 +24,16 @@ jobs:
           install: false
       - name: Check toolchain
         run: pnpm run check:toolchain
-      - name: Configure trusted registry authentication
-        run: |
-          umask 077
-          printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$RUNNER_TEMP/pnpm-auth.ini"
-          echo "PNPM_CONFIG_NPMRC_AUTH_FILE=$RUNNER_TEMP/pnpm-auth.ini" >> "$GITHUB_ENV"
       - name: Install dependencies
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          pnpm install --frozen-lockfile
+          umask 077
+          export PNPM_CONFIG_NPMRC_AUTH_FILE="$RUNNER_TEMP/pnpm-auth.ini"
+          printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
+          trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"' EXIT
+          pnpm install --frozen-lockfile --ignore-scripts
       - name: Run tests
         run: pnpm test
       - name: Audit dependencies
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm audit --registry=https://registry.npmjs.org/
