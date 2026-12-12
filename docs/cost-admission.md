@@ -23,3 +23,9 @@ Keep deployment and custom-domain activation disabled, including direct command 
 - https://developers.cloudflare.com/billing/manage/spend-management/
 - https://developers.cloudflare.com/waf/rate-limiting-rules/
 - https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+
+## Billing-source visibility (2026-12-12)
+
+Cloudflare documents GET /accounts/{account_id}/billable-usage/info and GET /accounts/{account_id}/billable-usage (V1 Alpha). The latter defaults to the current billing period. V2 endpoints are Alpha and restricted; do not assume access. The read-only preflight now reports V1 coverage, active subscription count, validated record count and whether returned records contain positive billed cost. Missing, empty, malformed or unattributed records remain unknown. No raw billing rows, subscription identifiers or provider errors are printed. A false recordedPositiveCost means only that returned records had no positive cost, not that account spend is zero. Units and cumulative pricing quantities are not summed. V1 does not expose BillingPeriodEnd; no period end is fabricated. No report establishes confirmed headroom or changes live admission. Access through the existing CI token remains to be verified by the permanent preflight workflow.
+
+Sources: https://developers.cloudflare.com/api/billing/usage/methods/get-v1/ ; https://developers.cloudflare.com/api/billing/usage/ ; https://developers.cloudflare.com/billing/manage/billable-usage/ ; https://developers.cloudflare.com/billing/manage/spend-management/ .

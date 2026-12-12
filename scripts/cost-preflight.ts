@@ -1,5 +1,6 @@
 import {resolve} from "node:path";
 import {analyticsClient,measureUsage} from "./usage-headroom.ts";
+import {inspectBillableUsage} from "./billable-usage.ts";
 import {diagnostics} from "./usage-diagnostics.ts";
 import {pathToFileURL} from "node:url";
 type Reader={get<T>(path:string):Promise<T>};
@@ -42,6 +43,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
   const now=new Date();
   const diagnostic=await diagnostics(readOnlyClient(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""),analyticsClient(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"",now);
   const usage=await measureUsage(analyticsClient(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"",now,diagnostic.activeSubscriptionPeriods);
-  console.log(JSON.stringify({...report,usage,diagnostic},null,2));
+  const billing=await inspectBillableUsage(readOnlyClient(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""));
+  console.log(JSON.stringify({...report,usage,diagnostic,billing},null,2));
   if(report.unavailable.length)process.exitCode=1;
 }
