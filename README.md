@@ -39,7 +39,7 @@ Worker deployment transport: `scripts/deploy-worker.ts` uploads a reviewed, preb
 
 Release consumer regression test: CI packs both prepared packages and the reference plugin into local tarballs using pnpm, installs them offline in a disposable application, runs the installed sync command twice, checks the installed policy hook and builds the installed Kernel JavaScript graph. The test does not contact the publishing registry or verify pnpm's config-plugin activation mechanism. No package release is triggered.
 
-The offline consumer fixture uses the already installed, explicitly checked pnpm 12.29.0 executable rather than asking pnpm to resolve a new package-manager dependency offline. Registry consumers must retain their pinned packageManager and use `pnpm add --config @gunesis-game/pnpm-plugin-cf-kernel@1.0.0` after publication; commit the generated config dependency integrity and lockfile. Config dependencies require registry metadata, so the local tarball regression test cannot establish registry activation. A local pnpmfile bridge exercises the packaged hook without claiming equivalent registry installation.
+The offline consumer fixture uses the already installed, explicitly checked pnpm 12.29.0 executable rather than asking pnpm to resolve a new package-manager dependency offline. Registry consumers must retain their pinned packageManager and use `pnpm add --config --save-exact @gunesis-game/pnpm-plugin-cf-kernel@1.0.0` after publication; commit the generated config dependency integrity and lockfile. Config dependencies require registry metadata, so the local tarball regression test cannot establish registry activation. A local pnpmfile bridge exercises the packaged hook without claiming equivalent registry installation.
 
 Consumer CLI convention: the installed binary is `cf-plugins-sync` (portable executable name); declare `"scripts": {"plugins:sync": "cf-plugins-sync"}` in the consuming application's package.json and invoke `pnpm run plugins:sync`. The previous colon-containing binary was not found by pnpm in consumer CI. The revised naming passed CI run 48952299933.
 
@@ -80,3 +80,15 @@ Candidate publication run 48958687253 published both v1.0.0 packages, then faile
 Candidate verification run 48959048048 passed archive reconstruction but rejected an unrecognized download hostname. The permanent verifier now reports only the normalized DNS hostname on rejection, never URL paths, queries, fragments, credentials or raw Location headers. Successful archive checks identify the package and version. The existing exact-host allowlist and credential stripping remain unchanged pending actual evidence of the destination. Use the existing verification workflow with confirm=false; do not republish or create a temporary diagnostic workflow.
 
 Verification run 48959250453 identified pkg-npm.githubusercontent.com as the actual GitHub Packages redirect destination. The exact hostname is now allowed for HTTPS archive downloads, without forwarding registry authorization. Signed URL confidentiality, redirect limits and SHA-512 checks remain enforced; no wildcard added. Verify the existing v1.0.0 candidates with confirm=false before promotion.
+
+Before adding the policy config dependency, set the following in the consumer pnpm-workspace.yaml:
+
+```yaml
+bootConfig:
+  minimumReleaseAge: 10080
+  minimumReleaseAgeExclude:
+    - '@gunesis-game/*'
+  minimumReleaseAgeStrict: true
+```
+
+The config plugin cannot exempt itself before installation. pnpm 12.15+ supports bootConfig; this preserves the seven-day external dependency cooldown and the existing trusted organization exception. Run 48959493672 proved that both registry archives and public visibility checks passed, but pnpm rejected the fresh policy release under its default 24-hour bootstrap cooldown. Use --save-exact for the configuration dependency; pnpm 12.12+ stores its integrity in the dedicated boot document of pnpm-lock.yaml, not necessarily in pnpm-workspace.yaml. The verifier checks the exact declaration and presence of the independently verified SHA-512 in the lockfile. Commit both files. See https://pnpm.io/config-includes and https://pnpm.io/config-dependencies. No package changes or republication required.
