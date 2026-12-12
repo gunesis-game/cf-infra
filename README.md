@@ -23,7 +23,7 @@ No Cloudflare resources have been provisioned by these workflows yet.
 
 Registry credentials belong in a trusted user-level auth file, not the repository `.npmrc`.
 
-Plugin synchronization uses `kernel.grants.json` in the app root and generates an owned `plugins/` tree. Run `pnpm exec plugins:sync` explicitly only after reviewing plugin code; the published CLI is not yet available.
+Plugin synchronization uses `kernel.grants.json` in the app root and generates an owned `plugins/` tree. Run `pnpm run plugins:sync` explicitly only after reviewing plugin code; the published CLI is not yet available.
 
 - Publish Kernel packages: explicitly confirmed manual release from main, with matching package versions. Prepares native JavaScript, checks both versions, then publishes with the candidate tag. Public visibility and promotion require review. No release has been initiated.
 
@@ -40,3 +40,5 @@ Worker deployment transport: `scripts/deploy-worker.ts` uploads a reviewed, preb
 Release consumer regression test: CI packs both prepared packages and the reference plugin into local tarballs using pnpm, installs them offline in a disposable application, runs the installed sync command twice, checks the installed policy hook and builds the installed Kernel JavaScript graph. The test does not contact the publishing registry or verify pnpm's config-plugin activation mechanism. No package release is triggered.
 
 The offline consumer fixture uses the already installed, explicitly checked pnpm 12.29.0 executable rather than asking pnpm to resolve a new package-manager dependency offline. Registry consumers must retain their pinned packageManager and use `pnpm add --config @gunesis-game/pnpm-plugin-cf-kernel@1.0.0` after publication; commit the generated config dependency integrity and lockfile. Config dependencies require registry metadata, so the local tarball regression test cannot establish registry activation. A local pnpmfile bridge exercises the packaged hook without claiming equivalent registry installation.
+
+Consumer CLI convention: the installed binary is `cf-plugins-sync` (portable executable name); declare `"scripts": {"plugins:sync": "cf-plugins-sync"}` in the consuming application's package.json and invoke `pnpm run plugins:sync`. The previous colon-containing binary was not found by pnpm in consumer CI. The revised naming is pending CI verification.

@@ -27,7 +27,7 @@ export async function preparePackages(root:string,output:string) {
     }
     if(name==="cf-kernel"){
       manifest.exports={".":{types:"./src/index.ts",default:"./src/index.js"},"./contract":{types:"./src/contract.ts",default:"./src/contract.js"}};
-      manifest.bin={"plugins:sync":"./src/sync.js"};
+      manifest.bin={"cf-plugins-sync":"./src/sync.js"};
     }
     await writeFile(join(dest,"package.json"),JSON.stringify(manifest,null,2)+"\n");
     await copyFile(join(root,"LICENSE"),join(dest,"LICENSE"));

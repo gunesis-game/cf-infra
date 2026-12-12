@@ -300,7 +300,7 @@ The Kernel exports `createApp({plugins, grants})`. Its HTTP entry point verifies
 
 ## Sync: from installed plugins to `plugins/`
 
-The application explicitly runs `pnpm exec plugins:sync` after reviewing installed packages. Do not run unreviewed plugin code automatically in postinstall: importing adapters executes their code with the process's privileges. Only trusted reviewed plugins are supported. The initial sync implementation discovers direct production dependencies, accepts stable exact and caret peer ranges, stages output before replacing the owned generated directory, and refuses unmanaged output. Publishing must emit a JavaScript CLI before consumption.
+The application explicitly runs `pnpm run plugins:sync` after reviewing installed packages. Do not run unreviewed plugin code automatically in postinstall: importing adapters executes their code with the process's privileges. Only trusted reviewed plugins are supported. The initial sync implementation discovers direct production dependencies, accepts stable exact and caret peer ranges, stages output before replacing the owned generated directory, and refuses unmanaged output. Publishing must emit a JavaScript CLI before consumption.
 
 1. Find every direct installed production dependency whose `package.json` has a `kernelPlugin` field.
 2. Check its `@gunesis-game/cf-kernel` peer dependency range against the installed kernel version; fail on mismatch.
@@ -312,7 +312,7 @@ The application explicitly runs `pnpm exec plugins:sync` after reviewing install
 
 `plugins/` is committed. Upgrading a plugin therefore shows its adapter changes as a normal diff for review.
 
-**Drift check (CI):** run `pnpm exec plugins:sync` in a reviewed, secret-free job, then fail if `git status --porcelain -- plugins/` reports changes (including untracked files). This catches hand-edited adapters and adapters that don't match the installed version. Adapters are generated output: never edit them in place.
+**Drift check (CI):** run `pnpm run plugins:sync` in a reviewed, secret-free job, then fail if `git status --porcelain -- plugins/` reports changes (including untracked files). This catches hand-edited adapters and adapters that don't match the installed version. Adapters are generated output: never edit them in place.
 
 **Contract check (sync and CI):** there is no type checker (see [Language and runtime](#language-and-runtime)), so the contract is enforced **at runtime by the kernel**:
 
