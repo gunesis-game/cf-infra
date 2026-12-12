@@ -3,9 +3,12 @@ import type {Budget,Operation,Reservation} from "./kv.ts";
 
 type Counts=Record<Operation,number>;
 type Period={id:string;total:Counts;plugins:Record<string,Counts>};
-export type QuotaState={day:Period;month:Period};
+export type QuotaState={day:Period;month:Period;storage?:StorageLedger};
+export type StorageLedger={total:number;plugins:Record<string,number>};
+export const WRITE_RESERVATION_BYTES=16_384+512;
+export const MAX_STORAGE_BYTES=500_000_000;
 export type Allocation={daily:Budget;monthly:Budget};
-export type QuotaConfig={account:Allocation;plugins:Readonly<Record<string,Allocation>>};
+export type QuotaConfig={account:Allocation;plugins:Readonly<Record<string,Allocation>>;storage?:{account:number;plugins:Readonly<Record<string,number>>}};
 /** Store must provide a serializable, durable read-modify-write transaction.
  * No backend operation may start before the transaction commits. */
 export interface AtomicQuotaStore {
@@ -39,6 +42,12 @@ export function createQuotaCoordinator(config:QuotaConfig,store:AtomicQuotaStore
       if(Object.values(fixed.plugins).reduce((n,a)=>n+a[interval][op],0)>fixed.account[interval][op])throw Error("Plugin allocations exceed account budget");
     }
   }
+  if(fixed.storage){
+    const s=fixed.storage;
+    const valid=(n:number)=>Number.isSafeInteger(n)&&n>=0&&n<=MAX_STORAGE_BYTES;
+    if(!valid(s.account)||Object.entries(s.plugins).some(([name,n])=>!Object.hasOwn(fixed.plugins,name)||!valid(n))||Object.values(s.plugins).reduce((a,b)=>a+b,0)>s.account)throw Error("Invalid storage allocation");
+    if(Object.keys(fixed.plugins).some(name=>!Object.hasOwn(s.plugins,name)))throw Error("Missing storage allocation");
+  }
   return Object.freeze({
     async reserve(plugin:string,operation:Operation):Promise<boolean>{
       if(!Object.hasOwn(fixed.plugins,plugin)||!operations.includes(operation))return false;
@@ -53,8 +62,22 @@ export function createQuotaCoordinator(config:QuotaConfig,store:AtomicQuotaStore
         }
         const state:QuotaState={
           day:previous?.day.id===day?structuredClone(previous.day):period(day),
-          month:previous?.month.id===month?structuredClone(previous.month):period(month)
+          month:previous?.month.id===month?structuredClone(previous.month):period(month),
+          ...(previous?.storage?{storage:structuredClone(previous.storage)}:{})
         };
+        if(fixed.storage){
+          if(previous&&!previous.storage)throw Error("Storage ledger absent; explicit initialization required");
+          state.storage??={total:0,plugins:Object.create(null)};
+          const ledger=state.storage;
+          const counts=Object.values(ledger.plugins);
+          if(!Number.isSafeInteger(ledger.total)||ledger.total<0||counts.some(n=>!Number.isSafeInteger(n)||n<0)||counts.reduce((a,b)=>a+b,0)!==ledger.total)throw Error("Invalid storage ledger");
+          if(operation==="put"){
+            const count=Object.hasOwn(ledger.plugins,plugin)?ledger.plugins[plugin]:0;
+            if(ledger.total+WRITE_RESERVATION_BYTES>fixed.storage.account||count+WRITE_RESERVATION_BYTES>fixed.storage.plugins[plugin])return {state:previous,result:false};
+            Object.defineProperty(ledger.plugins,plugin,{value:count+WRITE_RESERVATION_BYTES,enumerable:true,writable:true,configurable:true});
+            ledger.total+=WRITE_RESERVATION_BYTES;
+          }
+        }else if(previous?.storage)throw Error("Storage accounting cannot be disabled");
         const allocation=fixed.plugins[plugin];
         for(const [p,interval] of [[state.day,"daily"],[state.month,"monthly"]] as const){
           const count=Object.hasOwn(p.plugins,plugin)?p.plugins[plugin][operation]:0;
