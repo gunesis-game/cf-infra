@@ -45,6 +45,8 @@ const date=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{
 export function classifyBillingRecords(rows:unknown[]){
  const groups=new Map<string,Group>();
  const seen=new Set<string>();
+ const intervals=new Map<string,{group:Group;start:number;end:number}[]>();
+ const chargePeriodIntegrity={adjacentIntervals:0,overlappingIntervals:0,beforeBillingPeriodRecords:0};
  let unclassifiedRecords=0;
  const rejectionCounts:Record<string,number>={};
  const observations={missingZoneId:0,implicitConsumedUnit:0};
@@ -79,12 +81,24 @@ export function classifyBillingRecords(rows:unknown[]){
   if(!safeLabel(r.ServiceName)||!(r.ConsumedUnit===""||safeLabel(r.ConsumedUnit))||!safeLabel(r.PricingUnit)||!date(r.BillingPeriodStart)||!date(r.ChargePeriodStart)||!date(r.ChargePeriodEnd)||Date.parse(r.ChargePeriodStart)>=Date.parse(r.ChargePeriodEnd)||!quantity(r.ConsumedQuantity)||!quantity(r.PricingQuantity)||typeof r.SubscriptionId!=="string"||!(r.ZoneId===undefined||r.ZoneId===null||typeof r.ZoneId==="string")){unclassifiedRecords++;count("record.validation-mismatch");continue;}
   const period=new Date(r.BillingPeriodStart).toISOString();
   const key=JSON.stringify([r.ServiceName,r.ConsumedUnit,r.PricingUnit,period]);
-  const identity=JSON.stringify([key,r.SubscriptionId,r.ZoneId??null,new Date(r.ChargePeriodStart).toISOString(),new Date(r.ChargePeriodEnd).toISOString()]);
+  const dimension=JSON.stringify([key,r.SubscriptionId,r.ZoneId??null]);
+  const start=Date.parse(r.ChargePeriodStart),end=Date.parse(r.ChargePeriodEnd);
+  const identity=JSON.stringify([dimension,start,end]);
   const g=groups.get(key)??{service:r.ServiceName,unit:r.ConsumedUnit,unitMeaning:r.ConsumedUnit===""?"implicit-unverified":"explicit",pricingUnit:r.PricingUnit,period,records:0,consumedQuantity:0,pricingQuantity:0,explicitZeroConsumption:false,status:"recorded-only"};
   g.records++;
   // Duplicate interval/dimension records may represent distinct hidden SKUs.
   // Without a stable metric identifier, refuse to aggregate that group.
-  if(seen.has(identity))count("group.duplicate-interval");
+  const duplicate=seen.has(identity);
+  if(duplicate)count("group.duplicate-interval");
+  else{
+   const list=intervals.get(dimension)??[];
+   list.push({group:g,start,end});intervals.set(dimension,list);
+  }
+  if(start<Date.parse(period)){
+   chargePeriodIntegrity.beforeBillingPeriodRecords++;
+   count("group.charge-before-billing-period");
+   g.status="unknown";g.consumedQuantity=null;g.pricingQuantity=null;
+  }
   if(g.status!=="unknown"&&(!quantity((g.consumedQuantity??0)+r.ConsumedQuantity)||!quantity((g.pricingQuantity??0)+r.PricingQuantity)))count("group.quantity-overflow");
   if(seen.has(identity)||g.status==="unknown"||!quantity((g.consumedQuantity??0)+r.ConsumedQuantity)||!quantity((g.pricingQuantity??0)+r.PricingQuantity)){
    g.status="unknown";g.consumedQuantity=null;g.pricingQuantity=null;
@@ -96,6 +110,20 @@ export function classifyBillingRecords(rows:unknown[]){
   g.explicitZeroConsumption=g.status==="recorded-only"&&g.consumedQuantity===0;
   groups.set(key,g);
  }
+ // Half-open diagnostic intervals: adjacency is not overlap. Sweep distinct intervals
+ // in timestamp order, retaining the maximum end to detect nested overlaps.
+ for(const list of intervals.values()){
+  list.sort((a,b)=>a.start-b.start||a.end-b.end);
+  let maxEnd=-Infinity;
+  for(const {group,start,end} of list){
+   if(start<maxEnd){
+    chargePeriodIntegrity.overlappingIntervals++;
+    count("group.overlapping-interval");
+    group.status="unknown";group.consumedQuantity=null;group.pricingQuantity=null;group.explicitZeroConsumption=false;
+   }else if(start===maxEnd)chargePeriodIntegrity.adjacentIntervals++;
+   maxEnd=Math.max(maxEnd,end);
+  }
+ }
  const sorted=[...groups.values()].sort((a,b)=>JSON.stringify([a.service,a.unit,a.pricingUnit,a.period]).localeCompare(JSON.stringify([b.service,b.unit,b.pricingUnit,b.period]),"en"));
- return {status:"diagnostic-only",groups:sorted,metrics:identifyRecordedMetrics(sorted,unclassifiedRecords),unclassifiedRecords,rejectionCounts,observations,quotaMapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
+ return {status:"diagnostic-only",groups:sorted,metrics:identifyRecordedMetrics(sorted,unclassifiedRecords),unclassifiedRecords,rejectionCounts,observations,chargePeriodIntegrity,quotaMapping:"unverified",confirmedHeadroom:null,admission:"blocked"} as const;
 }
