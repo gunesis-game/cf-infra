@@ -1,12 +1,12 @@
 # Running apps on users' computers, and keeping their data
 
-**Status: proposal, nothing built.** The owner agreed on 2026-12-13 that apps run in Node.js on each user's computer, that a pasted command installs it, that apps are downloaded from our own page, and that phones and tablets are not supported. The [decisions](#decisions-for-the-owner) below are still open. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. This design does not open [cost admission](cost-admission.md).
+**Status: proposal, nothing built.** The owner agreed on 2026-12-13 that apps run in Node.js on each user's computer, that a script which they download after signing in installs it, that apps are downloaded from our own page, and that phones and tablets are not supported. The [decisions](#decisions-for-the-owner) below are still open. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. This design does not open [cost admission](cost-admission.md).
 
 ## The idea
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
-| **The page** | Cloudflare, static files | Shows the install command, and holds the list of apps and their files |
+| **The page** | Cloudflare, static files | Offers the install script, and holds the list of apps and their files |
 | **The launcher** | The computer of each user | Our program. Signs the user in, downloads the apps and runs them in Node.js |
 | **The relay** | Cloudflare | Passes messages on. Keeps no data and runs no app code |
 | **The store** | One computer of the owner | Our program. Keeps the data of every app |
@@ -37,15 +37,26 @@ No browser runs Node.js itself, only imitations or parts of it:
 ## Installing
 
 1. Ann opens the page and signs in with Google.
-2. She copies one command, for PowerShell on Windows or for a shell on Linux, and runs it. It needs no administrator rights.
-3. The command downloads Node.js from nodejs.org into a folder of our own, and checks it against the hash in the command. It does not touch a Node.js that is already installed.
-4. The command also contains a small sign-in program. Node runs it: it opens Ann's browser to sign in, receives a token, and downloads the launcher from the page.
-5. The launcher adds a shortcut to start it, and starts.
+2. She downloads the install script: `install.ps1` for Windows or `install.sh` for Linux.
+3. She runs it. The page shows the line for that. It needs no administrator rights.
 
-- **A pasted command, not a downloaded script.** Windows Smart App Control blocks downloaded `.ps1` files and offers no way to continue.
-- **No token in the command.** Anyone who got a copy could act as Ann.
-- **The sign-in program is in the command** because the launcher is behind Access like everything else, and Access must not be bypassed for it.
-- A second command removes everything again.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\install.ps1"
+   ```
+
+   ```sh
+   sh ~/Downloads/install.sh
+   ```
+
+4. The script downloads Node.js from nodejs.org into a folder of our own, and checks it against the hash in the script. It does not touch a Node.js that is already installed.
+5. The script contains the launcher. It saves the launcher in the same folder, adds a shortcut to start it, and starts it.
+6. The launcher opens Ann's browser to sign in, and receives its own token.
+
+- **The script is a static file behind Access**, like everything else on the page. Ann's browser is signed in already, so the download needs nothing extra.
+- **No token in the script.** It is the same file for everyone, and anyone who got a copy would still have to sign in.
+- **Windows does not run scripts by default**, also not with **Run with PowerShell** in the File Explorer. `-ExecutionPolicy Bypass` allows this one script and changes no setting. A company can forbid it with a group policy.
+- **Smart App Control**, if it is on, stops a downloaded `.ps1` file that is opened from the File Explorer, until the user removes the mark that Windows puts on downloads.
+- A second script removes everything again.
 
 ### The Node.js version
 
@@ -159,13 +170,13 @@ With the same number of connections, the ceiling is about 150,000 actions a day.
 
 This is an estimate, not a limit. A faulty app could send messages without end. The launcher and the relay both limit how many a connection sends, but neither is a strict account-wide limit. Cost admission stays closed until there is one, and has to cover Durable Object requests and duration as well.
 
-Nothing else costs money: Node.js comes from nodejs.org, and neither the command nor the launcher is signed.
+Nothing else costs money: Node.js comes from nodejs.org, and neither the script nor the launcher is signed.
 
 ## Risks
 
 - **Authors are trusted more than before.** Their code runs on users' computers, where a malicious app that gets around Node's permissions can do what the user can. The contract's `check` does not look for malicious code.
 - **Everything is on one computer.** While the owner's computer is off or asleep, no app can read or save data. If it is lost, everything since the last backup is lost.
-- **Users have to install something**, and pasting a command is something people are rightly told to distrust.
+- **Users have to install something**, with a script that Windows does not trust by itself.
 - **Support.** Firewalls, antivirus programs and company rules can stop the launcher on a computer that we cannot see.
 
 ## Decisions for the owner
@@ -181,7 +192,7 @@ The documentation that was read does not settle these, and the design depends on
 
 - whether Managed OAuth accepts its token when a WebSocket opens, and works for `workers.dev` host names;
 - whether Managed OAuth is free. Other sources call it a beta; the Cloudflare documentation names no plan;
-- whether the pasted command works with Smart App Control on;
+- whether the line that runs the script works with Smart App Control on;
 - which browsers open `<app>.localhost` addresses without extra setup;
 - whether the store's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
 
@@ -192,7 +203,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 ## Order of work after the decisions
 
 1. Answer the questions above.
-2. Build the launcher, the install command and the build for Node.js, for apps without data.
+2. Build the launcher, the install scripts and the build for Node.js, for apps without data.
 3. Build the relay and the store, with backup and restore.
 4. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
 
@@ -211,6 +222,8 @@ All but the first two questions can be built and tested without uploading anythi
 - https://nodejs.org/docs/latest-v26.x/api/permissions.html
 - https://nodejs.org/docs/latest-v26.x/api/sqlite.html
 - https://nodejs.org/dist/index.json
+- https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_run_with_powershell
+- https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies
 - https://textslashplain.com/2026/04/28/smart-app-control/
 - https://webcontainers.io/guides/browser-support
 - https://webcontainers.io/enterprise
