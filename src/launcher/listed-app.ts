@@ -13,4 +13,6 @@ export interface ListedApp {
   /** The real address of the app, which its `Mount` gets. */
   readonly pathUrl: string;
   readonly wiring: AppWiring;
+  /** The key of the only computer that runs the app. Absent if every computer does. */
+  readonly computer?: string;
 }

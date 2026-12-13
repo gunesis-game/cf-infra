@@ -121,6 +121,8 @@ Our workflow publishes, and only the launcher downloads:
 
 `wiring` comes from the function of that name in the contract package: what the constructor takes, the data that is kept for the app, and what brings it back. If the app asks for folders, `folders` has their names. If it takes the requests of the relay, as the [central app](#state-and-hydration) does, `relayed` names the interface for that.
 
+An app can also have `computer`, the key of the only computer that runs it. Delivery writes that for the central app, see [which computer is the host](#which-computer-is-the-host). The launcher of every other computer leaves the app out.
+
 4. The launcher requests the list when it starts, and once a day while it runs. It downloads what is new, checks the hash, and unpacks it into its own folder. It refuses module names that lead out of that folder.
 
 - Users never contact GitHub Packages. It needs a GitHub token even for public packages, and would give users packages that nobody checked.
@@ -147,7 +149,7 @@ a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──�
 ```
 
 - **One address**, `apps.gunesis.net`, with one Access application, for the page and every launcher.
-- **The host is the only difference between computers.** The relay passes the requests for data to the one computer that is the **host**, and the answers back. `src/launcher/relay-host.ts` takes them there to the central app. No other part of the launcher knows about that app.
+- **The host is the only difference between computers.** The relay passes the requests for data to the one computer that is the **host**, and the answers back. The host is the computer where an app runs that takes those requests. As long as no such app runs, the launcher (`src/launcher/relay-receiver.ts`) does not connect as the host, shows nothing about it and expects nothing.
 - **Two Workers** replace one Worker per app, which would be empty now that apps run on users' computers:
   - `cf-infra` has the static files and checks who signed in. It is the only one with addresses.
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
@@ -166,11 +168,16 @@ a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──�
 
 Everyone signs in at the same address, so without proof someone with a changed launcher could take the place of the host and receive the data of others.
 
-1. The owner runs the script on that computer once, with `-RelayHost` on Windows or `--relay-host` on Linux. The launcher makes a key pair and prints the public key, as `HOST_KEY`.
-2. The owner saves the public key as the repository variable `HOST_KEY`, and runs **Deliver** with `publish`. It is not a secret.
-3. For each connection, the relay sends a random text, and the host signs it with the private key. Only then does the relay send it requests. A signature is worth nothing for another connection.
+The owner chooses the computer, and only the list of apps tells it to the launcher:
 
-The private key is in `host.json`, in the folder of the launcher: `%LOCALAPPDATA%\cf-infra` or `~/.local/share/cf-infra`. Removing the launcher removes it too, and then the host needs a new key. Other users of the computer, and the apps, cannot read it. If two computers have the same key, the one that connected last is the host, and the other stops its connection as the host until its launcher is started again.
+1. Every computer makes a key pair when its launcher first runs. The launcher shows the public key after "This computer:". It is not a secret, and says nothing about what the computer does.
+2. When there is a central app, the owner saves the key of the computer that should run it as the repository variable `HOST_KEY`, and runs **Deliver** with `publish`. Without that variable, delivery publishes no central app.
+3. Delivery writes the key in the list, as `computer` of that app. The launcher with that key runs the app, like any other, and connects to the relay because the app takes its requests.
+4. For each such connection, the relay sends a random text, and the computer signs it with the private key. Only then does the relay send it requests. A signature is worth nothing for another connection.
+
+To choose another computer, change the variable in the same way. From then on the relay refuses the earlier one.
+
+The private key is in `computer.json`, in the folder of the launcher: `%LOCALAPPDATA%\cf-infra` or `~/.local/share/cf-infra`. Removing the launcher removes it too, and then the computer has a new key the next time. Other users of the computer, and the apps, cannot read it. If two computers have the same key, the one that connected last is the host, and the other stops its connection as the host until its launcher is started again.
 
 Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews and the `workers.dev` address must stay off, and the Worker must get no other address. The **Setup Cloudflare** workflow creates the Access application before any Worker exists, and turns on WebSockets, which were off for `gunesis.net`. `cf-infra-relay` gets no address at all.
 
@@ -190,7 +197,7 @@ With each request goes who the user is, and which app and interface it is for. T
 **The central app is an app like any other.** It comes from GitHub Packages, passes the same checks, starts, updates and shows its pages like the rest, and decides for itself what a user may do.
 
 - **There is only one**, because the contract allows one. If the scan finds two, delivery fails, names both and publishes nothing, so the one that was already published stays in use. If there is none, apps that keep data are refused. If it disappears while such apps are on the page, nothing is published either.
-- **It only runs on the host**, because the contract allows one instance. The launchers of other computers leave it out, so its own pages can only be opened there.
+- **It only runs on the host**, because the contract allows one instance. The list of apps names that computer, and the launchers of all others leave the app out, so its own pages can only be opened there.
 - The launcher remembers for each request which app and interface it is for, and `describe` tells that. It answers only for the request that the launcher made, so an app cannot imitate one.
 - The launcher takes the description of the items from the list on the page, never from a message, and the user from the relay. If a user has another version of the app than that list, it gets the list again, at most once a minute.
 
@@ -203,11 +210,6 @@ The author declares in the app's interface which folders it uses, and chooses th
 The contract asks for a path of each folder that exists, is the same one after a restart and for every later version, and that no other app can reach. So the launcher (`src/launcher/app-folders.ts`) gives the app `folders/<app>/<name>` in its own folder, and lets that app read and write there. It never looks at what is in it, and never moves or deletes it, also not when the app or the launcher is removed.
 
 Everything else is up to the app: what it writes and reads there, and whether and how it makes copies or brings them back.
-
-### Another computer as the host
-
-1. On the new computer, run the script with `-RelayHost` or `--relay-host`. The launcher makes a new key and prints it.
-2. Save that as the repository variable `HOST_KEY`, and run **Deliver** with `publish`. From then on the relay refuses the old computer.
 
 ## Cost and quotas
 
@@ -306,7 +308,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access.
 4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. The owner then tried it on Windows with Chrome: an account that is not on the list was refused, the script installed and started the launcher, and after **Allow** the launcher showed who was signed in. After **Deny** it said so, and a second try worked.
 5. Build the relay, and let the launcher of the host answer it. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated.
-6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The host connects also without a central app, so that the connection can be tested. Online since the same day. Without its key in `HOST_KEY` the owner's computer was refused, and with it the launcher connected by itself. The relay [hibernates](#measured). Not tried yet with the real Cloudflare: an app that reads and saves data, and a second computer.
+6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The host connected also without a central app then, to test the connection. That was removed on 2026-12-14: only the list of apps decides. Online since the same day. Without its key in `HOST_KEY` the owner's computer was refused, and with it the launcher connected by itself. The relay [hibernates](#measured). Not tried yet with the real Cloudflare: an app that reads and saves data, and a second computer.
 7. Let delivery accept apps that keep data. Approved by the owner and done on 2026-12-13.
 8. Move to contract 0.7.1: the central app is treated like any other, and `Hydration` brings saved data back. Done on 2026-12-13, in code and tests.
 9. Try a central app and the first app that keeps data with the real relay, also from a second computer.

@@ -4,18 +4,12 @@ import type { AppRunner } from './app-runner.ts';
 import type { AppWiring } from './app-wiring.ts';
 import { CollectedAnswer } from './collected-answer.ts';
 import type { HostConnection } from './host-connection.ts';
-import type { HostKey } from './host-key.ts';
 import type { ListedApp } from './listed-app.ts';
 import type { PageFiles } from './page-files.ts';
 import type { StateAnswer } from './state-answer.ts';
 
-/**
- * The one computer that the relay sends the requests for data to. This takes them to the central app, which is
- * otherwise an app like any other. On every other computer, this only leaves that app out, because the contract allows
- * one instance of it.
- */
-export class RelayHost {
-  readonly #key: HostKey;
+/** Takes the requests that the relay sends to an app on this computer. Does nothing as long as no app here takes any. */
+export class RelayReceiver {
   readonly #connection: HostConnection;
   readonly #runner: AppRunner;
   readonly #files: PageFiles;
@@ -27,50 +21,32 @@ export class RelayHost {
   #asked = -Infinity;
   #asking: Promise<void> | undefined;
 
-  constructor(key: HostKey, connection: HostConnection, runner: AppRunner, files: PageFiles) {
-    this.#key = key;
+  constructor(connection: HostConnection, runner: AppRunner, files: PageFiles) {
     this.#connection = connection;
     this.#runner = runner;
     this.#files = files;
   }
 
-  /** For the user, or undefined if this computer is not the host. */
-  get status(): string | undefined {
-    if (!this.#key.exists) return undefined;
-    const where = 'This computer is the host of the relay.';
-    switch (this.#connection.status) {
-      case 'connected': return `${where} It is connected.${this.#central ? '' : ' There is no central app yet.'}`;
-      case 'connecting': return `${where} It is not connected now, so the apps cannot reach their data.`;
-      case 'not recognised': return `${where} It is not recognised, because HOST_KEY is not ${this.#key.public()}`;
-      case 'replaced': return `${where} Another computer with the same key took over, so this one stopped.`;
-    }
+  /** Takes all apps on the page, and connects to the relay only while one that runs here takes its requests. */
+  update(apps: readonly ListedApp[]): void {
+    this.#apps = apps;
+    if (this.#receiver === undefined) this.#connection.stop();
+    else this.#connection.start();
   }
 
-  /** The app that takes the requests of the relay. */
-  get #central(): AppProcess | undefined {
+  get #receiver(): AppProcess | undefined {
     return this.#runner.processes.values().find(({ app }) => app.wiring.relayed !== undefined);
-  }
-
-  /** Takes the list, and returns the apps that this computer runs. */
-  choose(apps: readonly ListedApp[]): readonly ListedApp[] {
-    if (!this.#key.exists) return apps.filter(({ wiring }) => wiring.relayed === undefined);
-    return this.#apps = apps;
-  }
-
-  /** Also without an app for the requests, so that the owner sees whether the connection works. */
-  connect(): void {
-    if (this.#key.exists) this.#connection.start();
   }
 
   async answer(question: HostQuestion, body: Uint8Array): Promise<StateAnswer> {
     const { app, name, method, url, headers, identity } = question;
     const fields = await this.#fields(question);
     if (fields === undefined) throw new Error(`the list has no data "${name}" of ${app}`);
-    const central = this.#central;
-    if (central === undefined) throw new Error('there is no central app');
+    const receiver = this.#receiver;
+    if (receiver === undefined) throw new Error('no app on this computer takes it');
     const collected = new CollectedAnswer(this.#sizeLimit);
     const given = method === 'GET' || method === 'HEAD' ? undefined : body;
-    await central.handle({ method, url, headers, identity, body: given, state: { app, name, fields } }, collected);
+    await receiver.handle({ method, url, headers, identity, body: given, state: { app, name, fields } }, collected);
     const answer = collected.answer();
     if (answer === undefined) throw new Error('its answer is not complete, or too large');
     return answer;

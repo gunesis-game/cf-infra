@@ -24,6 +24,8 @@ export class Computer {
   readonly fixtures: Fixtures;
   readonly browser = new FakeBrowser();
   readonly launcher: string;
+  /** For the apps that are packed here: the computer that runs the central one. */
+  hostKey = '';
   readonly #versions = new Map<string, number>();
 
   constructor(home: string, fixtures: Fixtures, page: FakePage, port: number) {
@@ -96,7 +98,7 @@ export class Computer {
     if (compliant === undefined) throw new Error(problems.join('\n'));
     const patch = (this.#versions.get(name) ?? 0) + 1;
     this.#versions.set(name, patch);
-    return new AppPacker(this.port).pack(root, { name: `@gunesis-game/${name}`, version: `1.0.${patch}`, integrity: '' }, compliant);
+    return new AppPacker(this.port, this.hostKey).pack(root, { name: `@gunesis-game/${name}`, version: `1.0.${patch}`, integrity: '' }, compliant);
   }
 
   publish(apps: PackedApp[], launcher = this.launcher, node: NodeRelease = { version: this.node().version, sha256: {} }): void {

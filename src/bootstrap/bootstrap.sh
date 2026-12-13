@@ -4,7 +4,6 @@
 #   sh ~/Downloads/bootstrap.sh
 #
 # Run it again to start the apps after the computer was off. Add --remove to remove everything, except the folders that apps asked for.
-# --relay-host makes this the one computer that the relay sends the requests for data to.
 set -eu
 umask 077
 
@@ -66,9 +65,7 @@ if [ "${1:-}" = --remove ]; then
   fi
   exit 0
 fi
-for option in "$@"; do
-  [ "$option" = --relay-host ] || fail "\"$option\" is not an option. There are only --remove and --relay-host."
-done
+[ $# = 0 ] || fail "\"$1\" is not an option. There is only --remove."
 
 [ -n "$node" ] || install_node
 # The launcher updates itself, so one that is there is never older than the one in this script.
@@ -78,4 +75,4 @@ if [ ! -f "$launcher" ]; then
 LAUNCHER
   mv -f "$launcher.$$.unfinished" "$launcher"
 fi
-exec "$node" "$launcher" "$@"
+exec "$node" "$launcher"

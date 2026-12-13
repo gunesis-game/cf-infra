@@ -3,10 +3,9 @@
 #   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1"
 #
 # Run it again to start the apps after the computer was off. Add -Remove to remove everything, except the folders that apps asked for.
-# -RelayHost makes this the one computer that the relay sends the requests for data to.
 # Without CmdletBinding, PowerShell ignores an option that it does not know.
 [CmdletBinding()]
-param([switch]$Remove, [switch]$RelayHost)
+param([switch]$Remove)
 
 $ErrorActionPreference = 'Stop'
 # Showing the progress makes downloads much slower in Windows PowerShell.
@@ -81,9 +80,7 @@ try {
     [IO.File]::WriteAllBytes($unfinished, [Convert]::FromBase64String('@@LAUNCHER@@'))
     Move-Item -Force -LiteralPath $unfinished -Destination $launcher
   }
-  $options = @()
-  if ($RelayHost) { $options += '--relay-host' }
-  & $node $launcher @options
+  & $node $launcher
   exit $LASTEXITCODE
 } catch {
   Write-Host "This did not work: $_" -ForegroundColor Red

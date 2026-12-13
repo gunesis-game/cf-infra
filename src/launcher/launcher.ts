@@ -4,12 +4,13 @@ import type { AppInstaller } from './app-installer.ts';
 import type { AppList } from './app-list.ts';
 import type { AppProcess } from './app-process.ts';
 import type { AppRunner } from './app-runner.ts';
+import type { ComputerKey } from './computer-key.ts';
 import type { HomeFolder } from './home-folder.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
 import type { NodeInstaller } from './node-installer.ts';
 import type { PageFiles } from './page-files.ts';
-import type { RelayHost } from './relay-host.ts';
+import type { RelayReceiver } from './relay-receiver.ts';
 import type { SignIn } from './sign-in.ts';
 
 /** Keeps the apps, Node.js and itself up to date. */
@@ -21,7 +22,8 @@ export class Launcher implements LauncherActions {
   readonly #apps: AppInstaller;
   readonly #node: NodeInstaller;
   readonly #runner: AppRunner;
-  readonly #host: RelayHost;
+  readonly #receiver: RelayReceiver;
+  readonly #key: ComputerKey;
   /** Absent if the launcher was just restarted, so that it can never do that without end. */
   readonly #restart: ((program: string) => void) | undefined;
   readonly #stop: () => void;
@@ -37,7 +39,8 @@ export class Launcher implements LauncherActions {
     apps: AppInstaller,
     node: NodeInstaller,
     runner: AppRunner,
-    host: RelayHost,
+    receiver: RelayReceiver,
+    key: ComputerKey,
     restart: ((program: string) => void) | undefined,
     stop: () => void,
     log: LogFile,
@@ -48,7 +51,8 @@ export class Launcher implements LauncherActions {
     this.#apps = apps;
     this.#node = node;
     this.#runner = runner;
-    this.#host = host;
+    this.#receiver = receiver;
+    this.#key = key;
     this.#restart = restart;
     this.#stop = stop;
     this.#log = log;
@@ -62,8 +66,8 @@ export class Launcher implements LauncherActions {
     return this.#runner.processes;
   }
 
-  get host(): string | undefined {
-    return this.#host.status;
+  get computer(): string {
+    return this.#key.public();
   }
 
   update(): void {
@@ -99,7 +103,7 @@ export class Launcher implements LauncherActions {
     });
     // Only before any app runs, because it ends what the user is doing. Otherwise the next start uses it.
     if (program !== undefined && this.#restart && this.processes.size === 0) return this.#restart(program);
-    const apps = this.#host.choose(list.apps);
+    const apps = list.apps.filter(({ computer }) => computer === undefined || computer === this.computer);
     if (this.processes.size === 0) {
       this.#apps.clean(apps);
       if (program === undefined && problems.length === 0) this.#node.clean(list.node);
@@ -114,7 +118,7 @@ export class Launcher implements LauncherActions {
       }
     }
     this.#runner.keepOnly(new Set(apps.map(({ name }) => name)));
-    this.#host.connect();
+    this.#receiver.update(list.apps);
     this.problems = problems;
   }
 

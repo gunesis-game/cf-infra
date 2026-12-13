@@ -9,17 +9,17 @@ import { AppProcess } from './app-process.ts';
 import { AppRunner } from './app-runner.ts';
 import { Browser } from './browser.ts';
 import { BrowserKeys } from './browser-keys.ts';
+import { ComputerKey } from './computer-key.ts';
 import { HomeFolder } from './home-folder.ts';
 import { HostConnection } from './host-connection.ts';
-import { HostKey } from './host-key.ts';
 import { Launcher } from './launcher.ts';
 import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { NodeInstaller } from './node-installer.ts';
 import { PageFiles } from './page-files.ts';
-import { RelayHost } from './relay-host.ts';
 import { RelayLinks } from './relay-links.ts';
+import { RelayReceiver } from './relay-receiver.ts';
 import type { Settings } from './settings.ts';
 import { SignIn } from './sign-in.ts';
 import { StartPage } from './start-page.ts';
@@ -30,17 +30,10 @@ const file = resolve(process.argv[1]);
 const options = process.argv.slice(2);
 const home = new HomeFolder(dirname(file));
 const commands = new LauncherCommands(home);
-const key = new HostKey(home);
 
 if (options.includes('--stop')) {
   await commands.send('stop');
 } else if (!options.includes('--background')) {
-  if (options.includes('--relay-host')) {
-    key.create();
-    console.log(`This computer is the host of the relay, which recognises it by this key. It is not a secret: HOST_KEY=${key.public()}`);
-    // For a launcher that runs already.
-    await commands.send('update');
-  }
   const { text, failed } = await new Starter(file).start();
   console.log(text);
   process.exitCode = failed ? 1 : 0;
@@ -72,8 +65,9 @@ if (options.includes('--stop')) {
   const links = new RelayLinks(page, signIn);
   const data = new StateClient(links, log);
   const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), data, after));
-  const connection = new HostConnection(links, (nonce) => key.prove(nonce), (question, body) => host.answer(question, body), log);
-  const host = new RelayHost(key, connection, runner, files);
+  const key = new ComputerKey(home);
+  const connection = new HostConnection(links, (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
+  const receiver = new RelayReceiver(connection, runner, files);
   const launcher = new Launcher(
     home,
     signIn,
@@ -81,7 +75,8 @@ if (options.includes('--stop')) {
     new AppInstaller(home, files, new AppFolders(home)),
     new NodeInstaller(home),
     runner,
-    host,
+    receiver,
+    key,
     options.includes('--restarted') ? undefined : (program) => {
       end();
       spawn(program, ['--disable-sigusr1', file, '--background', '--restarted'], {
@@ -105,7 +100,6 @@ if (options.includes('--stop')) {
 
   const command = (name: string): string => {
     if (name === 'stop') setImmediate(() => launcher.stop());
-    if (name === 'update') launcher.update();
     if (name !== 'open') return '';
     const address = server.entry();
     open(address);

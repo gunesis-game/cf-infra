@@ -39,6 +39,7 @@ export class HostConnection {
     this.#log = log;
   }
 
+  /** Does nothing if it is connected already. */
   start(): void {
     // After `replaced`, another computer is the host. Only a new start of the launcher tries again.
     if (this.#heart !== undefined || this.status === 'replaced') return;
@@ -47,6 +48,7 @@ export class HostConnection {
   }
 
   stop(): void {
+    if (this.#heart === undefined) return;
     this.#attempt++;
     clearInterval(this.#heart);
     clearTimeout(this.#next);

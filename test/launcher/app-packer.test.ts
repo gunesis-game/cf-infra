@@ -14,7 +14,7 @@ async function pack(t: TestContext, name = '@gunesis-game/demo', change: (fixtur
   const { root, packageDir } = await fixtures.installed(source, name);
   change(fixtures, root);
   const { compliant } = await new ContractChecker(check, wiring).check(packageDir);
-  return new AppPacker(4100).pack(root, { name, version: '1.2.3', integrity: '' }, compliant!);
+  return new AppPacker(4100, '').pack(root, { name, version: '1.2.3', integrity: '' }, compliant!);
 }
 
 test('packs an app with its dependencies, as Node.js finds them', async (t) => {
@@ -42,6 +42,6 @@ test('refuses what cannot run on a user\'s computer', async (t) => {
 test('lists what the launcher needs to create the app', async (t) => {
   const { root, packageDir } = await new Fixtures(t).installedStateful();
   const { compliant } = await new ContractChecker(check, wiring).check(packageDir);
-  const { listed } = new AppPacker(4100).pack(root, { name: '@gunesis-game/demo', version: '1.0.0', integrity: '' }, compliant!);
+  const { listed } = new AppPacker(4100, '').pack(root, { name: '@gunesis-game/demo', version: '1.0.0', integrity: '' }, compliant!);
   assert.deepEqual(listed.wiring, compliant!.wiring);
 });

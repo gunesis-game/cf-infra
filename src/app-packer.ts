@@ -10,12 +10,14 @@ import type { Release } from './release.ts';
  */
 export class AppPacker {
   readonly #port: number;
+  readonly #hostKey: string;
   /** Half of the 25 MiB that Cloudflare accepts for a static file. */
   readonly #sizeLimit = 12.5 * 1024 * 1024;
 
-  /** Takes the port that the launcher uses on every computer. */
-  constructor(port: number) {
+  /** Takes the port that the launcher uses on every computer, and the key of the one that runs the central app, or an empty text. */
+  constructor(port: number, hostKey: string) {
     this.#port = port;
+    this.#hostKey = hostKey;
   }
 
   /** Takes the folder that the app is installed in. */
@@ -34,6 +36,7 @@ export class AppPacker {
     const sha256 = createHash('sha256').update(content).digest('hex');
     // The hash is in the name because a new build of the same version can differ.
     const file = `/apps/${name}-${sha256.slice(0, 16)}.json`;
-    return { content, listed: { name, package: release.name, version: release.version, file, sha256, pathUrl: address.href, wiring } };
+    const computer = wiring.relayed === undefined ? {} : { computer: this.#hostKey };
+    return { content, listed: { name, package: release.name, version: release.version, file, sha256, pathUrl: address.href, wiring, ...computer } };
   }
 }

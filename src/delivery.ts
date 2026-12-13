@@ -21,7 +21,7 @@ export class Delivery {
   readonly #site: SiteBuilder;
   /** Absent in a dry run. */
   readonly #platform: PagePlatform | undefined;
-  /** Identifies this repository's sources and contract version. */
+  /** Identifies this repository's sources and contract version, and its settings. */
   readonly #buildId: string;
 
   constructor(
@@ -162,6 +162,9 @@ export class Delivery {
     if (lost.length > 0) return [{ subject, status: 'failed', details: ['nothing was published, because these apps would disappear:', ...lost] }];
     // The central app that users have stays, because another one does not have their data.
     if (central.length > 1) return [{ subject, status: 'failed', details: ['nothing was published, because there is more than one central app'] }];
+    if (apps.some(({ listed }) => listed.computer === '')) {
+      return [{ subject, status: 'failed', details: ['nothing was published, because no computer is chosen for the central app; set the repository variable HOST_KEY to what the launcher shows on that computer, after "This computer:"'] }];
+    }
     try {
       const changed = await this.#platform.publish(files, { input, apps: versions, central });
       const removed = Object.keys(published?.apps ?? {}).filter((name) => versions[name] === undefined);

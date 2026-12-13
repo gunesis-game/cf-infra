@@ -46,15 +46,11 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000 }, as
   assert.doesNotMatch(second.text, /Downloading/);
   assert.equal((await computer.browser.open(computer.address(second.text))).status, 200);
 
-  // The host of the relay. The launcher that runs already takes notice.
-  const keeps = await run(windows ? '-RelayHost' : '--relay-host');
-  assert.equal(keeps.failed, false, keeps.text);
-  const [, key] = /HOST_KEY=([\w-]{43})\s/.exec(keeps.text)!;
-  assert.match(await computer.settled(), /This computer is the host of the relay/);
-  // The same key the next time.
-  const again = await run(windows ? '-RelayHost' : '--relay-host');
-  assert.ok(again.text.includes(`HOST_KEY=${key}`), again.text);
-
+  // The launcher stays the same one, with the same key.
+  const key = async (): Promise<string> => /This computer: ([\w-]{43})</.exec(await computer.settled())![1];
+  const before = await key();
+  assert.equal((await run()).failed, false);
+  assert.equal(await key(), before);
   const wrong = await run(windows ? '-Unknown' : '--unknown');
   assert.equal(wrong.failed, true, wrong.text);
 

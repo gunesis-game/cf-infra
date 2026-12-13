@@ -74,7 +74,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
-          # The public key of the host of the relay. Absent until there is one.
+          # The key of the computer that runs the central app. Only needed if there is one.
           HOST_KEY: ${{ vars.HOST_KEY }}
         run: |
           umask 077

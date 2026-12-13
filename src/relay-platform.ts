@@ -19,7 +19,7 @@ export class RelayPlatform {
 
   /** Takes the public key of the host. Empty as long as there is none, and then no computer is accepted. */
   constructor(api: Pick<CloudflareApi, 'call'>, code: WorkerCode, hostKey: string) {
-    if (!/^(?:[\w-]{43})?$/.test(hostKey)) throw new Error('HOST_KEY is not a key; copy it as the launcher shows it');
+    if (!/^(?:[\w-]{43})?$/.test(hostKey)) throw new Error('HOST_KEY is not a key; copy what the launcher shows after "This computer:"');
     this.#api = api;
     this.#code = code;
     this.#hostKey = hostKey;

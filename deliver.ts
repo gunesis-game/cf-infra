@@ -34,20 +34,23 @@ const sources = join(import.meta.dirname, 'src');
 /** Every computer uses the same port, because it is part of the address of each app. */
 const port = 4100;
 
+/** The computer that runs the central app. */
+const hostKey = process.env.HOST_KEY ?? '';
+
 const packer = new WorkerPacker(sources);
 const platform = (): PagePlatform => {
   const api = new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch);
-  return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay'), process.env.HOST_KEY ?? ''));
+  return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay'), hostKey));
 };
 
 const delivery = new Delivery(
   new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch),
   new AppInstaller(dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')))),
   new ContractChecker(check, wiring),
-  new AppPacker(port),
+  new AppPacker(port, hostKey),
   new SiteBuilder(new LauncherPacker(sources).pack({ page: `https://${host}`, port }), node, new PageSources(sources).read()),
   values['dry-run'] ? undefined : platform(),
-  new BuildId(import.meta.dirname).compute(),
+  new BuildId(import.meta.dirname).compute() + hostKey,
 );
 
 const report = new Report(await delivery.run());

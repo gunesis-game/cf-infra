@@ -91,7 +91,7 @@ export class Central implements Bootstrap {
     if (searchParams.has('large')) return new Response(new Uint8Array(Number(searchParams.get('large'))));
     if (searchParams.has('escape')) {
       try {
-        readFileSync(join(this.#file, '../../../../host.json'));
+        readFileSync(join(this.#file, '../../../../computer.json'));
         return new Response('read the key');
       } catch (error) {
         return new Response((error as NodeJS.ErrnoException).code);
@@ -108,18 +108,23 @@ export class Central implements Bootstrap {
 });
 const description = { app: '@gunesis-game/demo', name: 'Orders', fields: [{ name: 'product', type: 'string', list: false, optional: false }] };
 
-/** The host of the relay. */
-async function start(t: TestContext): Promise<{ host: Computer; apps: PackedApp[]; key: string }> {
+/** A computer that was chosen to run the central app. */
+async function start(t: TestContext): Promise<{ host: Computer; apps: PackedApp[] }> {
   const host = await Computer.start(t);
-  const apps = [await host.app(app, 'demo', orders), await host.app(undefined, 'central', central('one'))];
-  host.publish(apps);
+  host.publish([]);
   host.page.user = { user: 'owner', email: 'owner@example.test' };
-  const { text } = await host.run('--relay-host');
-  const [, key] = /HOST_KEY=(\S+)/.exec(text)!;
-  host.page.relay.hostKey = key;
-  await host.settled((await host.browser.open(host.address(text))).text);
-  await until(async () => (await host.settled()).includes('It is connected.'));
-  return { host, apps, key };
+  const shown = await host.open();
+  host.hostKey = /This computer: ([\w-]{43})</.exec(shown)![1];
+  host.page.relay.hostKey = host.hostKey;
+  const apps = [await host.app(app, 'demo', orders), await host.app(undefined, 'central', central('one'))];
+  // Without an app that takes its requests, a computer has nothing to do with the relay.
+  host.publish([apps[0]]);
+  assert.match(await host.update(), /app=demo/);
+  assert.ok(!host.page.requests.includes('UPGRADE /relay/host'));
+  host.publish(apps);
+  await host.update();
+  await until(() => log(host).includes('the host is connected'));
+  return { host, apps };
 }
 
 async function until(done: () => Promise<boolean> | boolean): Promise<void> {
@@ -172,7 +177,7 @@ test('an app reads and writes data on the computer that keeps it', async (t) => 
 });
 
 test('says that the data cannot be reached, and recovers', async (t) => {
-  const { host, key } = await start(t);
+  const { host } = await start(t);
   await host.enter();
   const get = async (query = '') => (await host.browser.send(host.url(`/notes/orders${query}`), own)).status;
   assert.equal(await get(), 200);
@@ -180,11 +185,10 @@ test('says that the data cannot be reached, and recovers', async (t) => {
   await wait(300);
   host.page.dropConnections();
   assert.equal(await pending, 503);
-  await until(async () => (await host.settled()).includes('It is connected.') && await get() === 200);
+  await until(async () => await get() === 200);
   // Another key, as after a mistake in the settings of the relay.
   host.page.relay.hostKey = 'x'.repeat(43);
   host.page.dropConnections();
-  await until(async () => (await host.settled()).includes(`HOST_KEY is not ${key}`));
   await until(async () => await get() === 503);
 });
 
@@ -217,7 +221,7 @@ test('replaces the central app, and never runs two', async (t) => {
   assert.equal(starts(host), 'one two ');
   assert.equal(starts(host, 'another'), 'four ');
   host.publish([apps[0]]);
-  assert.match(await host.update(), /There is no central app yet/);
+  await host.update();
   assert.equal((await get()).status, 503);
   // What is in the folders of an app stays when the app is gone.
   assert.deepEqual(readdirSync(join(host.home, 'folders')).sort(), ['another', 'central']);
@@ -234,7 +238,7 @@ test('two computers with different users share the data', async (t) => {
   for (const listed of list.apps) listed.pathUrl = listed.pathUrl.replace(`:${host.port}`, `:${user.port}`);
   list.launcher = { file: '/launcher-user.mjs', sha256: createHash('sha256').update(user.launcher).digest('hex') };
   host.page.files = new Map([...host.page.files, ['/apps.json', JSON.stringify(list)], ['/launcher-user.mjs', user.launcher]]);
-  // Only the host runs the central app.
+  // Only the chosen computer runs the central app.
   const shown = await user.open();
   assert.ok(shown.includes('app=demo') && !shown.includes('app=central'), shown);
   await user.enter();
@@ -253,7 +257,7 @@ test('two computers with different users share the data', async (t) => {
   const refused = await host.browser.send(host.url('/notes/rule?id=1'), { method: 'DELETE', ...own });
   assert.deepEqual([refused.status, refused.text], [403, 'only your own']);
   assert.equal((await user.browser.send(user.url('/notes/rule?id=1'), { method: 'DELETE', ...own })).status, 204);
-  assert.ok(!existsSync(join(user.home, 'folders')) && !existsSync(join(user.home, 'host.json')));
+  assert.ok(!existsSync(join(user.home, 'folders')));
   // The host goes away.
   await host.stop();
   const before = Date.now();

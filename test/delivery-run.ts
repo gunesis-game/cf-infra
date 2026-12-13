@@ -22,7 +22,8 @@ export class DeliveryRun {
   readonly installs: string[] = [];
   /** Versions that cannot be installed. */
   readonly broken = new Set<string>();
-  hostKey = '';
+  /** The key of the computer that runs the central app. */
+  hostKey = 'h'.repeat(43);
   readonly #fixtures: Fixtures;
   readonly #dryRun: boolean;
   readonly #sources = join(import.meta.dirname, '../src');
@@ -41,10 +42,10 @@ export class DeliveryRun {
       new Registry('Gunesis-Game', 'token', this.cloudflare.fetch),
       { use: this.#install.bind(this) } as Pick<AppInstaller, 'use'> as AppInstaller,
       new ContractChecker(check, wiring),
-      new AppPacker(4100),
+      new AppPacker(4100, this.hostKey),
       new SiteBuilder('the launcher', node, new PageSources(this.#sources).read()),
       this.#dryRun ? undefined : new PagePlatform(this.cloudflare, packer.pack(), relay),
-      buildId,
+      buildId + this.hostKey,
     ).run();
   }
 
