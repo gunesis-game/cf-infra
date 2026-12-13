@@ -1,6 +1,6 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay and the launcher's side of it exist and are tested, but delivery does not accept apps that keep data yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay is online since the same day, and a computer connects to it, but delivery does not accept apps that keep data yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -213,7 +213,7 @@ Estimate for 10 users with 500 actions each per day, and 10 connections per user
 | Resource | Per day | Share of our ceiling |
 | --- | --- | --- |
 | Durable Object requests | 500 for messages, 100 for connections, about 75 for the host's heartbeat | 4% |
-| Durable Object duration | about 15 GB-s, assuming 10 ms per message | under 1% |
+| Durable Object duration | about 25 GB-s, with the 17 ms per message that was [measured](#measured) | under 1% |
 | Worker requests | about 100 for connections, and a few per user for signing in | under 1% |
 | Rows written, for the count | at most about 7,000, of 50,000 | 14% |
 | Data stored | one number and a date | under 1% |
@@ -227,11 +227,24 @@ The relay counts every connection and every message, and stops at 90% of our cei
 - The last 10% is for attempts to connect while the relay is closed. The page's Worker then asks the relay only every ten minutes, and the launchers try less and less often, up to every five minutes.
 - The count is never too low. It is saved a little ahead of the use, because every save is charged as well. So it can be a little too high, for example by about 290 requests a day for the message that the host sends every minute.
 - If the count cannot be read or saved, the relay refuses everything.
-- The duration needs no count of its own. There is one relay, so even without a pause it cannot use more than about 11,000 GB-s a day, which is less than both plans include. With the messages that the limit allows, at 10 ms each, it is under 400 GB-s.
+- The duration needs no count of its own. There is one relay, so even without a pause it cannot use more than about 11,000 GB-s a day, which is less than both plans include. With the messages that the limit allows, at 17 ms each, it is about 630 GB-s.
 
 What it does not cover: **Worker requests**. Someone on the sign-in list who tries on purpose can still send those without end, as they already can to the page. Only a person can stop that, by removing them from the list. The count also only knows this relay, and no other Durable Object in the account, of which there are none.
 
 Long before that limit, the launcher and the relay both limit how many a connection sends, so that one faulty app does not use up the day for everyone. Cloudflare's own [spending limit](https://developers.cloudflare.com/durable-objects/platform/spend-management/) would not be enough: it starts after the included usage, takes effect late, and does not stop messages on connections that are open already.
+
+### Measured
+
+On 2026-12-13, with the real Cloudflare and one waiting computer, which sends one message a minute. From Cloudflare's analytics, for three periods of five minutes:
+
+| Resource | Per five minutes | That is per day | Limit of the free plan |
+| --- | --- | --- | --- |
+| Time that the relay was active | 0.08 s | 24 s | none |
+| Duration | 0.011 GB-s | 3.1 GB-s | 13,000 GB-s |
+| Messages to the relay | 5 | 1,440, charged as 72 requests | 100,000 requests |
+| Rows written | 5 | 1,440 | 100,000 |
+
+So the relay does hibernate between messages. Nothing was measured yet with an app that reads or saves data, or with more than one computer.
 
 Nothing else costs money: Node.js comes from nodejs.org, and neither the script nor the launcher is signed.
 
@@ -257,12 +270,11 @@ Made on 2026-12-13:
 
 The documentation that was read does not settle these, and the design depends on them:
 
-- whether Managed OAuth accepts its token when a WebSocket opens;
 - whether Managed OAuth is free. Other sources call it a beta; the Cloudflare documentation names no plan;
 - whether the line that runs the script works with Smart App Control on;
 - whether Firefox opens `<app>.localhost` addresses without extra setup. Chromium does: tried on 2026-12-13 with the launcher.
 
-The first needs a Worker that accepts WebSockets, so it can only be tested with the relay. How to prove which computer has the store is solved, see [which computer is the host](#which-computer-is-the-host).
+Settled on 2026-12-13 with the real relay: Managed OAuth does accept its token when a WebSocket opens. How to prove which computer has the store is solved, see [which computer is the host](#which-computer-is-the-host).
 
 Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a process of its own, with permissions on and without the token, answered requests from a local server. Reading the user's files, writing files and starting a program were refused. Network access was not refused, because Node only does that since version 25. Node's built-in WebSocket client sent an `Authorization` header.
 
@@ -273,10 +285,8 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access.
 4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. The owner then tried it on Windows with Chrome: an account that is not on the list was refused, the script installed and started the launcher, and after **Allow** the launcher showed who was signed in. After **Deny** it said so, and a second try worked.
 5. Build the relay, and let the launcher run the store. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated. The store package itself is written by an author, in a repository of its own.
-6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The computer that keeps the data connects also without a store, so that the connection can be tested.
+6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The computer that keeps the data connects also without a store, so that the connection can be tested. Online since the same day. Without its key in `HOST_KEY` the owner's computer was refused, and with it the launcher connected by itself. The relay [hibernates](#measured). Not tried yet with the real Cloudflare: an app that reads and saves data, and a second computer.
 7. Let delivery accept apps that keep data, after that test.
-
-All but the setup and the first two questions can be built and tested without uploading anything.
 
 ## Sources
 
