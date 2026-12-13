@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { check } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
+import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 import { ContractChecker } from '../src/contract-checker.ts';
 import { Fixtures } from './fixtures.ts';
 
 // The rules themselves are tested in cf-infra-app.
-const checker = new ContractChecker(check);
+const checker = new ContractChecker(check, wiring);
 
-test('gives the entry file and the declaration of a compliant app', async (t) => {
+test('gives what is needed to build a compliant app', async (t) => {
   const { packageDir } = await new Fixtures(t).installed();
   assert.deepEqual(await checker.check(packageDir), {
-    app: true, problems: [], entry: join(packageDir, 'src', 'app.ts'), mount: { pathUrl: new URL('https://app.invalid/notes/'), state: 'stateless' },
+    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), takes: ['Mount'], stateful: [] },
   });
+});
+
+test('names the classes that keep the data of a stateful app', async (t) => {
+  const { packageDir } = await new Fixtures(t).installedStateful();
+  const { compliant } = await checker.check(packageDir);
+  assert.deepEqual([compliant?.takes, compliant?.stateful], [['Greetings'], ['Greetings']]);
 });
 
 test('passes on the problems of an app that does not comply', async (t) => {

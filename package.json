@@ -14,6 +14,6 @@
   },
   "packageManager": "pnpm@12.29.0",
   "devDependencies": {
-    "@gunesis-game/pnpm-plugin-cf-infra": "0.3.0"
+    "@gunesis-game/pnpm-plugin-cf-infra": "0.4.0"
   }
 }

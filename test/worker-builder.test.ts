@@ -3,23 +3,24 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import type { Mount } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/mount.ts';
+import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
+import type { CompliantApp } from '../src/compliant-app.ts';
+import { ContractChecker } from '../src/contract-checker.ts';
 import { WorkerBuilder } from '../src/worker-builder.ts';
 import { Fixtures } from './fixtures.ts';
 
-const entry = (packageDir: string) => join(packageDir, 'src/app.ts');
-const mount: Mount = { pathUrl: new URL('https://demo.test/notes/'), state: 'stateless' };
+const address = new URL('https://demo.test/notes/');
+const compliant = async (packageDir: string) => (await new ContractChecker(check, wiring).check(packageDir)).compliant as CompliantApp;
 
 /** Runs the modules of a Worker in Node, which resolves relative imports like Workers does. */
 async function start(t: TestContext, source?: string) {
   const fixtures = new Fixtures(t);
   const { root, packageDir } = await fixtures.installed(source);
   const builder = new WorkerBuilder(fixtures.hostDir);
-  const modules = builder.build(root, entry(packageDir), mount);
+  const modules = builder.build(root, await compliant(packageDir), address);
   const dir = fixtures.dir({ 'package.json': '{"type":"module"}', ...Object.fromEntries(modules) });
   const worker = (await import(pathToFileURL(join(dir, builder.mainModule)).href)).default;
-  const data = new Map<string, string>();
-  const env = { KV: { get: async (key: string) => data.get(key) ?? null, put: async (key: string, value: string) => void data.set(key, value), delete: async (key: string) => void data.delete(key) } };
+  const env = {};
   const access = { getIdentity: async (): Promise<object | undefined> => ({ user_uuid: 'u1', email: 'a@example.test', name: 'A' }) };
   return { worker, env, access, modules };
 }
@@ -32,7 +33,7 @@ test('a built Worker runs the app with the contract\'s capabilities', async (t) 
   });
   const response = await worker.fetch(request, env, { access });
   assert.deepEqual(await response.json(), {
-    text: `hello a@example.test!${(await import('node:path')).sep}`, seen: 'u1', headers: ['content-type', 'cookie'], cookie: 'a=1; b=2', body: 'data',
+    text: `hello a@example.test!${(await import('node:path')).sep}`, user: 'u1', rest: [], headers: ['content-type', 'cookie'], cookie: 'a=1; b=2', body: 'data',
     url: 'https://demo.test/notes/a?b=1', mount: { pathUrl: 'https://demo.test/notes/', state: 'stateless' },
   });
   assert.match(String(info.mock.calls[0].arguments[0]), /from the app/);
@@ -80,7 +81,8 @@ test('rejects dependencies that cannot run as Worker modules', async (t) => {
   ] as [string, RegExp][]) {
     const { root, packageDir } = await fixtures.installed();
     fixtures.write(join(root, 'node_modules/@gunesis-game/lib'), { 'suffix.js': `${line}\nexport const suffix = '!';\n`, 'old.cjs': '', 'data.json': '{}' });
-    assert.throws(() => new WorkerBuilder(fixtures.hostDir).build(root, entry(packageDir), mount), expected, line);
+    const app = await compliant(packageDir);
+    assert.throws(() => new WorkerBuilder(fixtures.hostDir).build(root, app, address), expected, line);
   }
 });
 
@@ -93,7 +95,8 @@ test('rejects module formats in an app itself, which the contract leaves to this
   ] as [string, RegExp][]) {
     const { root, packageDir } = await fixtures.installed(`${line}\n${fixtures.app}`);
     fixtures.write(packageDir, { 'src/old.cjs': '', 'src/data.json': '{}' });
-    assert.throws(() => new WorkerBuilder(fixtures.hostDir).build(root, entry(packageDir), mount), expected, line);
+    const app = await compliant(packageDir);
+    assert.throws(() => new WorkerBuilder(fixtures.hostDir).build(root, app, address), expected, line);
   }
 });
 

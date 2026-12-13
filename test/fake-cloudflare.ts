@@ -4,7 +4,6 @@ export class FakeCloudflare {
   readonly uploads: FormData[] = [];
   readonly scripts: { id: string; tag: string; tags: string[]; enabled: boolean }[] = [];
   readonly access: any[] = [];
-  readonly namespaces: { id: string; title: string }[] = [];
   policies: object[] = [{
     id: 'p1', name: 'cf-infra-apps', decision: 'allow', include: [{ email: { email: 'a@example.test' } }], require: [{ login_method: { id: 'google' } }], exclude: [],
   }];
@@ -46,7 +45,6 @@ export class FakeCloudflare {
     if (path === '/access/identity_providers') return [{ id: 'google', name: 'Google', type: 'google' }];
     if (path === '/access/policies') return this.policies;
     if (path === '/access/apps') return method === 'GET' ? this.access : this.#added(this.access, json);
-    if (path === '/storage/kv/namespaces') return method === 'GET' ? this.namespaces : this.#added(this.namespaces, { ...json, id: 'n1' });
     if (part && script) {
       if (method === 'POST') script.enabled = json.enabled;
       return { enabled: script.enabled, previews_enabled: false };

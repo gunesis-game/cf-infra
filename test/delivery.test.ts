@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { AppInstaller } from '../src/app-installer.ts';
 import { CloudflareApi } from '../src/cloudflare-api.ts';
-import { check } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
+import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 import { ContractChecker } from '../src/contract-checker.ts';
 import { Delivery } from '../src/delivery.ts';
 import { Registry } from '../src/registry.ts';
@@ -23,10 +23,11 @@ function setup(t: TestContext, { dryRun = false } = {}) {
   const installer = {
     use: async (release, callback) => {
       installs.push(release.name);
-      const { root, packageDir } = await fixtures.installed(undefined, release.name);
+      const { root, packageDir } = release.name.endsWith('stateful')
+        ? await fixtures.installedStateful(release.name)
+        : await fixtures.installed(undefined, release.name);
       if (release.name.endsWith('lib-x')) fixtures.manifest(packageDir, (manifest) => { delete manifest.cfInfra; });
       if (release.name.endsWith('broken')) fixtures.manifest(packageDir, (manifest) => { manifest.bin = 'x'; });
-      if (release.name.endsWith('stateful')) fixtures.manifest(packageDir, (manifest) => { manifest.cfInfra.state = 'stateful'; });
       if (release.name.endsWith('slashes')) fixtures.manifest(packageDir, (manifest) => { manifest.cfInfra.pathUrl = 'https://app.invalid//other.example/'; });
       return callback(root);
     },
@@ -34,7 +35,7 @@ function setup(t: TestContext, { dryRun = false } = {}) {
   const run = (buildId = 'b1') => new Delivery(
     new Registry('Gunesis-Game', 'token', cloudflare.fetch),
     installer,
-    new ContractChecker(check),
+    new ContractChecker(check, wiring),
     new WorkerBuilder(fixtures.hostDir),
     dryRun ? undefined : new WorkerPlatform(cloudflare, 'cf-infra-apps'),
     buildId,
@@ -46,12 +47,12 @@ test('delivers a compliant app behind Access, and does nothing the second time',
   const { cloudflare, installs, run } = setup(t);
   assert.deepEqual(await run(), [{ subject: '@gunesis-game/demo@1.0.0', status: 'delivered', details: ['https://cf-infra-demo.org.workers.dev/notes/'] }]);
   // Access comes before the URL.
-  assert.deepEqual(cloudflare.changes, ['POST /storage/kv/namespaces', 'PUT /workers/scripts/cf-infra-demo', 'POST /access/apps', 'POST /workers/scripts/cf-infra-demo/subdomain']);
+  assert.deepEqual(cloudflare.changes, ['PUT /workers/scripts/cf-infra-demo', 'POST /access/apps', 'POST /workers/scripts/cf-infra-demo/subdomain']);
   assert.deepEqual(cloudflare.access[0].destinations, [{ type: 'worker', worker_id: 'id-cf-infra-demo' }]);
   assert.deepEqual(cloudflare.access[0].policies, [{ id: 'p1', precedence: 1 }]);
   const metadata = await cloudflare.metadata();
   assert.ok(cloudflare.uploads[0].has(metadata.main_module));
-  assert.deepEqual(metadata.bindings, [{ type: 'kv_namespace', name: 'KV', namespace_id: 'n1' }]);
+  assert.equal(metadata.bindings, undefined);
 
   cloudflare.changes.length = 0;
   assert.equal((await run())[0].status, 'up to date');
@@ -85,7 +86,7 @@ test('refuses a stateful app, also in a dry run', async (t) => {
     const { cloudflare, run } = setup(t, { dryRun });
     cloudflare.packages = { stateful: '1.0.0' };
     assert.deepEqual(await run(), [{
-      subject: '@gunesis-game/stateful', status: 'failed', details: ['the app declares that it is stateful; only stateless apps can be delivered'],
+      subject: '@gunesis-game/stateful', status: 'failed', details: ['the app is stateful, because of Greetings; only stateless apps can be delivered'],
     }]);
     assert.deepEqual(cloudflare.changes, []);
   }

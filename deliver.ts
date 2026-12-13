@@ -3,7 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { check } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
+import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 import { assertLiveAdmission } from './scripts/cost-admission.ts';
 import { AppInstaller } from './src/app-installer.ts';
 import { BuildId } from './src/build-id.ts';
@@ -30,7 +30,7 @@ const platform = values['dry-run']
 const delivery = new Delivery(
   new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch),
   new AppInstaller(dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')))),
-  new ContractChecker(check),
+  new ContractChecker(check, wiring),
   new WorkerBuilder(join(import.meta.dirname, 'src/host')),
   platform,
   new BuildId(import.meta.dirname).compute(),

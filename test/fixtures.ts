@@ -8,21 +8,44 @@ import { hooks } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 export class Fixtures {
   readonly #test: TestContext;
   /** What the app declares. The host must never be used. */
-  readonly declaration = { pathUrl: 'https://app.invalid/notes/', state: 'stateless' };
+  readonly declaration = { pathUrl: 'https://app.invalid/notes/' };
   readonly hostDir = join(import.meta.dirname, '../src/host');
   readonly app = `import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Context } from '../config/context.ts';
+import type { Mount } from '../config/mount.ts';
 import { greet } from './greet.ts';
 import { suffix } from '@gunesis-game/lib';
 import { sep } from 'path';
 
 export class App implements Bootstrap {
-  async handle({ request, mount, identity, kv, logger }: Context): Promise<Response> {
-    if (request.url === new URL('fail', mount.pathUrl).href) throw new Error('secret detail');
-    logger.info.enqueue(new Error('from the app'));
-    await kv.put('seen', identity.user);
-    return Response.json({ text: greet(identity.email) + suffix + sep, seen: await kv.get('seen'), headers: [...request.headers.keys()], cookie: request.headers.get('cookie'), body: await request.text(), url: request.url, mount });
+  readonly #mount: Mount;
+
+  constructor(mount: Mount) {
+    this.#mount = mount;
   }
+
+  async handle({ request, identity, logger, ...rest }: Context): Promise<Response> {
+    if (request.url === new URL('fail', this.#mount.pathUrl).href) throw new Error('secret detail');
+    logger.info.enqueue(new Error('from the app'));
+    return Response.json({ text: greet(identity.email) + suffix + sep, user: identity.user, rest: Object.keys(rest), headers: [...request.headers.keys()], cookie: request.headers.get('cookie'), body: await request.text(), url: request.url, mount: this.#mount });
+  }
+}
+`;
+
+  /** An app that keeps data in a class of its own. */
+  readonly statefulApp = `import type { Bootstrap } from '../config/bootstrap.ts';
+import type { Greetings } from './greetings.ts';
+
+export class App implements Bootstrap {
+  constructor(greetings: Greetings) {}
+  async handle(): Promise<Response> { return new Response(); }
+}
+`;
+  readonly statefulClass = `import type { Stateful } from '../config/stateful.ts';
+
+export class Greetings implements Stateful {
+  save(): unknown { return 1; }
+  restore(saved: unknown): void {}
 }
 `;
 
@@ -46,7 +69,7 @@ export class App implements Bootstrap {
   }
 
   /** An installation folder with the app and one dependency. Returns the folder and the app's own folder in it. */
-  async installed(source: string = this.app, name = '@gunesis-game/demo'): Promise<{ root: string; packageDir: string }> {
+  async installed(source: string = this.app, name = '@gunesis-game/demo', files: Record<string, string> = {}): Promise<{ root: string; packageDir: string }> {
     const root = this.dir({
       'node_modules/@gunesis-game/lib/package.json': '{"name":"@gunesis-game/lib","type":"module","exports":{"workerd":"./worker.js","default":"./node.cjs"}}',
       'node_modules/@gunesis-game/lib/worker.js': "export { suffix } from './suffix.js';\n",
@@ -56,8 +79,14 @@ export class App implements Bootstrap {
       [`node_modules/${name}/src/greet.ts`]: 'export function greet(name: string): string { return `hello ${name}`; }\n',
     });
     const packageDir = join(root, 'node_modules', name);
+    this.write(packageDir, files);
     await hooks.updateConfig({ rootProjectManifestDir: packageDir });
     return { root, packageDir };
+  }
+
+  /** An installation folder with the app that keeps data. */
+  async installedStateful(name?: string): Promise<{ root: string; packageDir: string }> {
+    return this.installed(this.statefulApp, name, { 'src/greetings.ts': this.statefulClass });
   }
 
   manifest(dir: string, change: (manifest: Record<string, any>) => void): void {

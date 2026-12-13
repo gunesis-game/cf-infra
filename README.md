@@ -18,7 +18,6 @@ Applications are npm packages that follow the contract of [cf-infra-app](https:/
 
 Once cost admission exists, **Deliver** creates for each app named `@gunesis-game/<app>`, if missing:
 
-- the KV namespace `cf-infra-<app>`;
 - the Worker `cf-infra-<app>`, at `https://cf-infra-<app>.<account subdomain>.workers.dev` followed by the path that the app declares;
 - the Google-only Access application `cf-infra-<app>`, before the Worker gets its URL.
 
@@ -31,7 +30,7 @@ It never deletes anything. If one package fails or does not comply, the others a
 Only needed for live delivery:
 
 - **Who may sign in.** Run **Setup Access policy** with the name `cf-infra-apps` and the approved email addresses.
-- **Cloudflare account and token.** The repository variable `CF_ACCOUNT_ID`, and the secret `CF_INFRA_TOKEN` with the account permissions *Workers Scripts: Edit*, *Workers KV Storage: Edit*, and *Access: Apps and Policies: Edit*, plus read access to Access identity providers.
+- **Cloudflare account and token.** The repository variable `CF_ACCOUNT_ID`, and the secret `CF_INFRA_TOKEN` with the account permissions *Workers Scripts: Edit* and *Access: Apps and Policies: Edit*, plus read access to Access identity providers.
 
 ## Develop
 

@@ -4,8 +4,8 @@ import type { CloudflareApi } from './cloudflare-api.ts';
 import type { DeployedWorker } from './deployed-worker.ts';
 
 /**
- * Provisions what a delivered app needs in Cloudflare: a KV namespace, a Worker, and Cloudflare Access in
- * front of it. Every step looks first and only creates what is missing. Nothing is ever deleted.
+ * Provisions what a delivered app needs in Cloudflare: a Worker, and Cloudflare Access in front of it.
+ * Every step looks first and only creates what is missing. Nothing is ever deleted.
  */
 export class WorkerPlatform {
   readonly #api: Pick<CloudflareApi, 'call' | 'list'>;
@@ -39,7 +39,6 @@ export class WorkerPlatform {
     form.append('metadata', new Blob([JSON.stringify({
       main_module: mainModule,
       compatibility_date: this.#compatibilityDate,
-      bindings: [{ type: 'kv_namespace', name: 'KV', namespace_id: await this.#namespace(name) }],
       tags,
       annotations: { 'workers/message': message },
       limits: { cpu_ms: this.#cpuMs },
@@ -87,14 +86,6 @@ export class WorkerPlatform {
       && isDeepStrictEqual(app.allowed_idps, [google])
       && isDeepStrictEqual(app.policies?.map(({ id }: { id: string }) => id), [policy]);
     if (!matches) throw new Error(`the Access application of ${worker.name} was changed or is not unique; review it by hand`);
-  }
-
-  /** The KV namespace has the same name as the Worker. */
-  async #namespace(title: string): Promise<string> {
-    const namespaces = await this.#api.list('/storage/kv/namespaces', 100);
-    const { id } = namespaces.find((namespace) => namespace.title === title)
-      ?? await this.#api.call('POST', '/storage/kv/namespaces', { title });
-    return id;
   }
 
   /** The IDs of the existing Google provider and of the approved policy. Never creates or changes either. */

@@ -17,9 +17,9 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 1. **Scan** (`src/registry.ts`): list the npm packages of the organisation that owns this repository, and take the `latest` version of each.
 2. **Skip what is unchanged** (`src/delivery.ts`): a Worker carries a tag with the hash of the package's integrity, this repository's sources, its lockfile and the Worker's address. If it matches, only the Access application and the URL are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
-4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke.
-5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app that declares itself `stateful` is refused here too (see [Mount](#mount)).
-6. **Deliver** (`src/worker-platform.ts`), **blocked by [cost admission](cost-admission.md)**: KV namespace, upload, Access application, and only then the URL.
+4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create and what its constructor takes.
+5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app with classes that implement `Stateful` is refused here too (see [Mount](#mount)).
+6. **Deliver** (`src/worker-platform.ts`), **blocked by [cost admission](cost-admission.md)**: upload, Access application, and only then the URL.
 
 App code is never run in a workflow: it is only read, parsed and uploaded.
 
@@ -37,17 +37,18 @@ Delivery uses only the existing Google provider and the reusable policy `cf-infr
 
 | Contract | Implementation |
 | --- | --- |
-| `Bootstrap` | Created without arguments on the first request, one instance per isolate |
-| `Mount` | Built into the Worker at delivery, and locked: every attempt to change it throws an error |
+| `Bootstrap` | Created on the first request, one instance per isolate. Its constructor gets `Mount` if it takes that. |
+| `Stateful` | Not supported yet, see [Mount](#mount) |
+| `Mount` | Built into the Worker at delivery, and locked: every attempt to change it throws an error. Its `state` is always `stateless`. |
+| `Context` | `request`, `identity` and `logger`, made for each request |
 | `Identity` | `user` is the Access user ID, `email` the verified address. A request without both gets `403` before the app runs, including requests with a service token. |
-| `KeyValueStore` | The app's own KV namespace |
 | `Logger` | Workers Logs; at most 50 messages of 2,000 characters per level and request, after which `enqueue` returns `false` |
 
 The app never sees the Access token: its header and cookies are removed. If the app throws, the client gets a generic `500` and the error is logged.
 
 ### Mount
 
-An app declares a path and whether it is `stateless` or `stateful`. What happens with that is decided here:
+An app declares a path, and is stateful if it has classes that implement `Stateful`. What happens with that is decided here:
 
 - **Address:** each app has a Worker and a host of its own, `https://cf-infra-<app>.<subdomain>.workers.dev`, followed by the declared path exactly as it is. The host that the author wrote is never used. Because no two apps share a host, their paths cannot conflict. If apps are ever put on one host, delivery must refuse a path that overlaps with another app's.
 - **Requests outside the path** get `404` before the app runs, including the path without its final `/`. Access still comes first, so someone who is not signed in gets `403` whatever the path.
@@ -62,32 +63,29 @@ Limits read from the Cloudflare docs on 2026-12-12. Nothing here needs a paid fe
 | --- | --- | --- |
 | Workers | 100 | at most 25, enforced |
 | Custom Access applications | 50 | at most 25, one per Worker |
-| KV namespaces | 1,000 | one per app |
 | CPU per request | 10 ms | 10 ms, enforced with `limits.cpu_ms` |
 | Requests | 100,000 per day | only signed-in users reach a Worker |
-| KV reads / writes | 100,000 / 1,000 per day | **not enforced**, depends on the apps |
 | Logs | 0.5 GB per day | limited per request by the logger |
 
-- KV usage is the one limit that an app can exceed. On the paid plan there is no hard stop, and counting it would itself cost KV writes, so check an app's writes before publishing it.
+- Apps get no storage, so requests, CPU time and logs are all that they can use.
 - If the account returns to the free plan, remove `limits` from the upload metadata.
 - Today's runs make no Cloudflare calls at all. Once live, a daily run of an unchanged registry makes only read calls.
-- Before cost admission is opened, per-app KV usage and logging need a bound too, not only requests and CPU time.
+- Before cost admission is opened, logging needs a bound too, not only requests and CPU time.
 
 ## Is the contract enough?
 
-Assessed for version 0.3.0.
+Assessed for version 0.4.0.
 
-**For an HTTP app with sign-in, key-value storage and logs: yes.** Every interface maps onto a free Cloudflare product.
+**For an HTTP app with sign-in and logs: yes.** Every interface it uses maps onto a free Cloudflare product.
 
 **For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract does not check module formats, or anything in an app's dependencies, so an app can comply and still be refused by the build here. Its author then only learns that after publishing.
 
-**For apps that keep state in memory: yes in the contract, not yet here.** See [Mount](#mount).
+**For apps that keep data: yes in the contract, not yet here.** The contract leaves it to this repository where and when the data is saved. See [Mount](#mount).
 
-**For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, listing or expiring keys, or databases and files ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the host here.
+**For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, or files too large to keep in memory ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the host here.
 
 What this repository has to decide when such an interface exists:
 
 - **Work after the response:** Workers may cancel a promise that is not awaited once the response is sent, so the host must register it with the request's context.
 - **Service callers:** whether Access accepts service tokens for an app. Today the host answers them with `403`.
-- **Key-value store:** what the host does when a KV limit is reached. Expiry is preferable to explicit deletes, which have a daily limit of their own.
-- **Scheduled work, configuration and secrets, databases and files:** which Cloudflare product provides them, within the limits of [AGENTS.md](../AGENTS.md).
+- **Scheduled work, configuration and secrets, large files:** which Cloudflare product provides them, within the limits of [AGENTS.md](../AGENTS.md).

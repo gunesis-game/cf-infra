@@ -69,14 +69,14 @@ export class Delivery {
     }
 
     return this.#installer.use(release, async (root) => {
-      const { app, problems, entry, mount } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
+      const { app, problems, compliant } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
       if (!app) return { subject, status: 'not an app', details: [] };
-      if (entry === undefined || mount === undefined) return { subject, status: 'not compliant', details: problems };
+      if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
       if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(workerName)) throw new Error(`"${workerName}" cannot be the name of a Worker`);
-      const address = new URL(origin ?? mount.pathUrl);
+      const address = new URL(origin ?? compliant.pathUrl);
       // Not resolved against the origin, because a path such as "//other.example/" would replace the host.
-      address.pathname = mount.pathUrl.pathname;
-      const modules = this.#builder.build(root, entry, { pathUrl: address, state: mount.state });
+      address.pathname = compliant.pathUrl.pathname;
+      const modules = this.#builder.build(root, compliant, address);
       if (!this.#platform) return { subject, status: 'compliant', details: [`${modules.size} modules; nothing was uploaded`] };
       if (existing && !owned) throw new Error(`the Worker ${workerName} already exists and does not belong to this package`);
       if (!existing && workers.size >= this.#workerLimit) throw new Error(`the account already has ${workers.size} Workers, the limit for staying far below the free plan`);
