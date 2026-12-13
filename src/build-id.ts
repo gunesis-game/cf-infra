@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Changes when anything in this repository changes that can affect a delivered Worker. */
+/** Changes when anything in this repository changes that can affect the page. */
 export class BuildId {
   readonly #dir: string;
 
@@ -12,11 +12,11 @@ export class BuildId {
 
   compute(): string {
     const sources = readdirSync(join(this.#dir, 'src'), { recursive: true, encoding: 'utf8' })
-      .filter((name) => name.endsWith('.ts'))
-      .map((name) => `src/${name.replaceAll('\\', '/')}`);
+      .map((name) => `src/${name.replaceAll('\\', '/')}`)
+      .filter((name) => statSync(join(this.#dir, name)).isFile());
     const hash = createHash('sha256');
     // The lockfile pins the contract version.
-    for (const name of [...sources.sort(), 'pnpm-lock.yaml']) {
+    for (const name of [...sources.sort(), 'deliver.ts', 'scripts/access.ts', 'pnpm-lock.yaml']) {
       hash.update(`${name}\n${readFileSync(join(this.#dir, name), 'utf8').replaceAll('\r\n', '\n')}\n`);
     }
     return hash.digest('hex');

@@ -7,7 +7,6 @@ import type { Release } from './release.ts';
 
 /**
  * Puts an installed app and its dependencies into one file, which the launcher runs in Node.js.
- * Must run without `--conditions` for Workers, because Node then finds the dependencies as it would on the user's computer.
  */
 export class AppPacker {
   readonly #port: number;

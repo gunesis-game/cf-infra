@@ -1,5 +1,5 @@
 import type { Bootstrap } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/bootstrap.ts';
-import { RequestLogger } from '../../host/request-logger.ts';
+import { RequestLogger } from './request-logger.ts';
 import type { FromApp } from './from-app.ts';
 import type { ToApp } from './to-app.ts';
 

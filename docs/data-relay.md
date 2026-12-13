@@ -1,6 +1,6 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts and the packing of apps exist and are tested, for apps that keep no data. Nothing publishes them yet, and there is no page and no relay, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below. Changed the same day: the store is the package of an author, not part of cf-infra. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. The approval does not open [cost admission](cost-admission.md).
+**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. Nothing is uploaded yet, and there is no relay, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and does not open [cost admission](cost-admission.md). Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -41,7 +41,7 @@ No browser runs Node.js itself, only imitations or parts of it:
 One script does both: `bootstrap.ps1` for Windows, `bootstrap.sh` for Linux.
 
 1. Ann opens `https://apps.gunesis.net` and signs in with Google.
-2. The page starts the download of the script for her system at once. It also shows the line to run it, and a link for when the download does not start or the system was guessed wrong.
+2. The page (`src/page/`) starts the download of the script for her system at once, and once per tab. It also shows the line to run it, and a link for when the download does not start or the system was guessed wrong.
 3. Ann runs the script. It needs no administrator rights.
 
    ```powershell
@@ -93,7 +93,7 @@ Access has **Managed OAuth** for programs that are not browsers. The launcher us
 Our workflow publishes, and only the launcher downloads:
 
 1. The workflow takes the package from GitHub Packages, installs its dependencies without running scripts, and checks it, as it does today.
-2. It strips the types (`src/app-packer.ts`) and puts the modules of the app and its dependencies into **one file**. This collects modules as today's build does, for Node.js instead of Workers. No bundler is needed, because the launcher unpacks the modules.
+2. It strips the types (`src/app-packer.ts`) and puts the modules of the app and its dependencies into **one file**. No bundler is needed, because the launcher unpacks the modules.
 3. It uploads that file as a static file on the page, next to the list (`src/site-builder.ts`):
 
 ```json
@@ -245,8 +245,9 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 1. Run **Setup Cloudflare**, see [README.md](../README.md#setup). Done on 2026-12-13.
 2. Answer the questions above.
 3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access. The real sign-in is not tested.
-4. Build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
-5. Make the page, with the Worker that answers `/identity`. Let delivery publish to it and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
+4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and tested with an account in memory. Nothing is uploaded.
+5. Build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
+6. Let delivery accept apps that keep data.
 
 All but the setup and the first two questions can be built and tested without uploading anything.
 

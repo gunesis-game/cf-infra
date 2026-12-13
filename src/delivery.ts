@@ -2,119 +2,163 @@ import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AppInstaller } from './app-installer.ts';
+import type { AppPacker } from './app-packer.ts';
 import type { ContractChecker } from './contract-checker.ts';
-import type { DeployedWorker } from './deployed-worker.ts';
 import type { Outcome } from './outcome.ts';
+import type { PackedApp } from './packed-app.ts';
+import type { PagePlatform } from './page-platform.ts';
+import type { PublishedPage } from './published-page.ts';
 import type { Registry } from './registry.ts';
 import type { Release } from './release.ts';
-import type { WorkerBuilder } from './worker-builder.ts';
-import type { WorkerPlatform } from './worker-platform.ts';
+import type { SiteBuilder } from './site-builder.ts';
 
-/** Scans the registry, checks every package against the contract, and delivers the ones that comply. */
+/** Scans the registry, checks every package against the contract, and publishes the page with the apps that comply. */
 export class Delivery {
   readonly #registry: Registry;
   readonly #installer: AppInstaller;
   readonly #checker: ContractChecker;
-  readonly #builder: WorkerBuilder;
+  readonly #packer: AppPacker;
+  readonly #site: SiteBuilder;
   /** Absent in a dry run. */
-  readonly #platform: WorkerPlatform | undefined;
-  /** Identifies this repository's host, builder and contract version. */
+  readonly #platform: PagePlatform | undefined;
+  /** Identifies this repository's sources and contract version. */
   readonly #buildId: string;
-  readonly #ownTag = 'cf-infra-managed';
-  /** Remembers which package is the state store, because an unchanged package is not checked again. */
-  readonly #storeTag = 'state-store';
-  /** Half of the 50 custom Access applications on the free plan, the tightest limit per app. */
-  readonly #workerLimit = 25;
 
   constructor(
     registry: Registry,
     installer: AppInstaller,
     checker: ContractChecker,
-    builder: WorkerBuilder,
-    platform: WorkerPlatform | undefined,
+    packer: AppPacker,
+    site: SiteBuilder,
+    platform: PagePlatform | undefined,
     buildId: string,
   ) {
     this.#registry = registry;
     this.#installer = installer;
     this.#checker = checker;
-    this.#builder = builder;
+    this.#packer = packer;
+    this.#site = site;
     this.#platform = platform;
     this.#buildId = buildId;
   }
 
   async run(): Promise<Outcome[]> {
-    const packages = await this.#registry.packages();
-    const workers = new Map((await this.#platform?.workers() ?? []).map((worker) => [worker.name, worker]));
+    const names = await this.#registry.packages();
+    const published = await this.#platform?.published();
+    // The registry leaves out what the token may not read, so an empty list is more likely a wrong token.
+    if (names.length === 0 && Object.keys(published?.apps ?? {}).length > 0) throw new Error('the registry lists no packages, but the page has apps');
+
+    const releases: Release[] = [];
     const outcomes: Outcome[] = [];
-    const stores: string[] = [];
-    // One at a time: the count of Workers must be right, and the Cloudflare API has a rate limit.
-    for (const name of packages) {
+    const unread: string[] = [];
+    for (const name of names) {
       try {
-        outcomes.push(await this.#deliver(await this.#registry.latest(name), workers, stores));
+        releases.push(await this.#registry.release(name));
       } catch (error) {
+        unread.push(name);
         outcomes.push({ subject: name, status: 'failed', details: [(error as Error).message] });
       }
     }
-    return [...outcomes, ...this.#stateStore(stores), ...this.#orphans(packages, workers)];
+    const input = this.#hash(JSON.stringify([this.#buildId, releases]));
+    if (this.#platform && unread.length === 0 && published?.input === input) return [await this.#unchanged(this.#platform, published), ...this.#stateStore(published.stores)];
+
+    const apps: PackedApp[] = [];
+    const stores: string[] = [];
+    const failed = [...unread];
+    for (const release of releases) {
+      const outcome = await this.#take(release, apps, stores);
+      outcomes.push(outcome);
+      if (outcome.status === 'failed' || outcome.status === 'not compliant') failed.push(release.name);
+    }
+    // An update that does not work must not take the app away from its users.
+    const lost: string[] = [];
+    for (const name of failed) {
+      const version = published?.apps[this.#short(name)];
+      if (version === undefined) continue;
+      // The same version would only fail again.
+      const same = releases.some((release) => release.name === name && release.version === version);
+      if (same || !await this.#keep(name, version, apps, stores, outcomes)) lost.push(`${name}@${version}`);
+    }
+    return [...outcomes, ...this.#stateStore(stores), ...await this.#publish(apps, { input: failed.length === 0 ? input : '', stores }, published, lost)];
   }
 
-  /** Adds the package to `stores` if it is a state store, also when the rest of its delivery fails. */
-  async #deliver(release: Release, workers: Map<string, DeployedWorker>, stores: string[]): Promise<Outcome> {
-    const subject = `${release.name}@${release.version}`;
-    const workerName = this.#workerName(release.name);
-    const existing = workers.get(workerName);
-    const owned = existing?.tags.includes(this.#packageTag(release.name)) ?? false;
-    const origin = await this.#platform?.origin(workerName);
-    // The address is part of the Worker, so it must be built again when the address changes.
-    const buildTag = `build:${this.#hash(`${release.integrity}\n${this.#buildId}\n${origin}`)}`;
-    if (this.#platform && origin && existing && owned && existing.tags.includes(buildTag)) {
-      if (existing.tags.includes(this.#storeTag)) stores.push(subject);
-      await this.#platform.publish(existing);
-      return { subject, status: 'up to date', details: [origin] };
+  async #unchanged(platform: PagePlatform, { apps }: PublishedPage): Promise<Outcome> {
+    const details = Object.entries(apps).map(([name, version]) => `${name}@${version}`);
+    try {
+      await platform.verify();
+      return { subject: platform.address, status: 'up to date', details };
+    } catch (error) {
+      return { subject: platform.address, status: 'failed', details: [(error as Error).message] };
     }
+  }
 
-    return this.#installer.use(release, async (root) => {
-      const { app, problems, compliant } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
-      if (!app) return { subject, status: 'not an app', details: [] };
-      if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
-      if (compliant.stateStore !== undefined) stores.push(subject);
-      if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(workerName)) throw new Error(`"${workerName}" cannot be the name of a Worker`);
-      const address = new URL(origin ?? compliant.pathUrl);
-      // Not resolved against the origin, because a path such as "//other.example/" would replace the host.
-      address.pathname = compliant.pathUrl.pathname;
-      const modules = this.#builder.build(root, compliant, address);
-      if (!this.#platform) return { subject, status: 'compliant', details: [`${modules.size} modules; nothing was uploaded`] };
-      if (existing && !owned) throw new Error(`the Worker ${workerName} already exists and does not belong to this package`);
-      if (!existing && workers.size >= this.#workerLimit) throw new Error(`the account already has ${workers.size} Workers, the limit for staying far below the free plan`);
-      const tags = [this.#ownTag, this.#packageTag(release.name), buildTag, ...(compliant.stateStore === undefined ? [] : [this.#storeTag])];
-      const worker = await this.#platform.upload(workerName, modules, this.#builder.mainModule, tags, subject);
-      workers.set(workerName, worker);
-      await this.#platform.publish(worker);
-      return { subject, status: 'delivered', details: [address.href] };
-    });
+  /** Adds the release to `apps` if it complies, and to `stores` if it is a state store, also when the rest fails. */
+  async #take(release: Release, apps: PackedApp[], stores: string[]): Promise<Outcome> {
+    const subject = `${release.name}@${release.version}`;
+    try {
+      return await this.#installer.use(release, async (root) => {
+        const { app, problems, compliant } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
+        if (!app) return { subject, status: 'not an app', details: [] };
+        if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
+        if (compliant.stateStore !== undefined) stores.push(subject);
+        const packed = this.#packer.pack(root, release, compliant);
+        apps.push(packed);
+        return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
+      });
+    } catch (error) {
+      return { subject, status: 'failed', details: [(error as Error).message] };
+    }
+  }
+
+  /** Takes the version that users have now instead of the latest one. Returns whether that worked. */
+  async #keep(name: string, version: string, apps: PackedApp[], stores: string[], outcomes: Outcome[]): Promise<boolean> {
+    const found: string[] = [];
+    let outcome: Outcome;
+    try {
+      outcome = await this.#take(await this.#registry.release(name, version), apps, found);
+    } catch (error) {
+      outcome = { subject: `${name}@${version}`, status: 'failed', details: [(error as Error).message] };
+    }
+    const kept = outcome.status === 'compliant';
+    outcomes.push(kept ? { ...outcome, details: ['users keep this version'] } : outcome);
+    if (kept) {
+      // Not the latest version, which may be a store too.
+      const others = stores.filter((store) => !store.startsWith(`${name}@`));
+      stores.splice(0, stores.length, ...others, ...found);
+    }
+    return kept;
+  }
+
+  async #publish(apps: PackedApp[], { input, stores }: Omit<PublishedPage, 'apps'>, published: PublishedPage | undefined, lost: string[]): Promise<Outcome[]> {
+    // A fixed order, so that the same apps always give the same page.
+    const sorted = apps.toSorted((a, b) => a.listed.name < b.listed.name ? -1 : 1);
+    const versions = Object.fromEntries(sorted.map(({ listed }) => [listed.name, listed.version]));
+    const files = this.#site.build(sorted);
+    const details = [`${apps.length} apps, ${files.size} files`];
+    if (!this.#platform) return [{ subject: 'the page', status: 'built', details: [...details, 'nothing was uploaded'] }];
+    const subject = this.#platform.address;
+    if (lost.length > 0) return [{ subject, status: 'failed', details: ['nothing was published, because these apps would disappear:', ...lost] }];
+    try {
+      const changed = await this.#platform.publish(files, { input, apps: versions, stores });
+      const removed = Object.keys(published?.apps ?? {}).filter((name) => versions[name] === undefined);
+      return [
+        ...removed.map((name): Outcome => ({ subject: name, status: 'removed', details: ['there is no such app in the registry any more'] })),
+        { subject, status: changed ? 'published' : 'up to date', details },
+      ];
+    } catch (error) {
+      return [{ subject, status: 'failed', details: [(error as Error).message] }];
+    }
   }
 
   /** The contract allows one store for all apps. Which one it should be is for a person to decide. */
-  #stateStore(stores: string[]): Outcome[] {
+  #stateStore(stores: readonly string[]): Outcome[] {
     if (stores.length === 0) return [];
     if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['nothing runs it yet, so apps that keep data are still refused'] }];
     return [{ subject: 'state store', status: 'failed', details: ['only one package may implement StateStore, but these all do; none of them is used:', ...stores] }];
   }
 
-  /** Workers whose package is gone. Deleting them is left to a person. */
-  #orphans(packages: string[], workers: Map<string, DeployedWorker>): Outcome[] {
-    const known = new Set(packages.map((name) => this.#packageTag(name)));
-    return [...workers.values()]
-      .filter(({ tags }) => tags.includes(this.#ownTag) && !tags.some((tag) => known.has(tag)))
-      .map(({ name }) => ({ subject: name, status: 'orphaned', details: ['its package is no longer in the registry; delete the Worker by hand if it is not needed'] }));
-  }
-
-  #workerName(packageName: string): string {
-    return `cf-infra-${packageName.slice(packageName.indexOf('/') + 1)}`;
-  }
-
-  #packageTag(packageName: string): string {
-    return `package:${packageName}`;
+  #short(packageName: string): string {
+    return packageName.slice(packageName.indexOf('/') + 1);
   }
 
   #hash(text: string): string {

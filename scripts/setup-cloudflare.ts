@@ -5,50 +5,17 @@
  * The logs of this repository are public, so nothing here prints an email address, not even in an error.
  */
 import { pathToFileURL } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
-import { emails, googleProvider, isManagedPolicy, policyBody, sameRules } from './access.ts';
-import type { Policy, Provider } from './access.ts';
+import { applicationBody, applicationDifferences, covers, domain, emails, googleProvider, host, isManagedPolicy, name, policyBody, sameRules } from './access.ts';
+import type { App, Policy, Provider } from './access.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 export type Call = (method: Method, path: string, body?: object) => Promise<any>;
-type App = { id: string; name: string; domain?: string; self_hosted_domains?: string[]; destinations?: { type: string; uri?: string }[] } & Record<string, unknown>;
 
-/** Everything has an address under this domain. */
-const domain = 'gunesis.net';
-/** For the page, the apps and the relay. */
-const host = `apps.${domain}`;
-/** The name of both the policy and the application. */
-const name = 'cf-infra-apps';
 /** Half of the 50 users that Zero Trust includes for free. */
 const maxUsers = 25;
 
 /** The relay needs WebSockets. The others make sure that nobody signs in over an unencrypted or outdated connection. */
 const zoneSettings = { websockets: 'on', always_use_https: 'on', min_tls_version: '1.2' };
-
-/** Lets the launcher sign in from a user's computer. Access checks the policy again every 15 minutes, and Google after two weeks. */
-const oauth = {
-  enabled: true,
-  dynamic_client_registration: { enabled: true, allow_any_on_localhost: false, allow_any_on_loopback: true, allowed_uris: [] },
-  grant: { access_token_lifetime: '15m', session_duration: '336h' },
-};
-
-/** Whether `actual` has everything that `wanted` has. Cloudflare adds fields of its own, and leaves out empty lists. */
-function contains(actual: any, wanted: any): boolean {
-  if (Array.isArray(wanted)) return isDeepStrictEqual(actual ?? [], wanted);
-  if (wanted === null || typeof wanted !== 'object') return actual === wanted;
-  return Object.entries(wanted).every(([key, value]) => contains(actual?.[key], value));
-}
-
-/** Whether an application covers any part of our address, also through a path or a wildcard. */
-function covers(app: App): boolean {
-  const addresses = [app.domain, ...app.self_hosted_domains ?? [], ...(app.destinations ?? []).map(({ uri }) => uri)];
-  return addresses.some((address) => {
-    const name = address?.replace(/^https?:\/\//, '').split(/[/:]/)[0].toLowerCase();
-    if (!name) return false;
-    const pattern = name.split('*').map((part) => part.replaceAll('.', '\\.')).join('.*');
-    return new RegExp(`^${pattern}$`).test(host);
-  });
-}
 
 export class CloudflareSetup {
   readonly #account: string;
@@ -118,16 +85,7 @@ export class CloudflareSetup {
   }
 
   async #application(google: string, policy: string): Promise<void> {
-    const body = {
-      name,
-      type: 'self_hosted',
-      domain: host,
-      destinations: [{ type: 'public', uri: host }],
-      allowed_idps: [google],
-      auto_redirect_to_identity: true,
-      policies: [{ id: policy, precedence: 1 }],
-      oauth_configuration: oauth,
-    };
+    const body = applicationBody(google, policy);
     const found = (await this.#list<App>('apps')).filter((app) => app.name === name || covers(app));
     if (found.length === 0) {
       await this.#change('POST', this.#access('apps'), body, `${host}: protected`);
@@ -137,12 +95,7 @@ export class CloudflareSetup {
     if (found.length > 1 || app.name !== name || app.domain !== host || app.type !== 'self_hosted') {
       throw new Error(`another Access application uses the name ${name} or covers ${host}; review it by hand`);
     }
-    const { policies, destinations, ...plain } = body;
-    const wrong = Object.entries(plain).filter(([key, value]) => !contains(app[key], value)).map(([key]) => key);
-    if (!isDeepStrictEqual((app.policies as { id: string }[] | undefined)?.map(({ id }) => id), [policy])) wrong.push('policies');
-    // Overrides could make a path public.
-    const exact = app.destinations?.every((destination) => contains(destination, destinations[0]) && !(destination as { overrides?: unknown[] }).overrides?.length);
-    if (exact === false || (app.destinations?.length ?? 1) !== 1) wrong.push('destinations');
+    const wrong = applicationDifferences(app, body);
     if (wrong.length === 0) this.#unchanged(`${host}: protected`);
     else await this.#change('PUT', this.#access(`apps/${app.id}`), body, `${host}: corrected ${wrong.join(', ')}`);
   }

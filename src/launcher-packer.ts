@@ -16,7 +16,7 @@ export class LauncherPacker {
     const collector = new ModuleCollector(modules, this.#sourceDir, 'code');
     const main = collector.add(join(this.#sourceDir, 'launcher/main.ts'));
     const host = collector.add(join(this.#sourceDir, 'launcher/app/app-host.ts'));
-    const mount = collector.add(join(this.#sourceDir, 'host/deployed-mount.ts'));
+    const mount = collector.add(join(this.#sourceDir, 'launcher/app/deployed-mount.ts'));
     // The start of the process of an app. Written here because the collector refuses import(), which only this needs.
     modules.set('run-app.js', [
       `import { AppHost } from './${host}';`,

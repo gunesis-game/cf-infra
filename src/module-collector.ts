@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SourceTextModule } from 'node:vm';
 
 /**
- * Collects a file and everything it imports as separate ES modules for a Worker, without a bundler.
+ * Collects a file and everything it imports as separate ES modules, without a bundler.
  * Types are stripped by Node, and V8 parses the modules to find their imports, but nothing is run.
  */
 export class ModuleCollector {
@@ -69,7 +69,7 @@ export class ModuleCollector {
     return code;
   }
 
-  /** V8 only reports static imports, so a dynamic one would reach the Worker unchecked and with the wrong name. */
+  /** V8 only reports static imports, so a dynamic one would be delivered unchecked and with the wrong name. */
   #refuseDynamicImports(source: string, path: string): void {
     this.#parse(source, path);
     const calls = /(?<![\w$#]|(?<!\.)\.)import(?=(?:\s|\/\*[\s\S]*?\*\/|\/\/.*)*\()/g;

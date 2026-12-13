@@ -25,11 +25,12 @@ export class Registry {
     }
   }
 
-  async latest(name: string): Promise<Release> {
+  /** The version that the registry calls "latest", or the given one. */
+  async release(name: string, wanted?: string): Promise<Release> {
     const document = await this.#json(`https://npm.pkg.github.com/${name.replace('/', '%2f')}`);
-    const version = document['dist-tags']?.latest;
+    const version = wanted ?? document['dist-tags']?.latest;
     const integrity = document.versions?.[version]?.dist?.integrity;
-    if (typeof version !== 'string' || typeof integrity !== 'string') throw new Error(`the registry has no latest version of ${name}`);
+    if (typeof version !== 'string' || typeof integrity !== 'string') throw new Error(`the registry has no version ${wanted ?? '"latest"'} of ${name}`);
     return { name, version, integrity };
   }
 

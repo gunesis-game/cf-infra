@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MemoryQueue } from '../src/host/memory-queue.ts';
+import { MemoryQueue } from '../src/launcher/app/memory-queue.ts';
 
 test('keeps order, notifies subscribers and refuses messages over its limit', () => {
   const queue = new MemoryQueue('info', 2);

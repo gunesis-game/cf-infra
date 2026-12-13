@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DeployedMount } from '../src/host/deployed-mount.ts';
+import { DeployedMount } from '../src/launcher/app/deployed-mount.ts';
 
 const create = () => new DeployedMount('https://demo.test/notes/') as any;
 

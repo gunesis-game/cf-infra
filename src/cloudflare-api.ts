@@ -12,10 +12,10 @@ export class CloudflareApi {
     this.#fetch = fetcher;
   }
 
-  /** The path is relative to the account. Objects are sent as JSON. */
-  async call(method: 'GET' | 'POST' | 'PUT', path: string, body?: object): Promise<any> {
+  /** The path is relative to the account. Objects are sent as JSON. The files of a page need a token of their own. */
+  async call(method: 'GET' | 'POST' | 'PUT', path: string, body?: object, token = this.#token): Promise<any> {
     if (method !== 'GET') assertLiveAdmission('worker-upload');
-    const headers: Record<string, string> = { authorization: `Bearer ${this.#token}` };
+    const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     const form = body instanceof FormData;
     if (body && !form) headers['content-type'] = 'application/json';
     const response = await this.#fetch(`https://api.cloudflare.com/client/v4/accounts/${this.#account}${path}`, {
@@ -23,7 +23,7 @@ export class CloudflareApi {
       headers,
       body: form ? body : body && JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(form ? 5 * 60_000 : 30_000),
     });
     const answer = await response.json().catch(() => undefined) as { success?: boolean; errors?: { code: number; message: string }[]; result?: unknown } | undefined;
     if (answer?.success === true) return answer.result;

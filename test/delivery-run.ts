@@ -1,0 +1,75 @@
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
+import type { AppInstaller } from '../src/app-installer.ts';
+import { AppPacker } from '../src/app-packer.ts';
+import { ContractChecker } from '../src/contract-checker.ts';
+import { Delivery } from '../src/delivery.ts';
+import type { Outcome } from '../src/outcome.ts';
+import { PagePlatform } from '../src/page-platform.ts';
+import { PageSources } from '../src/page-sources.ts';
+import { Registry } from '../src/registry.ts';
+import { SiteBuilder } from '../src/site-builder.ts';
+import { WorkerPacker } from '../src/worker-packer.ts';
+import { FakeCloudflare } from './fake-cloudflare.ts';
+import { Fixtures } from './fixtures.ts';
+
+/** Runs delivery against an in-memory account and registry. The names and versions of packages decide what is in them. */
+export class DeliveryRun {
+  readonly cloudflare = new FakeCloudflare();
+  /** The versions that were installed, as `name@version`. */
+  readonly installs: string[] = [];
+  /** Versions that cannot be installed. */
+  readonly broken = new Set<string>();
+  readonly #fixtures: Fixtures;
+  readonly #dryRun: boolean;
+  readonly #sources = join(import.meta.dirname, '../src');
+
+  constructor(test: TestContext, packages: Record<string, string> = { demo: '1.0.0' }, dryRun = false) {
+    this.#fixtures = new Fixtures(test);
+    this.#dryRun = dryRun;
+    this.cloudflare.packages = packages;
+  }
+
+  async run(buildId = 'b1'): Promise<Outcome[]> {
+    const node = { version: '26.0.0', sha256: { 'win-x64': 'a', 'win-arm64': 'b', 'linux-x64': 'c', 'linux-arm64': 'd' } };
+    return new Delivery(
+      new Registry('Gunesis-Game', 'token', this.cloudflare.fetch),
+      { use: this.#install.bind(this) } as Pick<AppInstaller, 'use'> as AppInstaller,
+      new ContractChecker(check, wiring),
+      new AppPacker(4100),
+      new SiteBuilder('the launcher', node, new PageSources(this.#sources).read()),
+      this.#dryRun ? undefined : new PagePlatform(this.cloudflare, new WorkerPacker(this.#sources).pack()),
+      buildId,
+    ).run();
+  }
+
+  /** Runs, and returns only what happened to what. */
+  async statuses(buildId?: string): Promise<string[]> {
+    return this.brief(await this.run(buildId));
+  }
+
+  brief(outcomes: Outcome[]): string[] {
+    return outcomes.map(({ subject, status }) => `${subject.replace('@gunesis-game/', '').replace('https://apps.gunesis.net', 'page')}: ${status}`);
+  }
+
+  /** The apps in the list that users get. */
+  apps(): string[] {
+    return JSON.parse(this.cloudflare.latest.files.get('/apps.json')!.content).apps.map(({ name, version }) => `${name}@${version}`);
+  }
+
+  async #install({ name, version }: { name: string; version: string }, callback: (root: string) => Promise<unknown>): Promise<unknown> {
+    const install = `${name}@${version}`.replace('@gunesis-game/', '');
+    this.installs.push(install);
+    if (this.broken.has(install)) throw new Error('pnpm install failed');
+    const { root, packageDir } = name.endsWith('stateful')
+      ? await this.#fixtures.installedStateful(name)
+      : name.includes('store')
+        ? await this.#fixtures.installedStore(name)
+        : await this.#fixtures.installed(undefined, name);
+    if (name.endsWith('lib-x')) this.#fixtures.manifest(packageDir, (manifest) => { delete manifest.cfInfra; });
+    if (version.endsWith('-bad')) this.#fixtures.manifest(packageDir, (manifest) => { manifest.bin = 'x'; });
+    if (name.endsWith('slashes')) this.#fixtures.manifest(packageDir, (manifest) => { manifest.cfInfra.pathUrl = 'https://app.invalid//other.example/'; });
+    return callback(root);
+  }
+}

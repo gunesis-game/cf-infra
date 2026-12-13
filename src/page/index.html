@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Apps</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+</head>
+<body>
+<main>
+<h1>Apps</h1>
+<p>The apps run on your own computer. One script installs and starts them. It needs no administrator rights.</p>
+<p id="unsupported" class="note" hidden>This needs a computer with Windows or Linux. Open this page there.</p>
+
+<section id="windows">
+<h2>Windows</h2>
+<ol>
+<li>
+<p><a class="button" href="/bootstrap.ps1" download>Download the script</a></p>
+<p class="started" hidden>The download has started. If it has not, use the button.</p>
+</li>
+<li>
+<p>Press the Windows key, type <kbd>PowerShell</kbd> and press Enter.</p>
+</li>
+<li>
+<p>Paste this line there and press Enter:</p>
+<div class="command"><code>powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1"</code> <button type="button" hidden>Copy</button></div>
+</li>
+</ol>
+</section>
+
+<section id="linux">
+<h2>Linux</h2>
+<ol>
+<li>
+<p><a class="button" href="/bootstrap.sh" download>Download the script</a></p>
+<p class="started" hidden>The download has started. If it has not, use the button.</p>
+</li>
+<li>
+<p>Open a terminal, paste this line and press Enter:</p>
+<div class="command"><code>sh ~/Downloads/bootstrap.sh</code> <button type="button" hidden>Copy</button></div>
+</li>
+</ol>
+</section>
+
+<p id="other" hidden><button type="button">Show the steps for another system</button></p>
+
+<h2>Afterwards</h2>
+<p>The list of apps opens in your browser. After your computer was off, run the same line again to start the apps. You do not have to download the script again.</p>
+<p>To remove everything, run the line with <code>-Remove</code> (Windows) or <code>--remove</code> (Linux) at the end.</p>
+</main>
+</body>
+</html>

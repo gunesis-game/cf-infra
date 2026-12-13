@@ -2,179 +2,208 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
-import type { AppInstaller } from '../src/app-installer.ts';
 import { CloudflareApi } from '../src/cloudflare-api.ts';
-import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
-import { ContractChecker } from '../src/contract-checker.ts';
-import { Delivery } from '../src/delivery.ts';
-import { Registry } from '../src/registry.ts';
 import { Report } from '../src/report.ts';
-import { WorkerBuilder } from '../src/worker-builder.ts';
-import { WorkerPlatform } from '../src/worker-platform.ts';
+import { DeliveryRun } from './delivery-run.ts';
 import { FakeCloudflare } from './fake-cloudflare.ts';
-import { Fixtures } from './fixtures.ts';
 
-function setup(t: TestContext, { dryRun = false } = {}) {
-  const fixtures = new Fixtures(t);
-  const cloudflare = new FakeCloudflare();
-  cloudflare.packages = { demo: '1.0.0' };
-  const installs: string[] = [];
-  const installer = {
-    use: async (release, callback) => {
-      installs.push(release.name);
-      const { root, packageDir } = release.name.endsWith('stateful')
-        ? await fixtures.installedStateful(release.name)
-        : release.name.includes('store')
-          ? await fixtures.installedStore(release.name)
-          : await fixtures.installed(undefined, release.name);
-      if (release.name.endsWith('lib-x')) fixtures.manifest(packageDir, (manifest) => { delete manifest.cfInfra; });
-      if (release.name.endsWith('broken')) fixtures.manifest(packageDir, (manifest) => { manifest.bin = 'x'; });
-      if (release.name.endsWith('slashes')) fixtures.manifest(packageDir, (manifest) => { manifest.cfInfra.pathUrl = 'https://app.invalid//other.example/'; });
-      return callback(root);
-    },
-  } as Pick<AppInstaller, 'use'> as AppInstaller;
-  const run = (buildId = 'b1') => new Delivery(
-    new Registry('Gunesis-Game', 'token', cloudflare.fetch),
-    installer,
-    new ContractChecker(check, wiring),
-    new WorkerBuilder(fixtures.hostDir),
-    dryRun ? undefined : new WorkerPlatform(cloudflare, 'cf-infra-apps'),
-    buildId,
-  ).run();
-  return { cloudflare, installs, run };
-}
+const [session, files, worker, subdomain, domains] = [
+  'POST /workers/scripts/cf-infra/assets-upload-session',
+  'POST /workers/assets/upload?base64=true',
+  'PUT /workers/scripts/cf-infra',
+  'POST /workers/scripts/cf-infra/subdomain',
+  'PUT /workers/domains',
+];
 
-test('delivers a compliant app behind Access, and does nothing the second time', async (t) => {
-  const { cloudflare, installs, run } = setup(t);
-  assert.deepEqual(await run(), [{ subject: '@gunesis-game/demo@1.0.0', status: 'delivered', details: ['https://cf-infra-demo.org.workers.dev/notes/'] }]);
-  // Access comes before the URL.
-  assert.deepEqual(cloudflare.changes, ['PUT /workers/scripts/cf-infra-demo', 'POST /access/apps', 'POST /workers/scripts/cf-infra-demo/subdomain']);
-  assert.deepEqual(cloudflare.access[0].destinations, [{ type: 'worker', worker_id: 'id-cf-infra-demo' }]);
-  assert.deepEqual(cloudflare.access[0].policies, [{ id: 'p1', precedence: 1 }]);
-  const metadata = await cloudflare.metadata();
-  assert.ok(cloudflare.uploads[0].has(metadata.main_module));
-  assert.equal(metadata.bindings, undefined);
+test('publishes the page with a compliant app, and does nothing the second time', async (t) => {
+  const delivery = new DeliveryRun(t);
+  const { cloudflare } = delivery;
+  assert.deepEqual(await delivery.run(), [
+    { subject: '@gunesis-game/demo@1.0.0', status: 'compliant', details: ['http://demo.localhost:4100/notes/'] },
+    { subject: 'https://apps.gunesis.net', status: 'published', details: ['1 apps, 8 files'] },
+  ]);
+  // A new Worker gets no files until its own addresses are off, and only then the address that Access protects.
+  assert.deepEqual(cloudflare.changes, [worker, subdomain, session, files, files, worker, domains]);
+  assert.equal(cloudflare.versions[0].metadata.assets, undefined);
+  assert.deepEqual([cloudflare.scripts[0].enabled, cloudflare.scripts[0].previews_enabled], [false, false]);
+  assert.deepEqual(cloudflare.domains, [{ hostname: 'apps.gunesis.net', service: 'cf-infra', enabled: true, previews_enabled: false }]);
+
+  const { metadata, modules, files: page } = cloudflare.latest;
+  assert.ok(modules.has(metadata.main_module));
+  assert.deepEqual(metadata.bindings.slice(0, 2).map(({ name, text }) => [name, text]), [['ISSUER', 'https://team.cloudflareaccess.com'], ['AUDIENCE', 'tag']]);
+  const { launcher, apps } = JSON.parse(page.get('/apps.json')!.content);
+  assert.equal(page.get(launcher.file)!.content, 'the launcher');
+  assert.ok(page.has(apps[0].file));
+  assert.match(page.get('/index.html')!.type, /^text\/html/);
+  assert.match(page.get('/page.js')!.type, /^text\/javascript/);
+  assert.doesNotMatch(page.get('/bootstrap.ps1')!.content + page.get('/bootstrap.sh')!.content, /@@\w+@@/);
 
   cloudflare.changes.length = 0;
-  assert.equal((await run())[0].status, 'up to date');
-  assert.deepEqual([cloudflare.changes, installs.length], [[], 1]);
-
-  assert.equal((await run('b2'))[0].status, 'delivered');
-  cloudflare.packages.demo = '1.1.0';
-  assert.equal((await run('b2'))[0].subject, '@gunesis-game/demo@1.1.0');
-  assert.deepEqual(cloudflare.changes, ['PUT /workers/scripts/cf-infra-demo', 'PUT /workers/scripts/cf-infra-demo']);
+  assert.deepEqual(await delivery.statuses(), ['page: up to date']);
+  assert.deepEqual([cloudflare.changes, delivery.installs], [[], ['demo@1.0.0']]);
 });
 
-test('builds the address into the Worker, and builds again when it changes', async (t) => {
-  const { cloudflare, run } = setup(t);
-  const main = async () => (cloudflare.uploads.at(-1)?.get('main.js') as Blob).text();
-  await run();
-  assert.match(await main(), /"https:\/\/cf-infra-demo\.org\.workers\.dev\/notes\/"\)/);
-  assert.doesNotMatch(await main(), /app\.invalid/);
-  cloudflare.subdomain = 'new';
-  assert.equal((await run())[0].status, 'delivered');
-  assert.match(await main(), /"https:\/\/cf-infra-demo\.new\.workers\.dev\/notes\/"/);
+test('uploads only what is new', async (t) => {
+  const delivery = new DeliveryRun(t);
+  const { cloudflare } = delivery;
+  await delivery.run();
+  cloudflare.changes.length = 0;
+  cloudflare.packages = { demo: '1.1.0' };
+  assert.deepEqual(await delivery.statuses(), ['demo@1.1.0: compliant', 'page: published']);
+  assert.deepEqual(delivery.apps(), ['demo@1.1.0']);
+  // The code of the app is the same, so the list is the only file that differs.
+  assert.deepEqual(cloudflare.changes, [session, files, worker]);
+  cloudflare.changes.length = 0;
+  assert.equal((await delivery.statuses('b2')).at(-1), 'page: published');
+  assert.deepEqual(cloudflare.changes, [session, worker]);
 });
 
 test('a declared path can never change the host', async (t) => {
-  const { cloudflare, run } = setup(t);
-  cloudflare.packages = { slashes: '1.0.0' };
-  assert.deepEqual((await run())[0].details, ['https://cf-infra-slashes.org.workers.dev//other.example/']);
+  assert.deepEqual((await new DeliveryRun(t, { slashes: '1.0.0' }).run())[0].details, ['http://slashes.localhost:4100//other.example/']);
 });
 
 test('refuses an app that keeps data, also in a dry run', async (t) => {
   for (const dryRun of [false, true]) {
-    const { cloudflare, run } = setup(t, { dryRun });
-    cloudflare.packages = { stateful: '1.0.0' };
-    assert.deepEqual(await run(), [{
-      subject: '@gunesis-game/stateful', status: 'failed', details: ['the app keeps data, in Greetings; apps that keep data cannot be delivered yet'],
-    }]);
-    assert.deepEqual(cloudflare.changes, []);
+    assert.deepEqual((await new DeliveryRun(t, { stateful: '1.0.0' }, dryRun).run())[0], {
+      subject: '@gunesis-game/stateful@1.0.0', status: 'failed', details: ['the app keeps data, in Greetings; apps that keep data cannot be delivered yet'],
+    });
   }
 });
 
-test('names the state store, also when its package is unchanged', async (t) => {
-  const { cloudflare, installs, run } = setup(t);
-  cloudflare.packages = { demo: '1.0.0', store: '1.0.0' };
-  for (const status of ['delivered', 'up to date']) {
-    const outcomes = await run();
-    assert.deepEqual(outcomes.map((outcome) => [outcome.subject, outcome.status]), [
-      ['@gunesis-game/demo@1.0.0', status], ['@gunesis-game/store@1.0.0', status], ['@gunesis-game/store@1.0.0', 'state store'],
-    ]);
-    assert.equal(new Report(outcomes).failed(), false);
-  }
-  assert.equal(installs.length, 2);
+test('names the state store, also when nothing changed', async (t) => {
+  const delivery = new DeliveryRun(t, { demo: '1.0.0', store: '1.0.0' });
+  assert.deepEqual((await delivery.statuses()).slice(-2), ['store@1.0.0: state store', 'page: published']);
+  assert.deepEqual(await delivery.statuses(), ['page: up to date', 'store@1.0.0: state store']);
 });
 
 test('fails and names both packages if there are two state stores', async (t) => {
   for (const dryRun of [false, true]) {
-    const { cloudflare, run } = setup(t, { dryRun });
-    cloudflare.packages = { 'store-a': '1.0.0' };
-    await run();
-    cloudflare.packages = { 'store-a': '1.0.0', 'store-b': '2.0.0' };
-    const outcomes = await run();
-    const { subject, status, details } = outcomes.at(-1)!;
-    assert.deepEqual([subject, status, details.slice(1)], ['state store', 'failed', ['@gunesis-game/store-a@1.0.0', '@gunesis-game/store-b@2.0.0']]);
-    assert.equal(new Report(outcomes).failed(), true);
+    const delivery = new DeliveryRun(t, { 'store-a': '1.0.0', 'store-b': '2.0.0' }, dryRun);
+    for (let count = 0; count < 2; count++) {
+      const outcomes = await delivery.run();
+      const { status, details } = outcomes.find(({ subject }) => subject === 'state store')!;
+      assert.deepEqual([status, details.slice(1)], ['failed', ['@gunesis-game/store-a@1.0.0', '@gunesis-game/store-b@2.0.0']]);
+      assert.equal(new Report(outcomes).failed(), true);
+    }
   }
 });
 
-test('repairs missing protection of an unchanged app', async (t) => {
-  const { cloudflare, run } = setup(t);
-  await run();
-  cloudflare.access.length = 0;
-  cloudflare.changes.length = 0;
-  await run();
-  assert.deepEqual(cloudflare.changes, ['POST /access/apps']);
+test('one bad package does not stop the others, and is tried again', async (t) => {
+  const delivery = new DeliveryRun(t, { broken: '1.0.0', 'bad.name': '1.0.0', demo: '1.0.0', 'lib-x': '1.0.0', wrong: '1.0.0-bad' });
+  delivery.broken.add('broken@1.0.0');
+  const outcomes = await delivery.run();
+  assert.deepEqual(delivery.brief(outcomes), [
+    'bad.name@1.0.0: failed', 'broken@1.0.0: failed', 'demo@1.0.0: compliant', 'lib-x@1.0.0: not an app', 'wrong@1.0.0-bad: not compliant', 'page: published',
+  ]);
+  assert.equal(new Report(outcomes).failed(), true);
+  assert.deepEqual(delivery.apps(), ['demo@1.0.0']);
+
+  delivery.cloudflare.changes.length = 0;
+  assert.equal((await delivery.statuses()).at(-1), 'page: up to date');
+  assert.deepEqual(delivery.cloudflare.changes, []);
+  delivery.broken.clear();
+  await delivery.run();
+  assert.deepEqual(delivery.apps(), ['broken@1.0.0', 'demo@1.0.0']);
 });
 
-test('one bad package does not stop the others', async (t) => {
-  const { cloudflare, run } = setup(t);
-  cloudflare.packages = { broken: '1.0.0', 'bad.name': '1.0.0', demo: '1.0.0', 'lib-x': '1.0.0' };
-  const outcomes = await run();
-  assert.deepEqual(outcomes.map(({ status }) => status), ['failed', 'not compliant', 'delivered', 'not an app']);
+test('users keep the version that works when an update does not', async (t) => {
+  const delivery = new DeliveryRun(t, { demo: '1.0.0', other: '1.0.0', store: '1.0.0' });
+  await delivery.run();
+  delivery.cloudflare.packages = { demo: '2.0.0-bad', other: '1.1.0', store: '2.0.0' };
+  delivery.broken.add('store@2.0.0');
+  const outcomes = await delivery.run();
+  assert.deepEqual(delivery.brief(outcomes), [
+    'demo@2.0.0-bad: not compliant', 'other@1.1.0: compliant', 'store@2.0.0: failed',
+    'demo@1.0.0: compliant', 'store@1.0.0: compliant', 'store@1.0.0: state store', 'page: published',
+  ]);
   assert.equal(new Report(outcomes).failed(), true);
+  assert.deepEqual(delivery.apps(), ['demo@1.0.0', 'other@1.1.0', 'store@1.0.0']);
+
+  // Nothing is published if that version cannot be had either.
+  delivery.cloudflare.changes.length = 0;
+  delivery.broken.add('demo@1.0.0');
+  assert.equal((await delivery.statuses()).at(-1), 'page: failed');
+  assert.deepEqual(delivery.cloudflare.changes, []);
+});
+
+test('removes an app whose package is gone, but not all of them at once', async (t) => {
+  const delivery = new DeliveryRun(t, { demo: '1.0.0', other: '1.0.0' });
+  await delivery.run();
+  delivery.cloudflare.packages = { demo: '1.0.0' };
+  assert.deepEqual(await delivery.statuses(), ['demo@1.0.0: compliant', 'other: removed', 'page: published']);
+  assert.deepEqual(delivery.apps(), ['demo@1.0.0']);
+  delivery.cloudflare.packages = {};
+  await assert.rejects(delivery.run(), /lists no packages/);
 });
 
 test('changes nothing in a dry run', async (t) => {
-  const { cloudflare, run } = setup(t, { dryRun: true });
-  assert.equal((await run())[0].status, 'compliant');
-  assert.deepEqual(cloudflare.changes, []);
+  const delivery = new DeliveryRun(t, undefined, true);
+  assert.deepEqual(await delivery.statuses(), ['demo@1.0.0: compliant', 'the page: built']);
+  assert.deepEqual(delivery.cloudflare.changes, []);
 });
 
-test('uploads nothing without the Access policy', async (t) => {
-  const { cloudflare, run } = setup(t);
-  for (const policies of [
-    [],
-    [{ ...cloudflare.policies[0], decision: 'bypass' }],
-    [{ ...cloudflare.policies[0], include: [{ everyone: {} }] }],
-    [{ ...cloudflare.policies[0], require: [] }],
-  ]) {
+test('uploads nothing unless Access protects the address exactly as set up', async (t) => {
+  const delivery = new DeliveryRun(t);
+  const { cloudflare } = delivery;
+  const [policy, app] = [cloudflare.policies[0], cloudflare.access[0]];
+  for (const policies of [[], [{ ...policy, decision: 'bypass' }], [{ ...policy, include: [{ everyone: {} }] }], [{ ...policy, require: [] }]]) {
     cloudflare.policies = policies;
-    assert.match((await run())[0].details[0], /no Google-only reusable Access policy named "cf-infra-apps"/);
+    assert.match((await delivery.run()).at(-1)!.details[0], /Access does not protect apps\.gunesis\.net/);
+  }
+  cloudflare.policies = [policy];
+  for (const access of [
+    [], [{ ...app, allowed_idps: [] }], [{ ...app, policies: [{ id: 'other' }] }], [{ ...app, aud: undefined }], [{ ...app, domain: 'other.gunesis.net' }],
+    [app, { id: 'a2', name: 'other', domain: 'apps.gunesis.net/public' }], [app, { id: 'a2', name: 'other', domain: '*.gunesis.net' }],
+  ]) {
+    cloudflare.access = access;
+    assert.match((await delivery.run()).at(-1)!.details[0], /Access does not protect apps\.gunesis\.net/);
   }
   assert.deepEqual(cloudflare.changes, []);
 });
 
-test('never takes over a Worker it does not own, and stops at the limit', async (t) => {
-  const { cloudflare, run } = setup(t);
-  cloudflare.scripts.push({ id: 'cf-infra-demo', tag: 'x', tags: [], enabled: true });
-  assert.match((await run())[0].details[0], /already exists and does not belong/);
-  cloudflare.scripts.splice(0, 1, ...Array.from({ length: 25 }, (_, i) => ({ id: `w${i}`, tag: `${i}`, tags: [], enabled: true })));
-  assert.match((await run())[0].details[0], /already has 25 Workers/);
+test('uploads the Worker again for a new Access application', async (t) => {
+  const delivery = new DeliveryRun(t);
+  await delivery.run();
+  delivery.cloudflare.access[0].aud = 'new tag';
+  assert.equal((await delivery.statuses()).at(-1), 'page: published');
+  assert.equal(delivery.cloudflare.latest.metadata.bindings[1].text, 'new tag');
+});
+
+test('closes other addresses of the Worker, and stops at one that it cannot judge', async (t) => {
+  const delivery = new DeliveryRun(t);
+  const { cloudflare } = delivery;
+  await delivery.run();
+  cloudflare.changes.length = 0;
+  cloudflare.scripts[0].enabled = true;
+  cloudflare.domains = [];
+  assert.deepEqual(await delivery.statuses(), ['page: up to date']);
+  assert.deepEqual(cloudflare.changes, [subdomain, domains]);
+  cloudflare.domains.push({ hostname: 'open.gunesis.net', service: 'cf-infra', enabled: true, previews_enabled: false });
+  assert.match((await delivery.run())[0].details[0], /also has the address open\.gunesis\.net/);
+});
+
+test('never takes over a Worker or an address that it did not make', async (t) => {
+  const delivery = new DeliveryRun(t);
+  const { cloudflare } = delivery;
+  cloudflare.domains = [{ hostname: 'apps.gunesis.net', service: 'someone', enabled: true, previews_enabled: false }];
+  assert.match((await delivery.run()).at(-1)!.details[0], /belongs to the Worker someone/);
+  // Checked before anything is created.
+  assert.deepEqual(cloudflare.changes, []);
+  cloudflare.scripts.push({ id: 'cf-infra', tags: [], enabled: true, previews_enabled: true });
+  await assert.rejects(delivery.run(), /already exists, and delivery did not make it/);
   assert.deepEqual(cloudflare.changes, []);
 });
 
-test('reports Workers whose package is gone, without deleting them', async (t) => {
-  const { cloudflare, run } = setup(t);
-  await run();
-  cloudflare.packages = {};
-  cloudflare.changes.length = 0;
-  const outcomes = await run();
-  assert.deepEqual(outcomes.map(({ subject, status }) => [subject, status]), [['cf-infra-demo', 'orphaned']]);
-  assert.equal(new Report(outcomes).failed(), false);
-  assert.deepEqual(cloudflare.changes, []);
+test('finishes a delivery that stopped halfway', async (t) => {
+  for (const refuse of [subdomain, session, files, domains]) {
+    const delivery = new DeliveryRun(t);
+    delivery.cloudflare.refuse = refuse;
+    assert.equal((await delivery.statuses()).at(-1), 'page: failed', refuse);
+    delivery.cloudflare.refuse = undefined;
+    await delivery.run();
+    assert.deepEqual(delivery.apps(), ['demo@1.0.0']);
+    assert.deepEqual([delivery.cloudflare.scripts[0].enabled, delivery.cloudflare.domains.length], [false, 1]);
+  }
 });
 
 test('the real client never writes while cost admission is blocked', async () => {
@@ -191,17 +220,6 @@ test('a live run stops at cost admission before it needs any credentials', () =>
   });
   assert.equal(status, 1);
   assert.match(stderr, /Cost admission blocked/);
-});
-
-test('refuses an Access application that is less strict than its own', async (t) => {
-  const { cloudflare, run } = setup(t);
-  await run();
-  cloudflare.changes.length = 0;
-  for (const change of [{ allowed_idps: [] }, { allowed_idps: ['google'], policies: [{ id: 'other' }] }]) {
-    Object.assign(cloudflare.access[0], change);
-    assert.match((await run())[0].details[0], /review it by hand/);
-  }
-  assert.deepEqual(cloudflare.changes, []);
 });
 
 test('API failures name the error but never the token', async () => {

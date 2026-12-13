@@ -4,16 +4,22 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
+import { host } from './scripts/access.ts';
 import { assertLiveAdmission } from './scripts/cost-admission.ts';
 import { AppInstaller } from './src/app-installer.ts';
+import { AppPacker } from './src/app-packer.ts';
 import { BuildId } from './src/build-id.ts';
 import { CloudflareApi } from './src/cloudflare-api.ts';
 import { ContractChecker } from './src/contract-checker.ts';
 import { Delivery } from './src/delivery.ts';
+import { LauncherPacker } from './src/launcher-packer.ts';
+import node from './src/node-release.json' with { type: 'json' };
+import { PagePlatform } from './src/page-platform.ts';
+import { PageSources } from './src/page-sources.ts';
 import { Registry } from './src/registry.ts';
 import { Report } from './src/report.ts';
-import { WorkerBuilder } from './src/worker-builder.ts';
-import { WorkerPlatform } from './src/worker-platform.ts';
+import { SiteBuilder } from './src/site-builder.ts';
+import { WorkerPacker } from './src/worker-packer.ts';
 
 const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean', default: false } } });
 if (!values['dry-run']) assertLiveAdmission('worker-upload');
@@ -23,15 +29,20 @@ const required = (name: string): string => {
   return value;
 };
 
+const sources = join(import.meta.dirname, 'src');
+/** Every computer uses the same port, because it is part of the address of each app. */
+const port = 4100;
+
 const platform = values['dry-run']
   ? undefined
-  : new WorkerPlatform(new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch), 'cf-infra-apps');
+  : new PagePlatform(new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch), new WorkerPacker(sources).pack());
 
 const delivery = new Delivery(
   new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch),
   new AppInstaller(dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')))),
   new ContractChecker(check, wiring),
-  new WorkerBuilder(join(import.meta.dirname, 'src/host')),
+  new AppPacker(port),
+  new SiteBuilder(new LauncherPacker(sources).pack({ page: `https://${host}`, port }), node, new PageSources(sources).read()),
   platform,
   new BuildId(import.meta.dirname).compute(),
 );

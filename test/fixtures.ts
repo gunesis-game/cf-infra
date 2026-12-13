@@ -9,7 +9,6 @@ export class Fixtures {
   readonly #test: TestContext;
   /** What the app declares. The host must never be used. */
   readonly declaration = { pathUrl: 'https://app.invalid/notes/' };
-  readonly hostDir = join(import.meta.dirname, '../src/host');
   readonly app = `import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Context } from '../config/context.ts';
 import type { Mount } from '../config/mount.ts';

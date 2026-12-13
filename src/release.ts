@@ -1,4 +1,4 @@
-/** The version of a package that the registry currently calls "latest". */
+/** One version of a package in the registry. */
 export interface Release {
   readonly name: string;
   readonly version: string;

@@ -55,18 +55,18 @@ None.
 
 ## Project overview
 
-`cf-infra` is the **provisioning and CI/CD project for Cloudflare**. It scans GitHub Packages for the npm packages of the organisation that owns this repository, checks each one against the contract, and builds the compliant ones for delivery to Cloudflare. Read [docs/delivery.md](docs/delivery.md) before changing any of it.
+`cf-infra` is the **provisioning and CI/CD project for Cloudflare**. It scans GitHub Packages for the npm packages of the organisation that owns this repository, checks each one against the contract, and packs the compliant ones for a page on Cloudflare, from which users' computers get them. Read [docs/delivery.md](docs/delivery.md) before changing any of it.
 
 - **The contract lives in [cf-infra-app](https://github.com/gunesis-game/cf-infra-app)**, published as `@gunesis-game/pnpm-plugin-cf-infra`. Never define, copy or extend its interfaces or rules here: use the published package.
 - **Never change cf-infra-app from work on this repository.** If something in it blocks this project, create an issue there, within the limits below.
 - **Every Cloudflare responsibility and decision belongs to this repository:** Workers and how they are built, domains and URLs, Access, storage products, logs, quotas, cost and deployment. cf-infra-app never decides or overrides one. If it states or enforces something about Cloudflare, that does not bind this repository: decide here, and record the decision in `docs/delivery.md`.
 - **Only raise an issue on cf-infra-app about the contract itself:** its interfaces, its rules for packages, its `check`, or its own package. Describe what an app or the root needs without Cloudflare products, limits or behaviour, and never ask it to make, document or enforce a Cloudflare decision. If the problem can be solved here without redefining the contract, solve it here and raise no issue.
-- **Where the code is:** `src/host/` implements the contract's interfaces on Workers, `src/launcher/` runs apps on users' computers (see `docs/data-relay.md`), the rest of `src/` checks, builds and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
+- **Where the code is:** `src/launcher/` runs apps on users' computers and implements the contract's interfaces there (see `docs/data-relay.md`), `src/page/` and `src/bootstrap/` are what users see and download, `src/worker/` is the Worker behind the page, the rest of `src/` checks, packs and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
 - **Authentication is here, authorization is not.** cf-infra establishes who is signed in and passes that on as the contract's `Identity`. What a user may do is decided by the app or the store that receives it, in the author's code. Never put such a rule in the relay, a Worker, Access, a workflow or a secret. The responsibilities are listed in `docs/delivery.md`.
 - **cf-infra never stores app data.** It provides infrastructure, such as the relay, and only passes requests for data on. The data is kept by the one package that implements the contract's `StateStore`, which is found, checked and delivered like any other. Never write a store, a file format, item checks or backups here, and never give the store an address, a policy, a secret or any other Cloudflare setup of its own.
 - **Apps are untrusted input.** Never run their code or package scripts in a workflow, and never give their installation the Cloudflare token.
 - **Everything lives under the domain `gunesis.net`.** Every public address is a subdomain of it, one level deep so that the free certificate covers it. Never publish on `workers.dev` or another domain. The address is in `README.md`.
-- **Access comes first.** A Worker gets a URL only after Cloudflare Access protects it, and the host refuses requests that Access did not authenticate.
+- **Access comes first.** A Worker gets a URL only after Cloudflare Access protects it, and the Worker refuses requests that Access did not authenticate.
 
 ## Package registry
 

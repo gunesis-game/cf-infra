@@ -1,69 +1,99 @@
-/** An in-memory Cloudflare account behind a fetch function, also serving the registry. */
+import { applicationBody } from '../scripts/access.ts';
+
+type File = { content: string; type: string };
+type Version = { metadata: Record<string, any>; modules: Map<string, string>; files: Map<string, File> };
+type Manifest = Record<string, { hash: string; size: number }>;
+
+/** An in-memory Cloudflare account after the Setup Cloudflare workflow, behind a fetch function that also serves the registry. */
 export class FakeCloudflare {
   readonly changes: string[] = [];
-  readonly uploads: FormData[] = [];
-  readonly scripts: { id: string; tag: string; tags: string[]; enabled: boolean }[] = [];
-  readonly access: any[] = [];
+  /** What the Worker was at each upload. */
+  readonly versions: Version[] = [];
+  readonly scripts: { id: string; tags: string[]; enabled: boolean; previews_enabled: boolean }[] = [];
+  domains: { hostname: string; service: string; enabled: boolean; previews_enabled: boolean }[] = [];
+  access: any[] = [{ id: 'a1', aud: 'tag', ...applicationBody('google', 'p1') }];
   policies: object[] = [{
     id: 'p1', name: 'cf-infra-apps', decision: 'allow', include: [{ email: { email: 'a@example.test' } }], require: [{ login_method: { id: 'google' } }], exclude: [],
   }];
-  subdomain = 'org';
+  /** The latest version of each package. Version 1.0.0 stays in the registry. */
   packages: Record<string, string> = {};
+  /** A change that Cloudflare refuses. */
+  refuse: string | undefined;
+  readonly #stored = new Map<string, File>();
+  readonly #sessions = new Map<string, Manifest>();
 
   readonly fetch = (async (url: string, init: RequestInit = {}) => {
     const { hostname, pathname } = new URL(url);
     if (hostname === 'api.github.com') return Response.json(Object.keys(this.packages).map((name) => ({ name })));
     if (hostname === 'npm.pkg.github.com') {
       const version = this.packages[decodeURIComponent(pathname).split('/').at(-1) ?? ''];
-      return Response.json({ 'dist-tags': { latest: version }, versions: { [version]: { dist: { integrity: `sha512-${version}` } } } });
+      const versions = [version, '1.0.0'].map((one) => [one, { dist: { integrity: `sha512-${one}` } }]);
+      return Response.json({ 'dist-tags': { latest: version }, versions: Object.fromEntries(versions) });
     }
-    const path = pathname.replace('/client/v4/accounts/acc', '');
-    const method = init.method ?? 'GET';
-    if (method !== 'GET') this.changes.push(`${method} ${path}`);
-    const result = await this.#answer(method, path, init.body);
+    const result = await this.call(init.method ?? 'GET', pathname.replace('/client/v4/accounts/acc', ''), init.body);
     return result === undefined
       ? Response.json({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }, { status: 403 })
       : Response.json({ success: true, errors: [], result });
   }) as typeof fetch;
 
   /** The same methods as CloudflareApi, without its cost admission, so that tests can cover the writes. */
-  async call(method: string, path: string, body?: object): Promise<any> {
-    if (method !== 'GET') this.changes.push(`${method} ${path}`);
-    return this.#answer(method, path, body && !(body instanceof FormData) ? JSON.stringify(body) : body);
+  async call(method: string, path: string, body?: any, token?: string): Promise<any> {
+    const change = `${method} ${path}`;
+    if (change === this.refuse) throw new Error('refused');
+    if (method !== 'GET') this.changes.push(change);
+    const [script] = this.scripts;
+    switch (change) {
+      case 'GET /workers/scripts': return this.scripts;
+      case 'GET /workers/domains': return this.domains;
+      case 'PUT /workers/domains': return this.domains.push(body);
+      case 'GET /access/identity_providers': return [{ id: 'google', name: 'Google', type: 'google' }];
+      case 'GET /access/policies': return this.policies;
+      case 'GET /access/apps': return this.access;
+      case 'GET /access/organizations': return { auth_domain: 'team.cloudflareaccess.com' };
+      case 'GET /workers/scripts/cf-infra/settings': return { bindings: this.latest.metadata.bindings };
+      case 'GET /workers/scripts/cf-infra/subdomain': return script;
+      case 'POST /workers/scripts/cf-infra/subdomain': return Object.assign(script, body);
+      case 'POST /workers/scripts/cf-infra/assets-upload-session': return this.#session(body.manifest);
+      case 'POST /workers/assets/upload?base64=true': return this.#receive(body, token!);
+      case 'PUT /workers/scripts/cf-infra': return this.#upload(body);
+      default: return undefined;
+    }
   }
 
   async list(path: string): Promise<any[]> {
     return this.call('GET', path);
   }
 
-  async #answer(method: string, path: string, body: unknown): Promise<unknown> {
-    const json = typeof body === 'string' ? JSON.parse(body) : undefined;
-    const [, name, part] = /^\/workers\/scripts\/([^/]+)(\/subdomain)?$/.exec(path) ?? [];
-    const script = this.scripts.find(({ id }) => id === name);
-    if (path === '/workers/scripts') return this.scripts;
-    if (path === '/workers/subdomain') return { subdomain: this.subdomain };
-    if (path === '/access/identity_providers') return [{ id: 'google', name: 'Google', type: 'google' }];
-    if (path === '/access/policies') return this.policies;
-    if (path === '/access/apps') return method === 'GET' ? this.access : this.#added(this.access, json);
-    if (part && script) {
-      if (method === 'POST') script.enabled = json.enabled;
-      return { enabled: script.enabled, previews_enabled: false };
-    }
-    if (method === 'PUT' && name) {
-      this.uploads.push(body as FormData);
-      const next = script ?? this.#added(this.scripts, { id: name, tag: `id-${name}`, tags: [], enabled: false });
-      next.tags = (await this.metadata()).tags;
-      return {};
-    }
-    return undefined;
+  get latest(): Version {
+    return this.versions.at(-1)!;
   }
 
-  async metadata(): Promise<Record<string, any>> {
-    return JSON.parse(await (this.uploads.at(-1)?.get('metadata') as Blob).text());
+  #session(manifest: Manifest): object {
+    const jwt = `session-${this.#sessions.size}`;
+    this.#sessions.set(jwt, manifest);
+    const missing = Object.values(manifest).map(({ hash }) => hash).filter((hash) => !this.#stored.has(hash));
+    // Cloudflare decides how the files are divided.
+    return { jwt, buckets: [missing.slice(0, 1), missing.slice(1)].filter(({ length }) => length > 0) };
   }
 
-  #added<Item>(list: Item[], item: Item): Item {
-    list.push(item);
-    return item;
+  async #receive(form: FormData, token: string): Promise<object> {
+    const manifest = Object.values(this.#sessions.get(token)!);
+    for (const [hash, file] of form as unknown as Iterable<[string, Blob]>) {
+      const content = Buffer.from(await file.text(), 'base64');
+      if (manifest.find((entry) => entry.hash === hash)?.size !== content.length) throw new Error('the file is not what the manifest says');
+      this.#stored.set(hash, { content: content.toString(), type: file.type });
+    }
+    return manifest.every(({ hash }) => this.#stored.has(hash)) ? { jwt: token } : {};
+  }
+
+  async #upload(form: FormData): Promise<object> {
+    const metadata = JSON.parse(await (form.get('metadata') as Blob).text());
+    const modules = new Map<string, string>();
+    for (const [name, file] of form as unknown as Iterable<[string, Blob]>) if (name !== 'metadata') modules.set(name, await file.text());
+    const manifest = Object.entries(this.#sessions.get(metadata.assets?.jwt) ?? {});
+    this.versions.push({ metadata, modules, files: new Map(manifest.map(([path, { hash }]) => [path, this.#stored.get(hash)!])) });
+    // A new Worker starts with addresses of its own.
+    if (this.scripts.length === 0) this.scripts.push({ id: 'cf-infra', tags: metadata.tags, enabled: true, previews_enabled: true });
+    return {};
   }
 }
