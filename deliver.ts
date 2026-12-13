@@ -17,6 +17,7 @@ import node from './src/node-release.json' with { type: 'json' };
 import { PagePlatform } from './src/page-platform.ts';
 import { PageSources } from './src/page-sources.ts';
 import { Registry } from './src/registry.ts';
+import { RelayPlatform } from './src/relay-platform.ts';
 import { Report } from './src/report.ts';
 import { SiteBuilder } from './src/site-builder.ts';
 import { WorkerPacker } from './src/worker-packer.ts';
@@ -33,9 +34,11 @@ const sources = join(import.meta.dirname, 'src');
 /** Every computer uses the same port, because it is part of the address of each app. */
 const port = 4100;
 
-const platform = values['dry-run']
-  ? undefined
-  : new PagePlatform(new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch), new WorkerPacker(sources).pack());
+const packer = new WorkerPacker(sources);
+const platform = (): PagePlatform => {
+  const api = new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch);
+  return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay'), process.env.HOST_KEY ?? ''));
+};
 
 const delivery = new Delivery(
   new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch),
@@ -43,7 +46,7 @@ const delivery = new Delivery(
   new ContractChecker(check, wiring),
   new AppPacker(port),
   new SiteBuilder(new LauncherPacker(sources).pack({ page: `https://${host}`, port }), node, new PageSources(sources).read()),
-  platform,
+  values['dry-run'] ? undefined : platform(),
   new BuildId(import.meta.dirname).compute(),
 );
 

@@ -41,8 +41,14 @@ Do not proceed until authorization is given. Record approved exceptions in this 
 1. **The page, approved by the owner on 2026-12-13.** The Worker `cf-infra`, with the static files of the page, may be uploaded and connected to `apps.gunesis.net`, to test the real sign-in. It may stay online afterwards.
    - Expected cost: $0. Expected usage for the test: under 100 Worker requests, against our ceiling of 50,000 a day. Static files are free.
    - Accepted risk: the plan has no hard stop, so this is an estimate, not a limit. Only people on the sign-in list can reach the page.
-   - It covers nothing else: no other Worker or address, no relay, no Durable Objects, no storage and no schedules. `scripts/cost-admission.ts` allows exactly these calls.
    - The upload is started by hand, with the **Deliver** workflow. Uploading automatically needs a new approval.
+2. **The relay, approved by the owner on 2026-12-13.** The Worker `cf-infra-relay`, with one Durable Object and no address, may be uploaded and bound to the Worker `cf-infra`, to test it with the real Cloudflare.
+   - Expected cost: $0. Expected usage for the test: under 200 Durable Object requests a day, against our ceiling of 16,100. The relay itself stops at 90% of that (`src/relay/daily-count.ts`).
+   - Accepted risk: that limit was only tested with Cloudflare imitated, so the real numbers have to be looked at in the first days.
+   - Free alternative: requests without open connections, which would use about eight times as much.
+   - Its storage may have the count of the day, and nothing else. Apps that keep data stay refused until the test has worked.
+
+They cover nothing else: no other Worker, address, Durable Object, storage or schedule. `scripts/cost-admission.ts` allows exactly these calls.
 
 ## Language and runtime (strict)
 
@@ -65,7 +71,7 @@ Do not proceed until authorization is given. Record approved exceptions in this 
 - **Never change cf-infra-app from work on this repository.** If something in it blocks this project, create an issue there, within the limits below.
 - **Every Cloudflare responsibility and decision belongs to this repository:** Workers and how they are built, domains and URLs, Access, storage products, logs, quotas, cost and deployment. cf-infra-app never decides or overrides one. If it states or enforces something about Cloudflare, that does not bind this repository: decide here, and record the decision in `docs/delivery.md`.
 - **Only raise an issue on cf-infra-app about the contract itself:** its interfaces, its rules for packages, its `check`, or its own package. Describe what an app or the root needs without Cloudflare products, limits or behaviour, and never ask it to make, document or enforce a Cloudflare decision. If the problem can be solved here without redefining the contract, solve it here and raise no issue.
-- **Where the code is:** `src/launcher/` runs apps on users' computers and implements the contract's interfaces there (see `docs/data-relay.md`), `src/page/` and `src/bootstrap/` are what users see and download, `src/worker/` is the Worker behind the page, `src/relay/` is the Durable Object that connects computers, which is not delivered yet, the rest of `src/` checks, packs and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
+- **Where the code is:** `src/launcher/` runs apps on users' computers and implements the contract's interfaces there (see `docs/data-relay.md`), `src/page/` and `src/bootstrap/` are what users see and download, `src/worker/` is the Worker behind the page, `src/relay/` is the Durable Object that connects computers, the rest of `src/` checks, packs and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
 - **Authentication is here, authorization is not.** cf-infra establishes who is signed in and passes that on as the contract's `Identity`. What a user may do is decided by the app or the store that receives it, in the author's code. Never put such a rule in the relay, a Worker, Access, a workflow or a secret. The responsibilities are listed in `docs/delivery.md`.
 - **cf-infra never stores app data.** It provides infrastructure, such as the relay, and only passes requests for data on. The data is kept by the one package that implements the contract's `StateStore`, which is found, checked and delivered like any other. Never write a store, a file format, item checks or backups here, and never give the store an address, a policy, a secret or any other Cloudflare setup of its own.
 - **Apps are untrusted input.** Never run their code or package scripts in a workflow, and never give their installation the Cloudflare token.

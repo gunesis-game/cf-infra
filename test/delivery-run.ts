@@ -9,6 +9,7 @@ import type { Outcome } from '../src/outcome.ts';
 import { PagePlatform } from '../src/page-platform.ts';
 import { PageSources } from '../src/page-sources.ts';
 import { Registry } from '../src/registry.ts';
+import { RelayPlatform } from '../src/relay-platform.ts';
 import { SiteBuilder } from '../src/site-builder.ts';
 import { WorkerPacker } from '../src/worker-packer.ts';
 import { FakeCloudflare } from './fake-cloudflare.ts';
@@ -21,6 +22,7 @@ export class DeliveryRun {
   readonly installs: string[] = [];
   /** Versions that cannot be installed. */
   readonly broken = new Set<string>();
+  hostKey = '';
   readonly #fixtures: Fixtures;
   readonly #dryRun: boolean;
   readonly #sources = join(import.meta.dirname, '../src');
@@ -33,13 +35,15 @@ export class DeliveryRun {
 
   async run(buildId = 'b1'): Promise<Outcome[]> {
     const node = { version: '26.0.0', sha256: { 'win-x64': 'a', 'win-arm64': 'b', 'linux-x64': 'c', 'linux-arm64': 'd' } };
+    const packer = new WorkerPacker(this.#sources);
+    const relay = new RelayPlatform(this.cloudflare, packer.pack('relay'), this.hostKey);
     return new Delivery(
       new Registry('Gunesis-Game', 'token', this.cloudflare.fetch),
       { use: this.#install.bind(this) } as Pick<AppInstaller, 'use'> as AppInstaller,
       new ContractChecker(check, wiring),
       new AppPacker(4100),
       new SiteBuilder('the launcher', node, new PageSources(this.#sources).read()),
-      this.#dryRun ? undefined : new PagePlatform(this.cloudflare, new WorkerPacker(this.#sources).pack()),
+      this.#dryRun ? undefined : new PagePlatform(this.cloudflare, packer.pack(), relay),
       buildId,
     ).run();
   }

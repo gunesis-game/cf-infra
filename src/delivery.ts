@@ -85,8 +85,8 @@ export class Delivery {
   async #unchanged(platform: PagePlatform, { apps }: PublishedPage): Promise<Outcome> {
     const details = Object.entries(apps).map(([name, version]) => `${name}@${version}`);
     try {
-      await platform.verify();
-      return { subject: platform.address, status: 'up to date', details };
+      const changed = await platform.verify();
+      return { subject: platform.address, status: changed ? 'published' : 'up to date', details: changed ? [...details, 'only the relay changed'] : details };
     } catch (error) {
       return { subject: platform.address, status: 'failed', details: [(error as Error).message] };
     }
@@ -101,7 +101,7 @@ export class Delivery {
         if (!app) return { subject, status: 'not an app', details: [] };
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
         if (compliant.stateStore !== undefined) stores.push(subject);
-        // The relay is built, but not delivered yet, so such an app could only answer 503.
+        // Until the relay is tested with the real Cloudflare.
         const data = compliant.stateful.map(({ name }) => name);
         if (data.length > 0) throw new Error(`the app keeps data, in ${data.join(', ')}; apps that keep data cannot be delivered yet`);
         const packed = this.#packer.pack(root, release, compliant);
@@ -156,7 +156,7 @@ export class Delivery {
   /** The contract allows one store for all apps. Which one it should be is for a person to decide. */
   #stateStore(stores: readonly string[]): Outcome[] {
     if (stores.length === 0) return [];
-    if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['the relay is not delivered yet, so apps that keep data are still refused'] }];
+    if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['the relay is still being tested, so apps that keep data are still refused'] }];
     return [{ subject: 'state store', status: 'failed', details: ['only one package may implement StateStore, but these all do; none of them is used:', ...stores] }];
   }
 

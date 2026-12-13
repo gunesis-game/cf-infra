@@ -1,6 +1,6 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay and the launcher's side of it exist and are tested, but **the relay is not online**, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page only. Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay and the launcher's side of it exist and are tested, but delivery does not accept apps that keep data yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -161,7 +161,7 @@ a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──�
 Everyone signs in at the same address, so without proof someone with a changed launcher could take the place of the store and receive the data of others.
 
 1. The owner runs the script on that computer once, with `-StoreHere` on Windows or `--store-here` on Linux. `-Backup` or `--backup` with a folder says where the copies go, for example on another disk. The launcher makes a key pair and prints the public key, as `HOST_KEY`.
-2. The public key is given to the relay at its delivery. It is not a secret. This part is not built yet.
+2. The owner saves the public key as the repository variable `HOST_KEY`, and runs **Deliver** with `publish`. It is not a secret.
 3. For each connection, the relay sends a random text, and the host signs it with the private key. Only then does the relay send it requests. A signature is worth nothing for another connection.
 
 The private key is in `host.json`, next to the data: in `%LOCALAPPDATA%\cf-infra-data` or `~/.local/share/cf-infra-data`. That is outside the folder of the launcher, so removing the launcher keeps both, and moving that folder moves the store to another computer. Other users of the computer, the apps and the store itself cannot read it. If two computers have the same key, the one that connected last is the host, and the other stops its store connection until its launcher is started again.
@@ -231,7 +231,7 @@ The relay counts every connection and every message, and stops at 90% of our cei
 
 What it does not cover: **Worker requests**. Someone on the sign-in list who tries on purpose can still send those without end, as they already can to the page. Only a person can stop that, by removing them from the list. The count also only knows this relay, and no other Durable Object in the account, of which there are none.
 
-Long before that limit, the launcher and the relay both limit how many a connection sends, so that one faulty app does not use up the day for everyone. Cost admission stays closed for the relay until the owner approves it. Cloudflare's own [spending limit](https://developers.cloudflare.com/durable-objects/platform/spend-management/) would not be enough: it starts after the included usage, takes effect late, and does not stop messages on connections that are open already.
+Long before that limit, the launcher and the relay both limit how many a connection sends, so that one faulty app does not use up the day for everyone. Cloudflare's own [spending limit](https://developers.cloudflare.com/durable-objects/platform/spend-management/) would not be enough: it starts after the included usage, takes effect late, and does not stop messages on connections that are open already.
 
 Nothing else costs money: Node.js comes from nodejs.org, and neither the script nor the launcher is signed.
 
@@ -273,7 +273,8 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access.
 4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. The owner then tried it on Windows with Chrome: an account that is not on the list was refused, the script installed and started the launcher, and after **Allow** the launcher showed who was signed in. After **Deny** it said so, and a second try worked.
 5. Build the relay, and let the launcher run the store. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated. The store package itself is written by an author, in a repository of its own.
-6. Deliver the Worker of the relay with its `HOST_KEY`, bind it to the page's Worker as `RELAY`, and let delivery accept apps that keep data. The strict limit is built. Needs the owner's permission first.
+6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The computer that keeps the data connects also without a store, so that the connection can be tested.
+7. Let delivery accept apps that keep data, after that test.
 
 All but the setup and the first two questions can be built and tested without uploading anything.
 

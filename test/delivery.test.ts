@@ -13,6 +13,7 @@ const [session, files, worker, subdomain, domains] = [
   'POST /workers/scripts/cf-infra/subdomain',
   'PUT /workers/domains',
 ];
+const [relay, relaySubdomain] = ['PUT /workers/scripts/cf-infra-relay', 'POST /workers/scripts/cf-infra-relay/subdomain'];
 
 test('publishes the page with a compliant app, and does nothing the second time', async (t) => {
   const delivery = new DeliveryRun(t);
@@ -22,9 +23,9 @@ test('publishes the page with a compliant app, and does nothing the second time'
     { subject: 'https://apps.gunesis.net', status: 'published', details: ['1 apps, 8 files'] },
   ]);
   // A new Worker gets no files until its own addresses are off, and only then the address that Access protects.
-  assert.deepEqual(cloudflare.changes, [worker, subdomain, session, files, files, worker, domains]);
+  assert.deepEqual(cloudflare.changes, [relay, relaySubdomain, worker, subdomain, session, files, files, worker, domains]);
   assert.equal(cloudflare.versions[0].metadata.assets, undefined);
-  assert.deepEqual([cloudflare.scripts[0].enabled, cloudflare.scripts[0].previews_enabled], [false, false]);
+  assert.deepEqual([cloudflare.script.enabled, cloudflare.script.previews_enabled], [false, false]);
   assert.deepEqual(cloudflare.domains, [{ hostname: 'apps.gunesis.net', service: 'cf-infra', enabled: true, previews_enabled: false }]);
 
   const { metadata, modules, files: page } = cloudflare.latest;
@@ -174,7 +175,7 @@ test('closes other addresses of the Worker, and stops at one that it cannot judg
   const { cloudflare } = delivery;
   await delivery.run();
   cloudflare.changes.length = 0;
-  cloudflare.scripts[0].enabled = true;
+  cloudflare.script.enabled = true;
   cloudflare.domains = [];
   assert.deepEqual(await delivery.statuses(), ['page: up to date']);
   assert.deepEqual(cloudflare.changes, [subdomain, domains]);
@@ -194,15 +195,43 @@ test('never takes over a Worker or an address that it did not make', async (t) =
   assert.deepEqual(cloudflare.changes, []);
 });
 
+test('publishes the relay without an address, and again only for another key', async (t) => {
+  const delivery = new DeliveryRun(t);
+  const { cloudflare } = delivery;
+  await delivery.run();
+  const { metadata, modules } = cloudflare.relays[0];
+  assert.deepEqual(metadata.exports, { RelayObject: { type: 'durable-object', storage: 'sqlite' } });
+  assert.match(modules.get(metadata.main_module)!, /export class RelayObject/);
+  assert.deepEqual(cloudflare.latest.metadata.bindings.at(-1), { type: 'durable_object_namespace', name: 'RELAY', class_name: 'RelayObject', script_name: 'cf-infra-relay' });
+  assert.deepEqual(cloudflare.scripts.map(({ enabled, previews_enabled: previews }) => enabled || previews), [false, false]);
+
+  // No package changed.
+  cloudflare.changes.length = 0;
+  delivery.hostKey = 'k'.repeat(43);
+  assert.deepEqual(await delivery.statuses(), ['page: published']);
+  assert.deepEqual(await delivery.statuses(), ['page: up to date']);
+  assert.deepEqual(cloudflare.changes, [relay]);
+  assert.equal(cloudflare.relays[1].metadata.bindings[0].text, delivery.hostKey);
+  delivery.hostKey = 'HOST_KEY=k';
+  await assert.rejects(delivery.run(), /is not a key/);
+
+  delivery.hostKey = '';
+  cloudflare.domains.push({ hostname: 'relay.gunesis.net', service: 'cf-infra-relay', enabled: true, previews_enabled: false });
+  assert.match((await delivery.run())[0].details[0], /has the address relay\.gunesis\.net, but may have none/);
+  cloudflare.domains.pop();
+  cloudflare.scripts.find(({ id }) => id === 'cf-infra-relay')!.tags = [];
+  assert.match((await delivery.run())[0].details[0], /delivery did not make it/);
+});
+
 test('finishes a delivery that stopped halfway', async (t) => {
-  for (const refuse of [subdomain, session, files, domains]) {
+  for (const refuse of [relay, relaySubdomain, subdomain, session, files, domains]) {
     const delivery = new DeliveryRun(t);
     delivery.cloudflare.refuse = refuse;
     assert.equal((await delivery.statuses()).at(-1), 'page: failed', refuse);
     delivery.cloudflare.refuse = undefined;
     await delivery.run();
     assert.deepEqual(delivery.apps(), ['demo@1.0.0']);
-    assert.deepEqual([delivery.cloudflare.scripts[0].enabled, delivery.cloudflare.domains.length], [false, 1]);
+    assert.deepEqual([delivery.cloudflare.script.enabled, delivery.cloudflare.domains.length], [false, 1]);
   }
 });
 
@@ -222,8 +251,9 @@ test('the real client allows every write that the page needs', async (t) => {
     return call.call(delivery.cloudflare, method, path, body, token);
   };
   assert.equal((await delivery.statuses()).at(-1), 'page: published');
-  // Nothing that costs money by itself: no storage, no Durable Objects, no schedules.
-  assert.deepEqual([...new Set(delivery.cloudflare.latest.metadata.bindings.map(({ type }) => type))], ['plain_text']);
+  // Nothing that costs money by itself, except the relay: no other storage and no schedules.
+  assert.deepEqual([...new Set(delivery.cloudflare.latest.metadata.bindings.map(({ type }) => type))], ['plain_text', 'durable_object_namespace']);
+  assert.deepEqual([...new Set(delivery.cloudflare.relays[0].metadata.bindings.map(({ type }) => type))], ['plain_text']);
   assert.equal(delivery.cloudflare.latest.metadata.limits.cpu_ms, 10);
 });
 

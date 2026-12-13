@@ -5,18 +5,23 @@ import { assertLiveAdmission } from '../cost-admission.ts';
 const closed = { enabled: false, previews_enabled: false };
 const address = { hostname: 'apps.gunesis.net', service: 'cf-infra', enabled: true, previews_enabled: false };
 
-test('allows only the page that the owner approved', () => {
+test('allows only the page and the relay that the owner approved', () => {
   assertLiveAdmission('PUT', '/workers/scripts/cf-infra', new FormData());
   assertLiveAdmission('POST', '/workers/scripts/cf-infra/assets-upload-session', {});
   assertLiveAdmission('POST', '/workers/assets/upload?base64=true', new FormData());
   assertLiveAdmission('POST', '/workers/scripts/cf-infra/subdomain', closed);
   assertLiveAdmission('PUT', '/workers/domains', address);
+  assertLiveAdmission('PUT', '/workers/scripts/cf-infra-relay', new FormData());
+  assertLiveAdmission('POST', '/workers/scripts/cf-infra-relay/subdomain', closed);
 });
 
 test('refuses everything else', () => {
   for (const [method, path, body] of [
     ['PUT', '/workers/scripts/other'],
-    ['PUT', '/workers/scripts/cf-infra-relay'],
+    ['POST', '/workers/scripts/cf-infra-relay/subdomain', { ...closed, enabled: true }],
+    ['PUT', '/workers/scripts/cf-infra-relay/schedules', []],
+    ['DELETE', '/workers/scripts/cf-infra-relay'],
+    ['PUT', '/workers/domains', { ...address, service: 'cf-infra-relay' }],
     ['PUT', '/workers/scripts/cf-infra/schedules', []],
     ['DELETE', '/workers/scripts/cf-infra'],
     ['POST', '/workers/scripts/cf-infra/subdomain'],

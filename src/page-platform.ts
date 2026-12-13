@@ -4,6 +4,7 @@ import { applicationBody, applicationDifferences, covers, googleProvider, host, 
 import type { App } from '../scripts/access.ts';
 import type { CloudflareApi } from './cloudflare-api.ts';
 import type { PublishedPage } from './published-page.ts';
+import type { RelayPlatform } from './relay-platform.ts';
 import type { WorkerCode } from './worker-code.ts';
 
 /**
@@ -14,6 +15,7 @@ export class PagePlatform {
   readonly address = `https://${host}`;
   readonly #api: Pick<CloudflareApi, 'call' | 'list'>;
   readonly #code: WorkerCode;
+  readonly #relay: RelayPlatform;
   readonly #worker = 'cf-infra';
   readonly #ownTag = 'cf-infra-managed';
   /** The variable of the Worker that remembers what is published. */
@@ -41,9 +43,10 @@ export class PagePlatform {
     '.json': 'application/json',
   };
 
-  constructor(api: Pick<CloudflareApi, 'call' | 'list'>, code: WorkerCode) {
+  constructor(api: Pick<CloudflareApi, 'call' | 'list'>, code: WorkerCode, relay: RelayPlatform) {
     this.#api = api;
     this.#code = code;
+    this.#relay = relay;
   }
 
   /** What users see now. Undefined if nothing is published yet. */
@@ -57,17 +60,19 @@ export class PagePlatform {
 
   /** Publishes the files, unless they and the rest are already there. Returns whether it changed anything. */
   async publish(files: ReadonlyMap<string, string>, { input, apps, stores }: PublishedPage): Promise<boolean> {
-    const content = this.#hash(JSON.stringify([[...files], this.#code.main, [...this.#code.modules], this.#headers]));
+    const content = this.#hash(JSON.stringify([[...files], this.#code.main, [...this.#code.modules], this.#headers, this.#relay.binding]));
     const memory = JSON.stringify({ input, apps, stores, content });
     if (Buffer.byteLength(memory) > this.#memoryLimit) throw new Error('the page has too many apps to remember, see #memoryLimit in src/page-platform.ts');
     const access = await this.#access();
     await this.#checkDomains();
+    // First, because the Worker of the page needs it.
+    const relayed = await this.#relay.publish();
     if (!await this.#exists()) {
       // A new Worker can have a workers.dev address, which Access does not cover. So it gets no files until that is off.
       await this.#upload(access, JSON.stringify({ input: '', apps: {}, stores: [] }));
     } else if (await this.#remembered() === memory && await this.#knows(access)) {
       await this.verify();
-      return false;
+      return relayed;
     }
     await this.#closeOtherAddresses();
     await this.#upload(access, memory, await this.#uploadFiles(files));
@@ -75,12 +80,14 @@ export class PagePlatform {
     return true;
   }
 
-  /** Makes sure that the page is only reachable at its own address, and that Access protects that. */
-  async verify(): Promise<void> {
+  /** Makes sure that the page is only reachable at its own address, and that Access protects that. Also updates the relay, and returns whether that was needed. */
+  async verify(): Promise<boolean> {
     await this.#access();
     await this.#checkDomains();
+    const relayed = await this.#relay.publish();
     await this.#closeOtherAddresses();
     await this.#attach();
+    return relayed;
   }
 
   async #exists(): Promise<boolean> {
@@ -156,7 +163,7 @@ export class PagePlatform {
       main_module: this.#code.main,
       compatibility_date: this.#compatibilityDate,
       tags: [this.#ownTag],
-      bindings: Object.entries(variables).map(([name, text]) => ({ type: 'plain_text', name, text })),
+      bindings: [...Object.entries(variables).map(([name, text]) => ({ type: 'plain_text', name, text })), this.#relay.binding],
       limits: { cpu_ms: this.#cpuMs },
       observability: { enabled: true, logs: { enabled: true, invocation_logs: false } },
       ...(files === undefined ? {} : { assets: { jwt: files, config: { html_handling: 'auto-trailing-slash', not_found_handling: 'none', _headers: this.#headers } } }),

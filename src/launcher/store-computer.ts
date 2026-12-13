@@ -21,9 +21,8 @@ export class StoreComputer {
   get status(): string | undefined {
     if (!this.#folder.exists) return undefined;
     const where = `This computer keeps the data of the apps, in ${this.#folder.path}.`;
-    if (!this.#found) return `${where} No package keeps data yet.`;
     switch (this.#connection.status) {
-      case 'connected': return `${where} It is connected.`;
+      case 'connected': return `${where} It is connected.${this.#found ? '' : ' No package keeps data yet.'}`;
       case 'connecting': return `${where} It is not connected now, so the apps cannot reach their data.`;
       case 'not recognised': return `${where} It is not recognised, because HOST_KEY is not ${this.#folder.publicKey()}`;
       case 'replaced': return `${where} Another computer with the same key took over, so this one stopped.`;
@@ -35,8 +34,8 @@ export class StoreComputer {
     if (!this.#folder.exists) return;
     this.#found = app !== undefined;
     this.#runner.use(app, apps);
-    if (app === undefined) this.#connection.stop();
-    else this.#connection.start();
+    // Also without a store, so that the owner sees whether the connection works.
+    this.#connection.start();
   }
 
   stop(): void {

@@ -7,9 +7,11 @@ type Manifest = Record<string, { hash: string; size: number }>;
 /** An in-memory Cloudflare account after the Setup Cloudflare workflow, behind a fetch function that also serves the registry. */
 export class FakeCloudflare {
   readonly changes: string[] = [];
-  /** What the Worker was at each upload. */
+  /** What the Worker of the page was at each upload. */
   readonly versions: Version[] = [];
   readonly scripts: { id: string; tags: string[]; enabled: boolean; previews_enabled: boolean }[] = [];
+  /** What the Worker of the relay was at each upload. */
+  readonly relays: Omit<Version, 'files'>[] = [];
   domains: { hostname: string; service: string; enabled: boolean; previews_enabled: boolean }[] = [];
   access: any[] = [{ id: 'a1', aud: 'tag', ...applicationBody('google', 'p1') }];
   policies: object[] = [{
@@ -41,7 +43,7 @@ export class FakeCloudflare {
     const change = `${method} ${path}`;
     if (change === this.refuse) throw new Error('refused');
     if (method !== 'GET') this.changes.push(change);
-    const [script] = this.scripts;
+    const script = this.scripts.find(({ id }) => id === path.split('/')[3]);
     switch (change) {
       case 'GET /workers/scripts': return this.scripts;
       case 'GET /workers/domains': return this.domains;
@@ -52,12 +54,21 @@ export class FakeCloudflare {
       case 'GET /access/organizations': return { auth_domain: 'team.cloudflareaccess.com' };
       case 'GET /workers/scripts/cf-infra/settings': return { bindings: this.latest.metadata.bindings };
       case 'GET /workers/scripts/cf-infra/subdomain': return script;
-      case 'POST /workers/scripts/cf-infra/subdomain': return Object.assign(script, body);
+      case 'POST /workers/scripts/cf-infra/subdomain': return Object.assign(script!, body);
+      case 'GET /workers/scripts/cf-infra-relay/settings': return { bindings: this.relays.at(-1)!.metadata.bindings };
+      case 'GET /workers/scripts/cf-infra-relay/subdomain': return script;
+      case 'POST /workers/scripts/cf-infra-relay/subdomain': return Object.assign(script!, body);
+      case 'PUT /workers/scripts/cf-infra-relay': return this.#upload(body, 'cf-infra-relay');
       case 'POST /workers/scripts/cf-infra/assets-upload-session': return this.#session(body.manifest);
       case 'POST /workers/assets/upload?base64=true': return this.#receive(body, token!);
-      case 'PUT /workers/scripts/cf-infra': return this.#upload(body);
+      case 'PUT /workers/scripts/cf-infra': return this.#upload(body, 'cf-infra');
       default: return undefined;
     }
+  }
+
+  /** The Worker of the page. */
+  get script() {
+    return this.scripts.find(({ id }) => id === 'cf-infra')!;
   }
 
   async list(path: string): Promise<any[]> {
@@ -86,14 +97,17 @@ export class FakeCloudflare {
     return manifest.every(({ hash }) => this.#stored.has(hash)) ? { jwt: token } : {};
   }
 
-  async #upload(form: FormData): Promise<object> {
+  async #upload(form: FormData, id: string): Promise<object> {
     const metadata = JSON.parse(await (form.get('metadata') as Blob).text());
     const modules = new Map<string, string>();
     for (const [name, file] of form as unknown as Iterable<[string, Blob]>) if (name !== 'metadata') modules.set(name, await file.text());
+    const relay = metadata.bindings.find(({ type }: { type: string }) => type === 'durable_object_namespace')?.script_name;
+    if (relay !== undefined && !this.scripts.some((script) => script.id === relay)) throw new Error('the binding needs a Worker that does not exist');
     const manifest = Object.entries(this.#sessions.get(metadata.assets?.jwt) ?? {});
-    this.versions.push({ metadata, modules, files: new Map(manifest.map(([path, { hash }]) => [path, this.#stored.get(hash)!])) });
+    if (id === 'cf-infra-relay') this.relays.push({ metadata, modules });
+    else this.versions.push({ metadata, modules, files: new Map(manifest.map(([path, { hash }]) => [path, this.#stored.get(hash)!])) });
     // A new Worker starts with addresses of its own.
-    if (this.scripts.length === 0) this.scripts.push({ id: 'cf-infra', tags: metadata.tags, enabled: true, previews_enabled: true });
+    if (!this.scripts.some((script) => script.id === id)) this.scripts.push({ id, tags: metadata.tags, enabled: true, previews_enabled: true });
     return {};
   }
 }

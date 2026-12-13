@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Upload the page to apps.gunesis.net
+        description: Upload the page to apps.gunesis.net, and the relay
         type: boolean
         default: false
   push:
@@ -55,7 +55,7 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm run deliver --dry-run
   deliver:
-    # Only by hand: the owner approved the page, but not automatic uploads. The API client refuses every other write.
+    # Only by hand: the owner approved the page and the relay, but not automatic uploads. The API client refuses every other write.
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     needs: check
     runs-on: ubuntu-latest
@@ -69,11 +69,13 @@ jobs:
           version: 12.29.0
           runtime: node@26
           install: false
-      - name: Publish the page
+      - name: Publish the page and the relay
         env:
           GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
+          # The public key of the computer that keeps the data. Absent until there is one.
+          HOST_KEY: ${{ vars.HOST_KEY }}
         run: |
           umask 077
           export PNPM_CONFIG_NPMRC_AUTH_FILE="$RUNNER_TEMP/pnpm-auth.ini"
