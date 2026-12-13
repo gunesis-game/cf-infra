@@ -101,6 +101,9 @@ export class Delivery {
         if (!app) return { subject, status: 'not an app', details: [] };
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
         if (compliant.stateStore !== undefined) stores.push(subject);
+        // The relay is built, but not delivered yet, so such an app could only answer 503.
+        const data = compliant.stateful.map(({ name }) => name);
+        if (data.length > 0) throw new Error(`the app keeps data, in ${data.join(', ')}; apps that keep data cannot be delivered yet`);
         const packed = this.#packer.pack(root, release, compliant);
         apps.push(packed);
         return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
@@ -153,7 +156,7 @@ export class Delivery {
   /** The contract allows one store for all apps. Which one it should be is for a person to decide. */
   #stateStore(stores: readonly string[]): Outcome[] {
     if (stores.length === 0) return [];
-    if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['nothing runs it yet, so apps that keep data are still refused'] }];
+    if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['the relay is not delivered yet, so apps that keep data are still refused'] }];
     return [{ subject: 'state store', status: 'failed', details: ['only one package may implement StateStore, but these all do; none of them is used:', ...stores] }];
   }
 

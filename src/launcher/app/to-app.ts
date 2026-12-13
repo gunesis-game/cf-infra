@@ -1,4 +1,5 @@
 import type { Identity } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/identity.ts';
+import type { StateDescription } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-description.ts';
 
 /** What the launcher sends to the process of an app. `id` says which request it is about. */
 export type ToApp =
@@ -10,7 +11,11 @@ export type ToApp =
     readonly headers: [string, string][];
     readonly body: Uint8Array | undefined;
     readonly identity: Identity;
+    /** Only for the store. */
+    readonly state?: StateDescription;
   }
+  /** The answer to the `ask` with this `id`. */
+  | { readonly type: 'told'; readonly id: number; readonly status: number; readonly headers: [string, string][]; readonly body: Uint8Array }
   /** The browser has taken the last part of the body, so the next one can come. */
   | { readonly type: 'more'; readonly id: number }
   /** The browser does not want the answer any more. */

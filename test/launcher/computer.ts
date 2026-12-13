@@ -51,14 +51,15 @@ export class Computer {
     }
   }
 
-  static async start(t: TestContext): Promise<Computer> {
-    const computer = await Computer.empty(t);
+  /** With the `page` of another computer, both get the same apps. */
+  static async start(t: TestContext, page?: FakePage): Promise<Computer> {
+    const computer = await Computer.empty(t, page);
     computer.install();
     return computer;
   }
 
   /** A computer without Node.js and the launcher. */
-  static async empty(t: TestContext): Promise<Computer> {
+  static async empty(t: TestContext, page?: FakePage): Promise<Computer> {
     let computer: Computer | undefined;
     // Before the folder is removed, because Windows does not remove a program that is running.
     t.after(async () => {
@@ -66,7 +67,7 @@ export class Computer {
       await computer?.stop();
     });
     const fixtures = new Fixtures(t);
-    computer = new Computer(join(fixtures.dir({ 'cf-infra/.keep': '' }), 'cf-infra'), fixtures, await FakePage.start(t), await Computer.freePort());
+    computer = new Computer(join(fixtures.dir({ 'cf-infra/.keep': '' }), 'cf-infra'), fixtures, page ?? await FakePage.start(t), await Computer.freePort());
     return computer;
   }
 
@@ -89,8 +90,8 @@ export class Computer {
   }
 
   /** Packs an app as the workflow does. Each call for the same name gives a newer version. */
-  async app(source?: string, name = 'demo'): Promise<PackedApp> {
-    const { root, packageDir } = await this.fixtures.installed(source, `@gunesis-game/${name}`);
+  async app(source?: string, name = 'demo', files?: Record<string, string>): Promise<PackedApp> {
+    const { root, packageDir } = await this.fixtures.installed(source, `@gunesis-game/${name}`, files);
     const { compliant, problems } = await new ContractChecker(check, wiring).check(packageDir);
     if (compliant === undefined) throw new Error(problems.join('\n'));
     const patch = (this.#versions.get(name) ?? 0) + 1;
@@ -162,7 +163,7 @@ export class Computer {
   }
 
   #showLogs(t: TestContext): void {
-    for (const name of ['launcher', 'demo', 'other']) {
+    for (const name of ['launcher', 'demo', 'other', '.store']) {
       const log = join(this.home, 'logs', `${name}.log`);
       if (existsSync(log)) t.diagnostic(`${name}:\n${readFileSync(log, 'utf8')}`);
     }

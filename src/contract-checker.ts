@@ -28,8 +28,8 @@ export class ContractChecker {
         pathUrl: new URL(cfInfra.pathUrl),
         entry: join(packageDir, app.file),
         takes: app.takes,
-        stateful: stateful.map(({ name }) => name),
-        stateStore: stateStore?.name,
+        stateful: stateful.map(({ name, fields }) => ({ name, fields })),
+        stateStore: stateStore && { entry: join(packageDir, stateStore.file), takes: stateStore.takes },
       },
     };
   }

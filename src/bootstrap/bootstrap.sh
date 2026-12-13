@@ -4,6 +4,7 @@
 #   sh ~/Downloads/bootstrap.sh
 #
 # Run it again to start the apps after the computer was off. Add --remove to remove everything.
+# On the one computer that keeps the data of all apps, add --store-here once. --backup and a folder can follow, for the copies.
 set -eu
 umask 077
 
@@ -56,10 +57,14 @@ find_node
 if [ "${1:-}" = --remove ]; then
   if [ -n "$node" ] && [ -f "$launcher" ]; then "$node" "$launcher" --stop; fi
   rm -rf "$folder"
-  echo 'Everything is removed.'
+  if [ -d "$folder-data" ]; then echo "Everything is removed, except the data of the apps in $folder-data"; else echo 'Everything is removed.'; fi
   exit 0
 fi
-[ -z "${1:-}" ] || fail "\"$1\" is not an option. There is only --remove."
+case "${1:-}" in
+  '' | --store-here) ;;
+  *) fail "\"$1\" is not an option. There are only --remove and --store-here." ;;
+esac
+if [ -n "${2:-}" ] && { [ "$2" != --backup ] || [ -z "${3:-}" ]; }; then fail 'after --store-here, there can only be --backup and a folder.'; fi
 
 [ -n "$node" ] || install_node
 # The launcher updates itself, so one that is there is never older than the one in this script.
@@ -69,4 +74,4 @@ if [ ! -f "$launcher" ]; then
 LAUNCHER
   mv -f "$launcher.$$.unfinished" "$launcher"
 fi
-exec "$node" "$launcher"
+exec "$node" "$launcher" "$@"

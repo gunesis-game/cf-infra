@@ -18,13 +18,13 @@ test('gives what is needed to build a compliant app', async (t) => {
 test('names the interfaces that describe the data of an app', async (t) => {
   const { packageDir } = await new Fixtures(t).installedStateful();
   const { compliant } = await checker.check(packageDir);
-  assert.deepEqual([compliant?.takes, compliant?.stateful], [['Greetings'], ['Greetings']]);
+  assert.deepEqual([compliant?.takes, compliant?.stateful], [['Greetings'], [{ name: 'Greetings', fields: [{ name: 'text', type: 'string', list: false, optional: false }] }]]);
 });
 
 test('recognises the state store', async (t) => {
   const { packageDir } = await new Fixtures(t).installedStore();
   const { compliant } = await checker.check(packageDir);
-  assert.deepEqual([compliant?.entry, compliant?.stateStore], [join(packageDir, 'src', 'app.ts'), 'FileStore']);
+  assert.deepEqual([compliant?.entry, compliant?.stateStore], [join(packageDir, 'src', 'app.ts'), { entry: join(packageDir, 'src', 'file-store.ts'), takes: ['StateFolders'] }]);
 });
 
 test('passes on the problems of an app that does not comply', async (t) => {

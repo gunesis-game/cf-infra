@@ -64,7 +64,7 @@ The launcher implements the interfaces on the computer of the user, see [Running
 | Contract | Implementation |
 | --- | --- |
 | `Bootstrap` | Created on the first request, in a process of its own. Its constructor gets `Mount` if it takes that. |
-| `Stateful` | Not supported yet. The data will be kept by the [store](data-relay.md#the-store) of an author, not by cf-infra. The scan already recognises that package, but nothing runs its `StateStore` class yet. |
+| `Stateful` | Passes the request through the [relay](data-relay.md#the-relay) to the [store](data-relay.md#the-store) of an author, on one computer. Built and tested, but the relay is not online, so delivery still refuses apps that keep data. |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
 | `Context` | `request`, `identity` and `logger`, made for each request |
 | `Identity` | What the Worker says about the user who signed in to the launcher |

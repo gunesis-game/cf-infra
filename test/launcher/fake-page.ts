@@ -1,22 +1,35 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import type { TestContext } from 'node:test';
+import { AccessTokens } from '../../src/worker/access-tokens.ts';
+import { PageWorker } from '../../src/worker/page-worker.ts';
+import { AccessSigner } from '../access-signer.ts';
+import { FakeRelay } from '../fake-relay.ts';
+import type { FakeSocket } from '../fake-socket.ts';
+import { WebSocketPipe } from './web-socket-pipe.ts';
 
 type Answer = [status: number, headers: Record<string, string>, content: string];
 
-/** The page with Cloudflare Access in front of it, as far as the launcher can see. Signs everyone in as the same user. */
+/** The page with Cloudflare Access in front of it, as far as the launcher can see. The connections to the relay go through our real Worker. */
 export class FakePage {
   readonly origin: string;
   files = new Map<string, string>();
+  /** Who signs in. */
+  user = { user: 'u1', email: 'ann@example.test' };
+  readonly relay = new FakeRelay();
   /** Whether the policy still allows the user. */
   allowed = true;
   /** How long an access token lasts, in seconds. The launcher renews it a minute early. */
   lifetime = 900;
   readonly requests: string[] = [];
-  readonly #tokens = new Set<string>();
+  readonly #signer = new AccessSigner();
+  readonly #worker = new PageWorker(new AccessTokens(this.#signer.issuer, this.#signer.audience, this.#signer.fetch), this.relay);
+  readonly #connections = new Set<Duplex>();
+  readonly #tokens = new Map<string, FakePage['user']>();
   readonly #codes = new Map<string, { challenge: string; redirect: string }>();
-  #refresh = 'none';
+  readonly #refresh = new Map<string, FakePage['user']>();
   #count = 0;
 
   constructor(origin: string) {
@@ -31,13 +44,34 @@ export class FakePage {
       const [status, headers, content] = page.#answer(request.method!, new URL(request.url!, page.origin), request.headers.authorization, body);
       response.writeHead(status, headers).end(content);
     });
+    server.on('upgrade', (request, connection) => {
+      page.#connections.add(connection);
+      connection.on('close', () => page.#connections.delete(connection));
+      void page.#upgrade(request.url!, request.headers as Record<string, string>, connection);
+    });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     t.after(() => {
       server.close();
       server.closeAllConnections();
+      page.dropConnections();
     });
     page = new FakePage(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
     return page;
+  }
+
+  /** Ends the connections to the relay without a word, as when the network fails. */
+  dropConnections(): void {
+    for (const connection of this.#connections) connection.destroy();
+  }
+
+  async #upgrade(path: string, given: Record<string, string>, connection: Duplex): Promise<void> {
+    this.requests.push(`UPGRADE ${path}`);
+    const { authorization, ...headers } = given;
+    const user = this.#tokens.get(authorization?.replace('Bearer ', '') ?? '');
+    if (user !== undefined) headers['cf-access-jwt-assertion'] = this.#signer.token({ sub: user.user, email: user.email });
+    const { status, socket } = await this.#worker.fetch(new Request(`${this.origin}${path}`, { headers })) as Response & { socket: FakeSocket };
+    if (status !== 101) return void connection.end(`HTTP/1.1 ${status} Refused\r\ncontent-length: 0\r\n\r\n`);
+    new WebSocketPipe(connection, given['sec-websocket-key'], socket, (message) => void this.relay.receive(socket, message), () => this.relay.closed(socket));
   }
 
   #answer(method: string, url: URL, authorization: string | undefined, body: string): Answer {
@@ -51,9 +85,10 @@ export class FakePage {
       case '/authorize': return this.#authorize(Object.fromEntries(url.searchParams));
       case '/token': return this.#token(form);
     }
-    if (!this.#tokens.has(authorization?.replace('Bearer ', '') ?? '')) return this.#json({ error: 'invalid_token' }, 401);
+    const user = this.#tokens.get(authorization?.replace('Bearer ', '') ?? '');
+    if (user === undefined) return this.#json({ error: 'invalid_token' }, 401);
     // What the Worker behind the page answers.
-    if (url.pathname === '/identity') return this.#json({ user: 'u1', email: 'ann@example.test' });
+    if (url.pathname === '/identity') return this.#json(user);
     const file = this.files.get(url.pathname);
     return file === undefined ? [404, {}, ''] : [200, {}, file];
   }
@@ -69,15 +104,18 @@ export class FakePage {
     const code = this.#codes.get(form.get('code') ?? '');
     const challenge = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
     const good = form.get('grant_type') === 'refresh_token'
-      ? form.get('refresh_token') === this.#refresh
+      ? this.#refresh.has(form.get('refresh_token') ?? '')
       : code?.challenge === challenge && code.redirect === form.get('redirect_uri');
     if (!good || !this.allowed || form.get('client_id') !== 'launcher') return this.#json({ error: 'invalid_grant' }, 400);
     this.#codes.delete(form.get('code') ?? '');
+    const user = this.#refresh.get(form.get('refresh_token') ?? '') ?? this.user;
     const token = `oauth:${++this.#count}`;
-    this.#tokens.add(token);
+    this.#tokens.set(token, user);
     // Each renewal token works once.
-    this.#refresh = `refresh-${this.#count}`;
-    return this.#json({ access_token: token, refresh_token: this.#refresh, expires_in: this.lifetime });
+    this.#refresh.delete(form.get('refresh_token') ?? '');
+    const next = `refresh-${this.#count}`;
+    this.#refresh.set(next, user);
+    return this.#json({ access_token: token, refresh_token: next, expires_in: this.lifetime });
   }
 
   #json(value: object, status = 200): Answer {

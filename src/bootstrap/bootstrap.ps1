@@ -3,7 +3,8 @@
 #   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1"
 #
 # Run it again to start the apps after the computer was off. Add -Remove to remove everything.
-param([switch]$Remove)
+# On the one computer that keeps the data of all apps, add -StoreHere once, and -Backup with a folder for the copies.
+param([switch]$Remove, [switch]$StoreHere, [string]$Backup)
 
 $ErrorActionPreference = 'Stop'
 # Showing the progress makes downloads much slower in Windows PowerShell.
@@ -60,7 +61,8 @@ try {
       # Windows keeps a program until it has really stopped.
       try { Remove-Item -Recurse -Force -LiteralPath $folder } catch { if ($try -ge 10) { throw }; Start-Sleep -Seconds 1 }
     }
-    Write-Host 'Everything is removed.'
+    if (Test-Path -LiteralPath "$folder-data") { Write-Host "Everything is removed, except the data of the apps in $folder-data" }
+    else { Write-Host 'Everything is removed.' }
     exit 0
   }
   if (-not $node) { $node = Install-OwnNode }
@@ -70,7 +72,10 @@ try {
     [IO.File]::WriteAllBytes($unfinished, [Convert]::FromBase64String('@@LAUNCHER@@'))
     Move-Item -Force -LiteralPath $unfinished -Destination $launcher
   }
-  & $node $launcher
+  $options = @()
+  if ($StoreHere) { $options += '--store-here' }
+  if ($Backup) { $options += '--backup', $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Backup) }
+  & $node $launcher @options
   exit $LASTEXITCODE
 } catch {
   Write-Host "This did not work: $_" -ForegroundColor Red

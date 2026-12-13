@@ -1,17 +1,18 @@
 import type { Bootstrap } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/bootstrap.ts';
+import type { StateStore } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-store.ts';
 import { RequestLogger } from './request-logger.ts';
 import type { FromApp } from './from-app.ts';
 import type { ToApp } from './to-app.ts';
 
-/** The contract's side of the launcher, in the process of one app: turns a message into a call to the app's Bootstrap. */
+/** The contract's side of the launcher, in the process of one app or of the store: turns a message into a call to its class. */
 export class AppHost {
-  readonly #create: () => Bootstrap;
+  readonly #create: () => Bootstrap | StateStore;
   readonly #send: (message: FromApp) => void;
   readonly #cancels = new Map<number, AbortController>();
   readonly #waiting = new Map<number, () => void>();
-  #app: Bootstrap | undefined;
+  #app: Bootstrap | StateStore | undefined;
 
-  constructor(create: () => Bootstrap, send: (message: FromApp) => void) {
+  constructor(create: () => Bootstrap | StateStore, send: (message: FromApp) => void) {
     this.#create = create;
     this.#send = send;
   }
@@ -22,7 +23,7 @@ export class AppHost {
     this.#waiting.get(message.id)?.();
   }
 
-  async #request({ id, method, url, headers, body, identity }: ToApp & { type: 'request' }): Promise<void> {
+  async #request({ id, method, url, headers, body, identity, state }: ToApp & { type: 'request' }): Promise<void> {
     const cancel = new AbortController();
     this.#cancels.set(id, cancel);
     const logger = new RequestLogger();
@@ -32,7 +33,8 @@ export class AppHost {
       const request = new Request(url, { method, headers, body, signal: cancel.signal });
       // Created on the first request, so that a failing constructor is logged.
       this.#app ??= this.#create();
-      response = await this.#app.handle({ request, identity: Object.freeze({ ...identity }), logger });
+      const context = { request, identity: Object.freeze({ ...identity }), logger };
+      response = await (state === undefined ? (this.#app as Bootstrap).handle(context) : this.#app.handle(context, state));
       if (!(response instanceof Response)) throw new TypeError('handle() did not return a Response');
       if (response.bodyUsed) throw new TypeError('the body of the Response was already read');
     } catch (error) {

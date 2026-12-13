@@ -19,13 +19,13 @@ export class AppPacker {
   }
 
   /** Takes the folder that the app is installed in. */
-  pack(root: string, release: Release, { entry, takes, stateful, pathUrl }: CompliantApp): PackedApp {
-    // The launcher cannot reach a store yet.
-    if (stateful.length > 0) throw new Error(`the app keeps data, in ${stateful.join(', ')}; apps that keep data cannot be delivered yet`);
+  pack(root: string, release: Release, { entry, takes, stateful, stateStore, pathUrl }: CompliantApp): PackedApp {
     const name = release.name.slice(release.name.indexOf('/') + 1);
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name)) throw new Error(`"${name}" cannot be part of a host name`);
     const modules = new Map<string, string>();
-    const packed: PackedModules = { entry: new ModuleCollector(modules, root, 'app').add(entry), modules: Object.fromEntries(modules) };
+    const collector = new ModuleCollector(modules, root, 'app');
+    const entries = { entry: collector.add(entry), ...(stateStore && { storeEntry: collector.add(stateStore.entry) }) };
+    const packed: PackedModules = { ...entries, modules: Object.fromEntries(modules) };
     const content = JSON.stringify(packed);
     const size = Buffer.byteLength(content);
     if (size > this.#sizeLimit) throw new Error(`the packed app is ${size} bytes, over the limit of ${this.#sizeLimit}`);
@@ -35,6 +35,7 @@ export class AppPacker {
     const sha256 = createHash('sha256').update(content).digest('hex');
     // The hash is in the name because a new build of the same version can differ.
     const file = `/apps/${name}-${sha256.slice(0, 16)}.json`;
-    return { content, listed: { name, version: release.version, file, sha256, pathUrl: address.href, takes } };
+    const store = stateStore && { storeTakes: stateStore.takes };
+    return { content, listed: { name, package: release.name, version: release.version, file, sha256, pathUrl: address.href, takes, data: stateful, ...store } };
   }
 }

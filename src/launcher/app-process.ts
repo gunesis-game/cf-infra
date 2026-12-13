@@ -1,15 +1,18 @@
 import { fork } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import type { ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import type { StateFolders } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-folders.ts';
+import type { AnswerTarget } from './answer-target.ts';
 import type { AppAnswer } from './app-answer.ts';
 import type { FromApp } from './app/from-app.ts';
 import type { ToApp } from './app/to-app.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LogFile } from './log-file.ts';
+import type { StateClient } from './state-client.ts';
 
 /**
  * Runs one app in a process of its own, which can read the files of the app and nothing else.
+ * Also runs the store in this way, which can use its two folders as well.
  * The process starts with the first request, and starts again after it stopped.
  */
 export class AppProcess {
@@ -17,6 +20,7 @@ export class AppProcess {
   readonly #codeDir: string;
   readonly #main: string;
   readonly #log: LogFile;
+  readonly #data: StateClient | StateFolders;
   readonly #answers = new Map<number, AppAnswer>();
   readonly #startLimit = 30_000;
   #process: Promise<ChildProcess> | undefined;
@@ -24,16 +28,20 @@ export class AppProcess {
   #retired = false;
   #count = 0;
 
-  /** Takes the folder with the launcher's own modules, and the one in it that starts an app. */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile) {
+  /**
+   * Takes the folder with the launcher's own modules, and the one in it that starts an app.
+   * With a `StateClient`, this runs the Bootstrap class of the package, and with `StateFolders` its StateStore class.
+   */
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, data: StateClient | StateFolders) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
+    this.#data = data;
   }
 
   /** Resolves when the browser has the whole answer. */
-  async handle(request: Omit<ToApp & { type: 'request' }, 'id' | 'type'>, response: ServerResponse): Promise<void> {
+  async handle(request: Omit<ToApp & { type: 'request' }, 'id' | 'type'>, response: AnswerTarget): Promise<void> {
     const id = ++this.#count;
     try {
       await new Promise<void>((resolve, reject) => {
@@ -50,11 +58,13 @@ export class AppProcess {
     }
   }
 
-  /** Stops the process after the requests that it is working on. */
-  retire(): void {
+  /** Stops the process after the requests that it is working on. Resolves when it has ended. */
+  retire(): Promise<void> {
     this.#retired = true;
+    const ended = new Promise<void>((resolve) => this.#running ? this.#running.once('close', () => resolve()) : resolve());
     if (this.#answers.size === 0) this.stop();
     else setTimeout(() => this.stop(), 60_000).unref();
+    return ended;
   }
 
   stop(): void {
@@ -63,12 +73,16 @@ export class AppProcess {
 
   #start(): Promise<ChildProcess> {
     this.#process ??= new Promise((resolve, reject) => {
-      const { folder, entry, pathUrl, takes, name } = this.app;
-      const child = fork(this.#main, [pathToFileURL(entry).href, pathUrl, takes.join()], {
+      const { folder, pathUrl, name } = this.app;
+      const folders = 'ask' in this.#data ? undefined : this.#data;
+      const [entry, takes] = folders === undefined ? [this.app.entry, this.app.takes] : [this.app.storeEntry!, this.app.storeTakes!];
+      const allowed = [folder, this.#codeDir, ...Object.values(folders ?? {})].map((path) => `--allow-fs-read=${path}`);
+      for (const path of Object.values(folders ?? {})) allowed.push(`--allow-fs-write=${path}`);
+      const child = fork(this.#main, [pathToFileURL(entry).href, pathUrl, takes.join(), JSON.stringify(folders ?? null)], {
         cwd: folder,
         // The user's environment can have secrets. Windows adds a few values of its own, such as the name of the user.
         env: {},
-        execArgv: ['--permission', `--allow-fs-read=${folder}`, `--allow-fs-read=${this.#codeDir}`, '--disable-sigusr1'],
+        execArgv: ['--permission', ...allowed, '--disable-sigusr1'],
         serialization: 'advanced',
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         windowsHide: true,
@@ -105,6 +119,7 @@ export class AppProcess {
   }
 
   #receive(message: FromApp): void {
+    if (message.type === 'ask') return this.#ask(message);
     const answer = 'id' in message ? this.#answers.get(message.id) : undefined;
     // The browser can have gone already.
     if (answer === undefined || message.type === 'ready') return;
@@ -123,6 +138,13 @@ export class AppProcess {
     } else {
       this.#break(answer);
     }
+  }
+
+  /** The name of the app is not from the message, so an app only gets its own data. */
+  #ask({ id, name, method, url, headers, body }: FromApp & { type: 'ask' }): void {
+    if (!('ask' in this.#data) || !this.app.data.some((data) => data.name === name) || !(body instanceof Uint8Array)) throw new Error('a request for data that is not its own');
+    const { package: app, version } = this.app;
+    void this.#data.ask({ app, version, name, method, url, headers }, body).then((answer) => this.#tell({ type: 'told', id, ...answer }));
   }
 
   #break({ response, done }: AppAnswer): void {

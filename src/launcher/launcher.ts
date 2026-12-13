@@ -10,6 +10,8 @@ import type { LogFile } from './log-file.ts';
 import type { NodeInstaller } from './node-installer.ts';
 import type { PageFiles } from './page-files.ts';
 import type { SignIn } from './sign-in.ts';
+import type { StateClient } from './state-client.ts';
+import type { StoreComputer } from './store-computer.ts';
 
 /** Keeps the apps, Node.js and itself up to date, and the apps running. */
 export class Launcher implements LauncherActions {
@@ -20,6 +22,8 @@ export class Launcher implements LauncherActions {
   readonly #files: PageFiles;
   readonly #apps: AppInstaller;
   readonly #node: NodeInstaller;
+  readonly #data: StateClient;
+  readonly #store: StoreComputer;
   readonly #create: (app: InstalledApp) => AppProcess;
   /** Absent if the launcher was just restarted, so that it can never do that without end. */
   readonly #restart: ((program: string) => void) | undefined;
@@ -35,6 +39,8 @@ export class Launcher implements LauncherActions {
     files: PageFiles,
     apps: AppInstaller,
     node: NodeInstaller,
+    data: StateClient,
+    store: StoreComputer,
     create: (app: InstalledApp) => AppProcess,
     restart: ((program: string) => void) | undefined,
     stop: () => void,
@@ -45,6 +51,8 @@ export class Launcher implements LauncherActions {
     this.#files = files;
     this.#apps = apps;
     this.#node = node;
+    this.#data = data;
+    this.#store = store;
     this.#create = create;
     this.#restart = restart;
     this.#stop = stop;
@@ -53,6 +61,10 @@ export class Launcher implements LauncherActions {
 
   get busy(): boolean {
     return this.#updating !== undefined;
+  }
+
+  get store(): string | undefined {
+    return this.#store.status;
   }
 
   update(): void {
@@ -75,6 +87,8 @@ export class Launcher implements LauncherActions {
 
   stop(): void {
     for (const process of this.processes.values()) process.stop();
+    this.#store.stop();
+    this.#data.close();
     this.#stop();
   }
 
@@ -93,19 +107,26 @@ export class Launcher implements LauncherActions {
       this.#apps.clean(list.apps);
       if (program === undefined && problems.length === 0) this.#node.clean(list.node);
     }
+    let store: InstalledApp | undefined;
+    let failed = false;
     for (const app of list.apps) {
       try {
-        this.#run(await this.#apps.install(app));
+        const installed = await this.#apps.install(app);
+        if (installed.storeEntry !== undefined) store = installed;
+        this.#run(installed);
       } catch (error) {
+        failed ||= app.storeTakes !== undefined;
         this.#log.line(`${app.name}: ${(error as Error).stack}`);
         problems.push(`${app.name} could not be updated: ${(error as Error).message}`);
       }
     }
+    // A new version of the store that cannot be installed must not end the one that runs.
+    if (!failed) this.#store.use(store, list.apps);
     const names = new Set(list.apps.map(({ name }) => name));
     for (const [name, process] of this.processes) {
       if (names.has(name)) continue;
       this.processes.delete(name);
-      process.retire();
+      void process.retire();
     }
     this.problems = problems;
   }
@@ -124,8 +145,8 @@ export class Launcher implements LauncherActions {
 
   #run(app: InstalledApp): void {
     const running = this.processes.get(app.name);
-    if (running?.app.folder === app.folder && running.app.pathUrl === app.pathUrl && running.app.takes.join() === app.takes.join()) return;
+    if (running?.app.folder === app.folder && running.app.version === app.version && running.app.pathUrl === app.pathUrl && running.app.takes.join() === app.takes.join()) return;
     this.processes.set(app.name, this.#create(app));
-    running?.retire();
+    void running?.retire();
   }
 }

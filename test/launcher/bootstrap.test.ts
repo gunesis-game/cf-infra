@@ -46,9 +46,21 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000 }, as
   assert.doesNotMatch(second.text, /Downloading/);
   assert.equal((await computer.browser.open(computer.address(second.text))).status, 200);
 
+  // The computer that keeps the data. The launcher that runs already takes notice.
+  const backup = join(dirname(computer.home), 'my copies');
+  const keeps = await run(...(windows ? ['-StoreHere', '-Backup'] : ['--store-here', '--backup']), backup);
+  assert.equal(keeps.failed, false, keeps.text);
+  assert.ok(existsSync(backup));
+  const [, key] = /HOST_KEY=([\w-]{43})\s/.exec(keeps.text)!;
+  assert.match(await computer.settled(), /This computer keeps the data of the apps/);
+  // The same key and folders the next time.
+  const again = await run(windows ? '-StoreHere' : '--store-here');
+  assert.ok(again.text.includes(`HOST_KEY=${key}`) && again.text.includes('my copies'), again.text);
+
   const removed = await run(windows ? '-Remove' : '--remove');
   assert.equal(removed.failed, false, removed.text);
-  assert.match(removed.text, /Everything is removed/);
+  assert.match(removed.text, /Everything is removed, except the data of the apps/);
+  assert.ok(existsSync(join(`${computer.home}-data`, 'host.json')));
   assert.ok(!existsSync(computer.home));
   await assert.rejects(computer.browser.send(computer.local('/')));
 });
