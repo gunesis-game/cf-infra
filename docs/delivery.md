@@ -50,7 +50,7 @@ It never deletes anything, and never takes over a Worker or an address that it d
 
 ### The Worker
 
-Cloudflare serves the static files itself and starts the Worker (`src/worker/`) only for other paths. It answers `/identity`: who is signed in, as `{ user, email }`. It also connects launchers to the relay, at `/relay` and `/relay/host`.
+Cloudflare serves the static files itself and starts the Worker (`src/worker/`) only for other paths. It answers `/identity`: who is signed in, as `{ user, email }`. It also connects launchers to the relay, at `/relay`.
 
 - It checks the token that Access adds to each request: its signature, the organisation, the application and the time. Cloudflare gives a Worker with static files no `ctx.access`, so it has to do this itself.
 - `user` is the Access user ID. A service token has no user and email, so it gets `401`.

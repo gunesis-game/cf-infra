@@ -3,14 +3,14 @@ import type { AppProcess } from './app-process.ts';
 import type { AppRunner } from './app-runner.ts';
 import type { AppWiring } from './app-wiring.ts';
 import { CollectedAnswer } from './collected-answer.ts';
-import type { HostConnection } from './host-connection.ts';
 import type { ListedApp } from './listed-app.ts';
 import type { PageFiles } from './page-files.ts';
+import type { RelayConnection } from './relay-connection.ts';
 import type { StateAnswer } from './state-answer.ts';
 
 /** Takes the requests that the relay sends to an app on this computer. Does nothing as long as no app here takes any. */
 export class RelayReceiver {
-  readonly #connection: HostConnection;
+  readonly #connection: RelayConnection;
   readonly #runner: AppRunner;
   readonly #files: PageFiles;
   /** A little less than the relay accepts, because the headers come on top. */
@@ -21,17 +21,17 @@ export class RelayReceiver {
   #asked = -Infinity;
   #asking: Promise<void> | undefined;
 
-  constructor(connection: HostConnection, runner: AppRunner, files: PageFiles) {
+  constructor(connection: RelayConnection, runner: AppRunner, files: PageFiles) {
     this.#connection = connection;
     this.#runner = runner;
     this.#files = files;
   }
 
-  /** Takes all apps on the page, and connects to the relay only while one that runs here takes its requests. */
+  /** Takes all apps on the page, and stays connected to the relay as the host only while one that runs here takes its requests. */
   update(apps: readonly ListedApp[]): void {
     this.#apps = apps;
-    if (this.#receiver === undefined) this.#connection.stop();
-    else this.#connection.start();
+    if (this.#receiver === undefined) this.#connection.release();
+    else this.#connection.hold();
   }
 
   get #receiver(): AppProcess | undefined {

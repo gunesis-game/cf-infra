@@ -64,9 +64,9 @@ test('the relay closes every connection at the limit, and opens the next day', a
   relay.limit = 100;
   const tokens = { identity: async () => ({ user: 'u1', email: 'ann@example.test' }) } as unknown as AccessTokens;
   const worker = new PageWorker(tokens, relay);
-  const connect = async (path = '/relay', through = worker): Promise<{ status: number; socket: FakeSocket }> =>
-    await through.fetch(new Request(`https://apps.test${path}`, { headers: { upgrade: 'websocket', 'cf-access-jwt-assertion': 'x' } })) as unknown as { status: number; socket: FakeSocket };
-  const [ann, silent, waiting] = [(await connect()).socket, (await connect()).socket, (await connect('/relay/host')).socket];
+  const connect = async (): Promise<{ status: number; socket: FakeSocket }> =>
+    await worker.fetch(new Request('https://apps.test/relay', { headers: { upgrade: 'websocket', 'cf-access-jwt-assertion': 'x' } })) as unknown as { status: number; socket: FakeSocket };
+  const [ann, silent, waiting] = [(await connect()).socket, (await connect()).socket, (await connect()).socket];
   for (let count = 0; ann.code === undefined; count++) {
     assert.ok(count < 40);
     await relay.receive(ann, new RelayFrames().encode({ id: 1 }).buffer);

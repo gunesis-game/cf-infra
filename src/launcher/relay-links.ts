@@ -18,11 +18,10 @@ export class RelayLinks {
   }
 
   async open(
-    path: '/relay' | '/relay/host',
     receive: (message: unknown, link: RelayLink) => void,
     closed: (code: number, link: RelayLink) => void,
   ): Promise<RelayLink> {
-    const link = new RelayLink(`${this.#address}${path}`, await this.#signIn.token(), receive, closed);
+    const link = new RelayLink(`${this.#address}/relay`, await this.#signIn.token(), receive, closed);
     await link.opened;
     return link;
   }

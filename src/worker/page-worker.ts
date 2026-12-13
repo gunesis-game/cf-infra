@@ -21,7 +21,7 @@ export class PageWorker {
 
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
-    const relayed = pathname === '/relay' || pathname === '/relay/host';
+    const relayed = pathname === '/relay';
     if (pathname !== '/identity' && !relayed) return this.#answer({ error: 'not found' }, 404);
     if (request.method !== 'GET') return this.#answer({ error: 'only GET is allowed' }, 405);
     // Access always sends this header. Without it, the request did not come through Access.
@@ -30,14 +30,14 @@ export class PageWorker {
     try {
       const identity = await this.#tokens.identity(token);
       if (identity === undefined) return this.#answer({ error: 'not signed in' }, 401);
-      return relayed ? await this.#connect(request, pathname, identity) : this.#answer(identity);
+      return relayed ? await this.#connect(request, identity) : this.#answer(identity);
     } catch (error) {
       console.error(String(error));
       return this.#answer({ error: 'the request cannot be handled now' }, 503);
     }
   }
 
-  async #connect(request: Request, pathname: string, identity: Identity): Promise<Response> {
+  async #connect(request: Request, identity: Identity): Promise<Response> {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return this.#answer({ error: 'only for a WebSocket' }, 426);
     // Browsers always send this, and a launcher never does. Any website can open a WebSocket with the cookies of the user.
     if (request.headers.has('origin')) return this.#answer({ error: 'not for websites' }, 403);
@@ -45,7 +45,7 @@ export class PageWorker {
     if (Date.now() < this.#closedUntil) return this.#closed();
     // Nothing else of the request goes on, so the relay can trust what it gets.
     const headers = { upgrade: 'websocket', 'x-identity': encodeURIComponent(JSON.stringify(identity)) };
-    const response = await this.#relay.get(this.#relay.idFromName('relay')).fetch(new Request(`https://relay.invalid${pathname}`, { headers }));
+    const response = await this.#relay.get(this.#relay.idFromName('relay')).fetch(new Request('https://relay.invalid/relay', { headers }));
     if (response.status !== 429) return response;
     this.#closedUntil = Date.now() + this.#askAgain;
     return this.#closed();

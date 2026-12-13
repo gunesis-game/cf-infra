@@ -9,13 +9,11 @@ type Closed = (code: number, link: RelayLink) => void;
 export class TestLink {
   readonly since = Date.now();
   readonly sent: (string | Uint8Array<ArrayBuffer>)[] = [];
-  readonly path: string;
   readonly #receive: Receive;
   readonly #closed: Closed;
   open = true;
 
-  constructor(path: string, receive: Receive, closed: Closed) {
-    this.path = path;
+  constructor(receive: Receive, closed: Closed) {
     this.#receive = receive;
     this.#closed = closed;
   }
@@ -58,10 +56,10 @@ export class TestLinks {
     return this.name;
   }
 
-  async open(path: string, receive: Receive, closed: Closed): Promise<RelayLink> {
+  async open(receive: Receive, closed: Closed): Promise<RelayLink> {
     this.attempts++;
     if (this.broken) throw new Error('the relay cannot be reached');
-    this.opened.push(new TestLink(path, receive, closed));
+    this.opened.push(new TestLink(receive, closed));
     return this.last as unknown as RelayLink;
   }
 

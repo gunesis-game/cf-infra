@@ -120,7 +120,7 @@ async function start(t: TestContext): Promise<{ host: Computer; apps: PackedApp[
   // Without an app that takes its requests, a computer has nothing to do with the relay.
   host.publish([apps[0]]);
   assert.match(await host.update(), /app=demo/);
-  assert.ok(!host.page.requests.includes('UPGRADE /relay/host'));
+  assert.ok(!host.page.requests.includes('UPGRADE /relay'));
   host.publish(apps);
   await host.update();
   await until(() => log(host).includes('the host is connected'));
@@ -172,7 +172,7 @@ test('an app reads and writes data on the computer that keeps it', async (t) => 
   assert.notEqual((await send('steal')).text, 'an app');
   assert.match(log(host, 'demo'), /a request for data that is not its own/);
   assert.equal((await send('')).text, 'an app');
-  // All of that went over one connection.
+  // All of that went over one connection, the requests and the answers.
   assert.equal(host.page.requests.filter((request) => request === 'UPGRADE /relay').length, 1);
 });
 

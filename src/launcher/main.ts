@@ -11,20 +11,19 @@ import { Browser } from './browser.ts';
 import { BrowserKeys } from './browser-keys.ts';
 import { ComputerKey } from './computer-key.ts';
 import { HomeFolder } from './home-folder.ts';
-import { HostConnection } from './host-connection.ts';
 import { Launcher } from './launcher.ts';
 import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { NodeInstaller } from './node-installer.ts';
 import { PageFiles } from './page-files.ts';
+import { RelayConnection } from './relay-connection.ts';
 import { RelayLinks } from './relay-links.ts';
 import { RelayReceiver } from './relay-receiver.ts';
 import type { Settings } from './settings.ts';
 import { SignIn } from './sign-in.ts';
 import { StartPage } from './start-page.ts';
 import { Starter } from './starter.ts';
-import { StateClient } from './state-client.ts';
 
 const file = resolve(process.argv[1]);
 const options = process.argv.slice(2);
@@ -62,11 +61,9 @@ if (options.includes('--stop')) {
   const keys = new BrowserKeys(before);
   const server = new LocalServer(port, keys, signIn, new StartPage(), log);
   const files = new PageFiles(page, signIn);
-  const links = new RelayLinks(page, signIn);
-  const data = new StateClient(links, log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), data, after));
   const key = new ComputerKey(home);
-  const connection = new HostConnection(links, (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
+  const connection = new RelayConnection(new RelayLinks(page, signIn), (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
   const receiver = new RelayReceiver(connection, runner, files);
   const launcher = new Launcher(
     home,
@@ -90,8 +87,7 @@ if (options.includes('--stop')) {
     },
     () => {
       runner.stop();
-      connection.stop();
-      data.close();
+      connection.close();
       end();
       process.exit();
     },

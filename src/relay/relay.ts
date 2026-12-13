@@ -23,9 +23,9 @@ export class Relay {
   /** Half of what Cloudflare accepts, also for the host. */
   readonly #limits = { user: 1024 * 1024, host: 16 * 1024 * 1024 };
   readonly #ageLimit = 60 * 60 * 1000;
-  /** Per connection, so also per hour. */
+  /** Per connection, so also per hour. What the host sends as the host does not count. */
   readonly #countLimit = 2000;
-  /** Per user. Enough for two computers that are renewing their connection. */
+  /** Per user, without the host. Enough for two computers that are renewing their connection. */
   readonly #connectionLimit = 5;
 
   /** Takes the public key of the host, as base64url, what makes a connection, and what limits the use. */
@@ -43,19 +43,12 @@ export class Relay {
     if (!this.#count.take(this.#connectionCost)) return this.#closeAll();
     const { socket, response } = this.#open();
     const since = Date.now();
-    if (new URL(request.url).pathname === '/relay/host') {
-      const nonce = crypto.randomUUID();
-      this.#state.acceptWebSocket(socket, ['host']);
-      this.#remember(socket, { role: 'host', since, nonce });
-      socket.send(JSON.stringify({ prove: nonce }));
-      return response;
-    }
     const tag = `user:${identity.user}`;
-    const others = this.#openSockets(tag).toSorted((a, b) => this.#member(a).since - this.#member(b).since);
+    const others = this.#openSockets(tag).filter((other) => !this.#member(other).host).toSorted((a, b) => this.#member(a).since - this.#member(b).since);
     for (const old of others.slice(0, Math.max(others.length + 1 - this.#connectionLimit, 0))) old.close(closeCodes.old, 'too many connections');
     const id = crypto.randomUUID();
     this.#state.acceptWebSocket(socket, [tag, `id:${id}`]);
-    this.#remember(socket, { role: 'user', id, since, identity, count: 0 });
+    this.#remember(socket, { id, since, identity, count: 0, host: false });
     return response;
   }
 
@@ -66,11 +59,19 @@ export class Relay {
     // A connection that is being closed can still have messages on the way.
     if (socket.readyState !== 1) return;
     if (this.#isOld(member)) return socket.close(closeCodes.old, 'sign in again');
+    const frame = this.#frames.decode(message);
+    const answers = frame?.head.status !== undefined;
+    if (!member.host || !(message === 'ping' || answers)) {
+      if (member.count >= this.#countLimit) return socket.close(closeCodes.tooMany, 'too many messages');
+      this.#remember(socket, { ...member, count: member.count + 1 });
+    }
     // Not answered by Cloudflare itself, which it could do, because the count would miss that.
-    if (message === 'ping' && member.role === 'host' && member.nonce === undefined) return socket.send('pong');
-    if (member.role === 'user') return this.#fromUser(socket, member, message);
-    if (member.nonce !== undefined) return this.#prove(socket, member.nonce, member.since, message);
-    this.#fromHost(message);
+    if (message === 'ping') return socket.send('pong');
+    if (typeof message === 'string') return this.#fromCandidate(socket, message);
+    if (frame === undefined) return socket.close(closeCodes.wrong, 'not a request');
+    if (!answers) return this.#ask(socket, member, frame, message.byteLength);
+    // Another computer can have become the host a moment ago.
+    if (member.host) this.#tell(frame, message.byteLength);
   }
 
   webSocketClose(socket: RelaySocket): void {
@@ -93,13 +94,10 @@ export class Relay {
     return new Response(null, { status: 429 });
   }
 
-  #fromUser(socket: RelaySocket, member: RelayMember & { role: 'user' }, message: string | ArrayBuffer): void {
-    if (member.count >= this.#countLimit) return socket.close(closeCodes.tooMany, 'too many messages');
-    this.#remember(socket, { ...member, count: member.count + 1 });
-    const frame = this.#frames.decode(message);
-    if (frame === undefined || !Number.isSafeInteger(frame.head.id)) return socket.close(closeCodes.wrong, 'not a request');
+  #ask(socket: RelaySocket, member: RelayMember, frame: { head: Record<string, unknown>; body: Uint8Array }, size: number): void {
+    if (!Number.isSafeInteger(frame.head.id)) return socket.close(closeCodes.wrong, 'not a request');
     const id = frame.head.id as number;
-    if ((message as ArrayBuffer).byteLength > this.#limits.user) return this.#answer(socket, { id, status: 413, headers: [] });
+    if (size > this.#limits.user) return this.#answer(socket, { id, status: 413, headers: [] });
     try {
       // The relay's own values come last, so that a message cannot replace them.
       const question = this.#frames.encode({ ...frame.head, from: member.id, identity: member.identity }, frame.body);
@@ -111,30 +109,53 @@ export class Relay {
     this.#answer(socket, { id, status: 503, headers: [] });
   }
 
-  #fromHost(message: string | ArrayBuffer): void {
-    const frame = this.#frames.decode(message);
-    if (frame === undefined) return;
+  #tell(frame: { head: Record<string, unknown>; body: Uint8Array }, size: number): void {
     const { to, id, status, headers } = frame.head as unknown as AnswerHead & { to: string };
     // The user can have gone already.
     const [socket] = this.#openSockets(`id:${to}`);
     if (socket === undefined) return;
-    const tooLarge = (message as ArrayBuffer).byteLength > this.#limits.host;
+    const tooLarge = size > this.#limits.host;
     this.#answer(socket, tooLarge ? { id, status: 503, headers: [] } : { id, status, headers }, tooLarge ? undefined : frame.body);
   }
 
-  /** Makes the connection the host, if the computer has the private key. The newest one counts, because an older one can be dead without anyone knowing. */
-  async #prove(socket: RelaySocket, nonce: string, since: number, message: string | ArrayBuffer): Promise<void> {
-    if (!await this.#signed(nonce, message)) return socket.close(closeCodes.notHost, 'not the host');
-    for (const other of this.#hosts()) if (other !== socket) other.close(closeCodes.replaced, 'the host connected again');
-    this.#remember(socket, { role: 'host', since });
-    socket.send(JSON.stringify({ host: true }));
+  /** Text is only from a computer that wants to be the host: first that it does, and then the proof. */
+  async #fromCandidate(socket: RelaySocket, message: string): Promise<void> {
+    const { host, proof } = this.#parse(message);
+    const { nonce, ...member } = this.#member(socket);
+    if (host === true) {
+      const next = crypto.randomUUID();
+      this.#remember(socket, { ...member, nonce: next });
+      return socket.send(JSON.stringify({ prove: next }));
+    }
+    if (nonce === undefined) return socket.close(closeCodes.wrong, 'not a request');
+    // Every text is good for one proof.
+    this.#remember(socket, member);
+    const proved = await this.#signed(nonce, proof);
+    if (socket.readyState !== 1) return;
+    // The newest one counts, because an older one can be dead without anyone knowing.
+    if (proved) for (const other of this.#hosts()) if (other !== socket) this.#setHost(other, false);
+    this.#setHost(socket, proved);
   }
 
-  async #signed(nonce: string, message: string | ArrayBuffer): Promise<boolean> {
+  /** The connection stays open in any case, because the apps on that computer use it too. */
+  #setHost(socket: RelaySocket, host: boolean): void {
+    // The connection can have sent something else during the check.
+    this.#remember(socket, { ...this.#member(socket), host });
+    socket.send(JSON.stringify({ host }));
+  }
+
+  #parse(message: string): { host?: unknown; proof?: unknown } {
     try {
-      const { proof } = JSON.parse(String(message));
+      return JSON.parse(message) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  async #signed(nonce: string, proof: unknown): Promise<boolean> {
+    try {
       const key = await crypto.subtle.importKey('raw', this.#bytes(this.#hostKey), { name: 'Ed25519' }, false, ['verify']);
-      return await crypto.subtle.verify({ name: 'Ed25519' }, key, this.#bytes(proof), new TextEncoder().encode(`cf-infra host ${nonce}`));
+      return await crypto.subtle.verify({ name: 'Ed25519' }, key, this.#bytes(String(proof)), new TextEncoder().encode(`cf-infra host ${nonce}`));
     } catch {
       return false;
     }
@@ -149,10 +170,7 @@ export class Relay {
 
   /** The connections that proved to be the host. */
   #hosts(): RelaySocket[] {
-    return this.#openSockets('host').filter((socket) => {
-      const member = this.#member(socket);
-      return member.role === 'host' && member.nonce === undefined;
-    });
+    return this.#openSockets().filter((socket) => this.#member(socket).host);
   }
 
   #openSockets(tag?: string): RelaySocket[] {

@@ -6,7 +6,7 @@ import type { FromApp } from './app/from-app.ts';
 import type { ToApp } from './app/to-app.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LogFile } from './log-file.ts';
-import type { StateClient } from './state-client.ts';
+import type { RelayConnection } from './relay-connection.ts';
 
 /**
  * Runs one app in a process of its own, which can read the files of the app, use the folders that it needs, and
@@ -18,7 +18,7 @@ export class AppProcess {
   readonly #codeDir: string;
   readonly #main: string;
   readonly #log: LogFile;
-  readonly #data: StateClient;
+  readonly #relay: RelayConnection;
   readonly #after: Promise<void>;
   readonly #answers = new Map<number, AppAnswer>();
   readonly #startLimit = 30_000;
@@ -31,12 +31,12 @@ export class AppProcess {
    * Takes the folder with the launcher's own modules, and the one in it that starts an app.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, data: StateClient, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
-    this.#data = data;
+    this.#relay = relay;
     this.#after = after;
   }
 
@@ -147,7 +147,7 @@ export class AppProcess {
   #ask({ id, name, method, url, headers, body }: FromApp & { type: 'ask' }): void {
     if (!this.app.wiring.stateful.some((data) => data.name === name) || !(body instanceof Uint8Array)) throw new Error('a request for data that is not its own');
     const { package: app, version } = this.app;
-    void this.#data.ask({ app, version, name, method, url, headers }, body).then((answer) => this.#tell({ type: 'told', id, ...answer }));
+    void this.#relay.ask({ app, version, name, method, url, headers }, body).then((answer) => this.#tell({ type: 'told', id, ...answer }));
   }
 
   #break({ response, done }: AppAnswer): void {

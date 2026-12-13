@@ -153,14 +153,14 @@ a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──�
 - **Two Workers** replace one Worker per app, which would be empty now that apps run on users' computers:
   - `cf-infra` has the static files and checks who signed in. It is the only one with addresses.
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
-- **One WebSocket per device**, shared by all apps of that user. The host has one too.
+- **One WebSocket per device** (`src/launcher/relay-connection.ts`), shared by all apps of that user. The host has one too: the requests of its own apps go out over it, and the requests for the central app come in over it.
 - **Not server-sent events (SSE).** They only go from Cloudflare to the device, so every action would need a request of its own. A Worker cannot pass that on through the connection of another request, so each action would be a whole Durable Object request instead of a twentieth per message: about 34% of our ceiling instead of 4%, and at most about 15,000 actions a day.
 - The Durable Object (`src/relay/`) uses the WebSocket Hibernation API and no timers. What it has to remember about a connection is kept with the connection, so it can be removed from memory at any moment. Its storage has one thing, the [count of the day](#the-limit-of-the-day).
-- The launcher connects when an app first uses data, and closes the connection after 10 minutes without use.
+- The launcher connects when an app first uses data, and closes the connection after 10 minutes without use. Only the host stays connected all the time, because a request can come at any moment. Other computers get nothing that they did not ask for, and an open connection with a message every minute would use about 0.7% of our daily limit for each of them.
 - The relay takes the user only from what our Worker verified, never from a message. The name of the app does come from the launcher. A changed launcher could name another app, so the central app can rely on the user, but not on the name of the app.
 - It refuses messages over 1 MiB from users and over 16 MiB from the host, half of what Cloudflare accepts.
 - It closes a connection older than one hour at its next message, so that Access checks the user again. The launcher takes a new connection after 50 minutes, so that users do not notice.
-- Limits: 2,000 messages per connection, five connections per user, and 2,000 requests an hour for all apps of one launcher.
+- Limits: 2,000 messages per connection, without the answers of the host, five connections per user, without the one of the host, and 2,000 requests an hour for all apps of one launcher.
 - **Not for websites.** Any website can open a WebSocket with the cookies of a user who is signed in. Browsers then say which site it is, in the `Origin` header, and the Worker refuses every connection that has one. The launcher sends none.
 - If the host cannot be reached, the app gets `503` at once. The host finds out with a message every minute whether its connection still works. The relay answers that itself. Cloudflare could do it without waking the relay, but then the count would miss those messages. It connects again after one second, and waits longer each time, up to five minutes.
 
@@ -173,11 +173,11 @@ The owner chooses the computer, and only the list of apps tells it to the launch
 1. Every computer makes a key pair when its launcher first runs. The launcher shows the public key after "This computer:". It is not a secret, and says nothing about what the computer does.
 2. When there is a central app, the owner saves the key of the computer that should run it as the repository variable `HOST_KEY`, and runs **Deliver** with `publish`. Without that variable, delivery publishes no central app.
 3. Delivery writes the key in the list, as `computer` of that app. The launcher with that key runs the app, like any other, and connects to the relay because the app takes its requests.
-4. For each such connection, the relay sends a random text, and the computer signs it with the private key. Only then does the relay send it requests. A signature is worth nothing for another connection.
+4. The launcher says over its connection that it wants to be the host. The relay answers with a random text, and the computer signs it with the private key. Only then does the relay send it requests. A signature is worth nothing for another connection.
 
 To choose another computer, change the variable in the same way. From then on the relay refuses the earlier one.
 
-The private key is in `computer.json`, in the folder of the launcher: `%LOCALAPPDATA%\cf-infra` or `~/.local/share/cf-infra`. Removing the launcher removes it too, and then the computer has a new key the next time. Other users of the computer, and the apps, cannot read it. If two computers have the same key, the one that connected last is the host, and the other stops its connection as the host until its launcher is started again.
+The private key is in `computer.json`, in the folder of the launcher: `%LOCALAPPDATA%\cf-infra` or `~/.local/share/cf-infra`. Removing the launcher removes it too, and then the computer has a new key the next time. Other users of the computer, and the apps, cannot read it. If two computers have the same key, the one that connected last is the host, and the other does not try again until its launcher is started again. A computer that is not accepted as the host keeps its connection, because its apps use it too.
 
 Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews and the `workers.dev` address must stay off, and the Worker must get no other address. The **Setup Cloudflare** workflow creates the Access application before any Worker exists, and turns on WebSockets, which were off for `gunesis.net`. `cf-infra-relay` gets no address at all.
 

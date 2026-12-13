@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { HostConnection } from '../../src/launcher/host-connection.ts';
-import { StateClient } from '../../src/launcher/state-client.ts';
-import { closeCodes } from '../../src/relay/close-codes.ts';
+import { RelayConnection } from '../../src/launcher/relay-connection.ts';
 import { RelayFrames } from '../../src/relay/relay-frames.ts';
 import { TestLinks } from './test-links.ts';
 
@@ -15,9 +13,9 @@ const question = { app: '@a/lobby', version: '1.0.0', name: 'Orders', method: 'G
 function client(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.now() });
   const links = new TestLinks();
-  const state = new StateClient(links.real, links.log);
+  const connection = new RelayConnection(links.real, () => assert.fail('nothing to prove'), () => assert.fail('nothing to answer'), links.log);
   const ask = async () => {
-    const answer = state.ask(question, new Uint8Array());
+    const answer = connection.ask(question, new Uint8Array());
     await links.settle();
     return { answer };
   };
@@ -27,7 +25,7 @@ function client(t: TestContext) {
     reply();
     assert.equal((await answer).status, 200);
   };
-  return { links, state, ask, reply, good };
+  return { links, ask, reply, good };
 }
 
 test('uses one connection, and closes it when nobody uses it', async (t) => {
@@ -110,35 +108,42 @@ async function host(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.now() });
   const links = new TestLinks();
   const given: PromiseWithResolvers<void>[] = [];
-  const connection = new HostConnection(links.real, (nonce) => `signed ${nonce}`, async () => {
+  const connection = new RelayConnection(links.real, (nonce) => `signed ${nonce}`, async () => {
     given.push(Promise.withResolvers());
     await given.at(-1)!.promise;
     return { status: 200, headers: [], body: new Uint8Array([7]) };
   }, links.log);
-  const accept = async (): Promise<void> => {
+  const accept = async (accepted = true): Promise<void> => {
     await links.settle();
+    assert.equal(links.last.sent.pop(), '{"host":true}');
     links.last.receive('{"prove":"n"}');
     assert.equal(links.last.sent.pop(), '{"proof":"signed n"}');
-    links.last.receive('{"host":true}');
+    links.last.receive(JSON.stringify({ host: accepted }));
   };
-  connection.start();
-  await accept();
-  assert.equal(connection.status, 'connected');
-  return { links, connection, accept, given };
+  const ask = async () => {
+    const answer = connection.ask(question, new Uint8Array());
+    await links.settle();
+    return { answer, id: read(links.last.sent.pop()).id };
+  };
+  const reply = (id: unknown, link = links.last) => link.receive(frames.encode({ id, status: 200, headers: [] }));
+  return { links, connection, accept, given, ask, reply };
 }
 
 test('the host notices a dead connection, and tries less often while nothing works', async (t) => {
   const { links, connection, accept } = await host(t);
-  for (let count = 0; count < 5; count++) {
+  connection.hold();
+  await accept();
+  for (let count = 0; count < 15; count++) {
     t.mock.timers.tick(minute);
     assert.equal(links.last.sent.pop(), 'ping');
     links.last.receive('pong');
   }
+  // It stays open, also if no app here uses it.
   assert.equal(links.opened.length, 1);
   t.mock.timers.tick(2 * minute);
-  assert.equal(connection.status, 'connecting');
+  assert.ok(!links.last.open);
   await accept();
-  assert.equal(connection.status, 'connected');
+  assert.equal(links.opened.length, 2);
   links.broken = true;
   links.last.end(1006);
   const before = links.attempts;
@@ -151,41 +156,104 @@ test('the host notices a dead connection, and tries less often while nothing wor
   links.broken = false;
   t.mock.timers.tick(5 * minute);
   await accept();
-  assert.equal(connection.status, 'connected');
-  connection.stop();
+  // A relay that ends each connection at once is no better than one that cannot be reached.
+  const opened = links.opened.length;
+  for (let count = 0; count < 60 * 12; count++) {
+    links.last.end(1006);
+    t.mock.timers.tick(5000);
+    await links.settle();
+  }
+  assert.ok(links.opened.length - opened < 25, String(links.opened.length - opened));
+  connection.release();
+});
+
+test('the host asks and answers over one connection', async (t) => {
+  const { links, connection, accept, given, ask, reply } = await host(t);
+  // An app used its data before the central app started.
+  const first = await ask();
+  connection.hold();
+  connection.hold();
+  await accept();
+  reply(first.id);
+  assert.equal((await first.answer).status, 200);
+  const second = await ask();
+  links.last.receive(frames.encode({ from: 'me', id: second.id }));
+  // A slow answer is no reason to end a connection that works.
+  t.mock.timers.tick(10_000);
+  assert.equal((await second.answer).status, 503);
+  given[0].resolve();
+  await links.settle();
+  assert.deepEqual(read(links.last.sent.pop()), { to: 'me', id: second.id, status: 200, headers: [] });
+  assert.ok(links.last.open);
+  assert.equal(links.opened.length, 1);
+  // Without the central app, it is open only while apps use it.
+  const third = await ask();
+  connection.release();
+  assert.equal((await third.answer).status, 503);
+  assert.ok(!links.last.open);
+  t.mock.timers.tick(60 * minute);
+  await links.settle();
+  assert.equal(links.opened.length, 1);
+  const fourth = await ask();
+  reply(fourth.id);
+  assert.equal((await fourth.answer).status, 200);
+  assert.equal(links.opened.length, 2);
+  t.mock.timers.tick(10 * minute);
+  assert.ok(!links.last.open);
 });
 
 test('the host renews its connection without losing an answer', async (t) => {
-  const { links, connection, accept, given } = await host(t);
+  const { links, connection, accept, given, ask, reply } = await host(t);
+  connection.hold();
+  await accept();
   const old = links.last;
-  for (let count = 0; count < 51; count++) {
+  for (let count = 0; count < 49; count++) {
     t.mock.timers.tick(minute);
     old.receive('pong');
   }
+  const { answer, id } = await ask();
+  assert.equal(links.opened.length, 1);
+  reply(id, old);
+  assert.equal((await answer).status, 200);
+  t.mock.timers.tick(minute);
   await links.settle();
   assert.equal(links.opened.length, 2);
   // Still the host, until the relay accepts the new one.
   assert.ok(old.open);
   old.receive(frames.encode({ from: 'ann', id: 5 }));
-  await accept();
-  old.end(closeCodes.replaced);
-  assert.equal(connection.status, 'connected');
+  old.receive(frames.encode({ from: 'bob', id: 6 }));
   given[0].resolve();
   await links.settle();
-  assert.deepEqual(read(links.last.sent.pop()), { to: 'ann', id: 5, status: 200, headers: [] });
-  connection.stop();
+  assert.deepEqual(read(old.sent.pop()), { to: 'ann', id: 5, status: 200, headers: [] });
+  await accept();
+  // The relay says this to the earlier one too. It means nothing.
+  old.receive('{"host":false}');
+  assert.ok(!old.open);
+  given[1].resolve();
+  await links.settle();
+  assert.deepEqual(read(links.last.sent.pop()), { to: 'bob', id: 6, status: 200, headers: [] });
+  connection.release();
 });
 
-test('the host stops when another computer takes over, and waits when it is not recognised', async (t) => {
-  const { links, connection, accept } = await host(t);
-  links.last.end(closeCodes.notHost);
-  assert.equal(connection.status, 'not recognised');
-  t.mock.timers.tick(5 * minute);
+test('the host stops when another computer takes over, and its apps go on', async (t) => {
+  const { links, connection, accept, ask, reply } = await host(t);
+  connection.hold();
+  // Not recognised. The relay ends all connections when it gets another key, and then it tries again.
+  await accept(false);
+  t.mock.timers.tick(minute);
+  assert.equal(links.last.sent.pop(), 'ping');
+  assert.equal(links.opened.length, 1);
+  links.last.end(1006);
+  t.mock.timers.tick(1000);
   await accept();
-  links.last.end(closeCodes.replaced);
-  assert.equal(connection.status, 'replaced');
-  connection.start();
+  links.last.receive('{"host":false}');
+  const { answer, id } = await ask();
+  reply(id);
+  assert.equal((await answer).status, 200);
+  connection.hold();
   t.mock.timers.tick(60 * minute);
   await links.settle();
+  assert.ok(!links.last.open);
   assert.equal(links.opened.length, 2);
+  assert.deepEqual(links.last.sent, []);
 });
