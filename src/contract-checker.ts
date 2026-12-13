@@ -16,6 +16,8 @@ export class ContractChecker {
     // The contract package puts this field in every app.
     if (cfInfra === undefined) return { app: false, problems: [] };
     const problems = this.#check(packageDir);
-    return problems.length > 0 ? { app: true, problems } : { app: true, problems, entry: join(packageDir, exports['./bootstrap']) };
+    if (problems.length > 0) return { app: true, problems };
+    const mount = { pathUrl: new URL(cfInfra.pathUrl), state: cfInfra.state };
+    return { app: true, problems, entry: join(packageDir, exports['./bootstrap']), mount };
   }
 }

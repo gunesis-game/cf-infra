@@ -19,7 +19,7 @@ Applications are npm packages that follow the contract of [cf-infra-app](https:/
 Once cost admission exists, **Deliver** creates for each app named `@gunesis-game/<app>`, if missing:
 
 - the KV namespace `cf-infra-<app>`;
-- the Worker `cf-infra-<app>`, at `https://cf-infra-<app>.<account subdomain>.workers.dev`;
+- the Worker `cf-infra-<app>`, at `https://cf-infra-<app>.<account subdomain>.workers.dev` followed by the path that the app declares;
 - the Google-only Access application `cf-infra-<app>`, before the Worker gets its URL.
 
 It never deletes anything. If one package fails or does not comply, the others are still handled, and the run ends as failed.

@@ -25,6 +25,12 @@ export class WorkerPlatform {
     return scripts.map(({ id, tag, tags }) => ({ name: id, id: tag, tags: tags ?? [] }));
   }
 
+  /** Where a Worker with this name is, or will be once it is published. */
+  async origin(name: string): Promise<string> {
+    const { subdomain } = await this.#api.call('GET', '/workers/subdomain');
+    return `https://${name}.${subdomain}.workers.dev`;
+  }
+
   /** Uploads a new version of the Worker. A new Worker has no URL until it is published. */
   async upload(name: string, modules: Map<string, string>, mainModule: string, tags: string[], message: string): Promise<DeployedWorker> {
     // Checked first, so that a missing policy does not leave a Worker behind that cannot be published.
@@ -47,14 +53,12 @@ export class WorkerPlatform {
   }
 
   /** Puts Access in front of the Worker, and only then gives it a URL. */
-  async publish(worker: DeployedWorker): Promise<string> {
+  async publish(worker: DeployedWorker): Promise<void> {
     await this.#protect(worker);
     const current = await this.#api.call('GET', `/workers/scripts/${worker.name}/subdomain`);
     if (!current.enabled || current.previews_enabled) {
       await this.#api.call('POST', `/workers/scripts/${worker.name}/subdomain`, { enabled: true, previews_enabled: false });
     }
-    const { subdomain } = await this.#api.call('GET', '/workers/subdomain');
-    return `https://${worker.name}.${subdomain}.workers.dev`;
   }
 
   /** Creates the Access application, or makes sure that the existing one is as strict as a new one. */

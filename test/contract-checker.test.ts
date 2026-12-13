@@ -8,9 +8,11 @@ import { Fixtures } from './fixtures.ts';
 // The rules themselves are tested in cf-infra-app.
 const checker = new ContractChecker(check);
 
-test('gives the entry file of a compliant app', async (t) => {
+test('gives the entry file and the declaration of a compliant app', async (t) => {
   const { packageDir } = await new Fixtures(t).installed();
-  assert.deepEqual(await checker.check(packageDir), { app: true, problems: [], entry: join(packageDir, 'src', 'app.ts') });
+  assert.deepEqual(await checker.check(packageDir), {
+    app: true, problems: [], entry: join(packageDir, 'src', 'app.ts'), mount: { pathUrl: new URL('https://app.invalid/notes/'), state: 'stateless' },
+  });
 });
 
 test('passes on the problems of an app that does not comply', async (t) => {

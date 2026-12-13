@@ -9,15 +9,15 @@ importers:
   .:
     devDependencies:
       '@gunesis-game/pnpm-plugin-cf-infra':
-        specifier: 0.2.1
-        version: 0.2.1
+        specifier: 0.3.0
+        version: 0.3.0
 
 packages:
 
-  '@gunesis-game/pnpm-plugin-cf-infra@0.2.1':
-    resolution: {integrity: sha512-sNcCze47Xi1w4wgvnjdn8wqOrnPZNL1V3dInlY3FKutTCSzYOb5/+WiB1Vwc2gDTrIO4DyMk0YRRuec7mM9oxw==, tarball: https://npm.pkg.github.com/download/@gunesis-game/pnpm-plugin-cf-infra/0.2.1/0df5336a74b451ee49fe7ff91b2107c28b72c609}
+  '@gunesis-game/pnpm-plugin-cf-infra@0.3.0':
+    resolution: {integrity: sha512-bMohg7nkd+VyI1ibdemcK+owtR1b6EC7YfuRYcZW9t2S8Y/2dfF+RDoi3KPVeuojZd+f4qE1d7wJk1j0dLQIKw==, tarball: https://npm.pkg.github.com/download/@gunesis-game/pnpm-plugin-cf-infra/0.3.0/26f54f4ad5a5b55c7f9c07f24bfaedeb56f6252a}
     engines: {node: '>=26 <27', pnpm: '>=12 <13'}
 
 snapshots:
 
-  '@gunesis-game/pnpm-plugin-cf-infra@0.2.1': {}
+  '@gunesis-game/pnpm-plugin-cf-infra@0.3.0': {}

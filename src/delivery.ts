@@ -60,24 +60,31 @@ export class Delivery {
     const workerName = this.#workerName(release.name);
     const existing = workers.get(workerName);
     const owned = existing?.tags.includes(this.#packageTag(release.name)) ?? false;
-    const buildTag = `build:${this.#hash(`${release.integrity}\n${this.#buildId}`)}`;
-    if (this.#platform && existing && owned && existing.tags.includes(buildTag)) {
-      return { subject, status: 'up to date', details: [await this.#platform.publish(existing)] };
+    const origin = await this.#platform?.origin(workerName);
+    // The address is part of the Worker, so it must be built again when the address changes.
+    const buildTag = `build:${this.#hash(`${release.integrity}\n${this.#buildId}\n${origin}`)}`;
+    if (this.#platform && origin && existing && owned && existing.tags.includes(buildTag)) {
+      await this.#platform.publish(existing);
+      return { subject, status: 'up to date', details: [origin] };
     }
 
     return this.#installer.use(release, async (root) => {
-      const { app, problems, entry } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
+      const { app, problems, entry, mount } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
       if (!app) return { subject, status: 'not an app', details: [] };
-      if (entry === undefined) return { subject, status: 'not compliant', details: problems };
+      if (entry === undefined || mount === undefined) return { subject, status: 'not compliant', details: problems };
       if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(workerName)) throw new Error(`"${workerName}" cannot be the name of a Worker`);
-      const modules = this.#builder.build(root, entry);
+      const address = new URL(origin ?? mount.pathUrl);
+      // Not resolved against the origin, because a path such as "//other.example/" would replace the host.
+      address.pathname = mount.pathUrl.pathname;
+      const modules = this.#builder.build(root, entry, { pathUrl: address, state: mount.state });
       if (!this.#platform) return { subject, status: 'compliant', details: [`${modules.size} modules; nothing was uploaded`] };
       if (existing && !owned) throw new Error(`the Worker ${workerName} already exists and does not belong to this package`);
       if (!existing && workers.size >= this.#workerLimit) throw new Error(`the account already has ${workers.size} Workers, the limit for staying far below the free plan`);
       const tags = [this.#ownTag, this.#packageTag(release.name), buildTag];
       const worker = await this.#platform.upload(workerName, modules, this.#builder.mainModule, tags, subject);
       workers.set(workerName, worker);
-      return { subject, status: 'delivered', details: [await this.#platform.publish(worker)] };
+      await this.#platform.publish(worker);
+      return { subject, status: 'delivered', details: [address.href] };
     });
   }
 

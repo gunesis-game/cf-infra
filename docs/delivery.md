@@ -15,10 +15,10 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 ## Steps
 
 1. **Scan** (`src/registry.ts`): list the npm packages of the organisation that owns this repository, and take the `latest` version of each.
-2. **Skip what is unchanged** (`src/delivery.ts`): a Worker carries a tag with the hash of the package's integrity, this repository's sources and its lockfile. If it matches, only the Access application and the URL are verified.
+2. **Skip what is unchanged** (`src/delivery.ts`): a Worker carries a tag with the hash of the package's integrity, this repository's sources, its lockfile and the Worker's address. If it matches, only the Access application and the URL are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
 4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke.
-5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code.
+5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app that declares itself `stateful` is refused here too (see [Mount](#mount)).
 6. **Deliver** (`src/worker-platform.ts`), **blocked by [cost admission](cost-admission.md)**: KV namespace, upload, Access application, and only then the URL.
 
 App code is never run in a workflow: it is only read, parsed and uploaded.
@@ -38,11 +38,21 @@ Delivery uses only the existing Google provider and the reusable policy `cf-infr
 | Contract | Implementation |
 | --- | --- |
 | `Bootstrap` | Created without arguments on the first request, one instance per isolate |
+| `Mount` | Built into the Worker at delivery, and locked: every attempt to change it throws an error |
 | `Identity` | `user` is the Access user ID, `email` the verified address. A request without both gets `403` before the app runs, including requests with a service token. |
 | `KeyValueStore` | The app's own KV namespace |
 | `Logger` | Workers Logs; at most 50 messages of 2,000 characters per level and request, after which `enqueue` returns `false` |
 
 The app never sees the Access token: its header and cookies are removed. If the app throws, the client gets a generic `500` and the error is logged.
+
+### Mount
+
+An app declares a path and whether it is `stateless` or `stateful`. What happens with that is decided here:
+
+- **Address:** each app has a Worker and a host of its own, `https://cf-infra-<app>.<subdomain>.workers.dev`, followed by the declared path exactly as it is. The host that the author wrote is never used. Because no two apps share a host, their paths cannot conflict. If apps are ever put on one host, delivery must refuse a path that overlaps with another app's.
+- **Requests outside the path** get `404` before the app runs, including the path without its final `/`. Access still comes first, so someone who is not signed in gets `403` whatever the path.
+- **A new address**, for example after the account's `workers.dev` subdomain changes, makes the next delivery build the Worker again.
+- **Stateful apps are refused.** Workers may start and drop instances at any moment, so this host would run them as stateless, which the contract forbids. Supporting them needs Durable Objects, and first a design with its free-plan usage that the owner approves.
 
 ## Cost
 
@@ -65,11 +75,13 @@ Limits read from the Cloudflare docs on 2026-12-12. Nothing here needs a paid fe
 
 ## Is the contract enough?
 
-Assessed for version 0.2.1.
+Assessed for version 0.3.0.
 
 **For an HTTP app with sign-in, key-value storage and logs: yes.** Every interface maps onto a free Cloudflare product.
 
 **For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract does not check module formats, or anything in an app's dependencies, so an app can comply and still be refused by the build here. Its author then only learns that after publishing.
+
+**For apps that keep state in memory: yes in the contract, not yet here.** See [Mount](#mount).
 
 **For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, listing or expiring keys, or databases and files ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the host here.
 

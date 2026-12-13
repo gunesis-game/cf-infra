@@ -26,6 +26,8 @@ function setup(t: TestContext, { dryRun = false } = {}) {
       const { root, packageDir } = await fixtures.installed(undefined, release.name);
       if (release.name.endsWith('lib-x')) fixtures.manifest(packageDir, (manifest) => { delete manifest.cfInfra; });
       if (release.name.endsWith('broken')) fixtures.manifest(packageDir, (manifest) => { manifest.bin = 'x'; });
+      if (release.name.endsWith('stateful')) fixtures.manifest(packageDir, (manifest) => { manifest.cfInfra.state = 'stateful'; });
+      if (release.name.endsWith('slashes')) fixtures.manifest(packageDir, (manifest) => { manifest.cfInfra.pathUrl = 'https://app.invalid//other.example/'; });
       return callback(root);
     },
   } as Pick<AppInstaller, 'use'> as AppInstaller;
@@ -42,7 +44,7 @@ function setup(t: TestContext, { dryRun = false } = {}) {
 
 test('delivers a compliant app behind Access, and does nothing the second time', async (t) => {
   const { cloudflare, installs, run } = setup(t);
-  assert.deepEqual(await run(), [{ subject: '@gunesis-game/demo@1.0.0', status: 'delivered', details: ['https://cf-infra-demo.org.workers.dev'] }]);
+  assert.deepEqual(await run(), [{ subject: '@gunesis-game/demo@1.0.0', status: 'delivered', details: ['https://cf-infra-demo.org.workers.dev/notes/'] }]);
   // Access comes before the URL.
   assert.deepEqual(cloudflare.changes, ['POST /storage/kv/namespaces', 'PUT /workers/scripts/cf-infra-demo', 'POST /access/apps', 'POST /workers/scripts/cf-infra-demo/subdomain']);
   assert.deepEqual(cloudflare.access[0].destinations, [{ type: 'worker', worker_id: 'id-cf-infra-demo' }]);
@@ -59,6 +61,34 @@ test('delivers a compliant app behind Access, and does nothing the second time',
   cloudflare.packages.demo = '1.1.0';
   assert.equal((await run('b2'))[0].subject, '@gunesis-game/demo@1.1.0');
   assert.deepEqual(cloudflare.changes, ['PUT /workers/scripts/cf-infra-demo', 'PUT /workers/scripts/cf-infra-demo']);
+});
+
+test('builds the address into the Worker, and builds again when it changes', async (t) => {
+  const { cloudflare, run } = setup(t);
+  const main = async () => (cloudflare.uploads.at(-1)?.get('main.js') as Blob).text();
+  await run();
+  assert.match(await main(), /"https:\/\/cf-infra-demo\.org\.workers\.dev\/notes\/", "stateless"/);
+  assert.doesNotMatch(await main(), /app\.invalid/);
+  cloudflare.subdomain = 'new';
+  assert.equal((await run())[0].status, 'delivered');
+  assert.match(await main(), /"https:\/\/cf-infra-demo\.new\.workers\.dev\/notes\/"/);
+});
+
+test('a declared path can never change the host', async (t) => {
+  const { cloudflare, run } = setup(t);
+  cloudflare.packages = { slashes: '1.0.0' };
+  assert.deepEqual((await run())[0].details, ['https://cf-infra-slashes.org.workers.dev//other.example/']);
+});
+
+test('refuses a stateful app, also in a dry run', async (t) => {
+  for (const dryRun of [false, true]) {
+    const { cloudflare, run } = setup(t, { dryRun });
+    cloudflare.packages = { stateful: '1.0.0' };
+    assert.deepEqual(await run(), [{
+      subject: '@gunesis-game/stateful', status: 'failed', details: ['the app declares that it is stateful; only stateless apps can be delivered'],
+    }]);
+    assert.deepEqual(cloudflare.changes, []);
+  }
 });
 
 test('repairs missing protection of an unchanged app', async (t) => {

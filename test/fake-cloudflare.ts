@@ -8,6 +8,7 @@ export class FakeCloudflare {
   policies: object[] = [{
     id: 'p1', name: 'cf-infra-apps', decision: 'allow', include: [{ email: { email: 'a@example.test' } }], require: [{ login_method: { id: 'google' } }], exclude: [],
   }];
+  subdomain = 'org';
   packages: Record<string, string> = {};
 
   readonly fetch = (async (url: string, init: RequestInit = {}) => {
@@ -41,7 +42,7 @@ export class FakeCloudflare {
     const [, name, part] = /^\/workers\/scripts\/([^/]+)(\/subdomain)?$/.exec(path) ?? [];
     const script = this.scripts.find(({ id }) => id === name);
     if (path === '/workers/scripts') return this.scripts;
-    if (path === '/workers/subdomain') return { subdomain: 'org' };
+    if (path === '/workers/subdomain') return { subdomain: this.subdomain };
     if (path === '/access/identity_providers') return [{ id: 'google', name: 'Google', type: 'google' }];
     if (path === '/access/policies') return this.policies;
     if (path === '/access/apps') return method === 'GET' ? this.access : this.#added(this.access, json);

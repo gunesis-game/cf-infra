@@ -7,22 +7,21 @@ import { hooks } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 /** Installed apps, configured by the real contract package, in temporary folders. */
 export class Fixtures {
   readonly #test: TestContext;
+  /** What the app declares. The host must never be used. */
+  readonly declaration = { pathUrl: 'https://app.invalid/notes/', state: 'stateless' };
   readonly hostDir = join(import.meta.dirname, '../src/host');
   readonly app = `import type { Bootstrap } from '../config/bootstrap.ts';
-import type { Identity } from '../config/identity.ts';
-import type { KeyValueStore } from '../config/key-value-store.ts';
-import type { Logger } from '../config/logger.ts';
+import type { Context } from '../config/context.ts';
 import { greet } from './greet.ts';
 import { suffix } from '@gunesis-game/lib';
 import { sep } from 'path';
 
 export class App implements Bootstrap {
-  async handle(identity: Identity, kv: KeyValueStore, logger: Logger, request: Request): Promise<Response> {
-    const path = new URL(request.url).pathname;
-    if (path === '/fail') throw new Error('secret detail');
+  async handle({ request, mount, identity, kv, logger }: Context): Promise<Response> {
+    if (request.url === new URL('fail', mount.pathUrl).href) throw new Error('secret detail');
     logger.info.enqueue(new Error('from the app'));
     await kv.put('seen', identity.user);
-    return Response.json({ text: greet(identity.email) + suffix + sep, seen: await kv.get('seen'), headers: [...request.headers.keys()], cookie: request.headers.get('cookie'), body: await request.text() });
+    return Response.json({ text: greet(identity.email) + suffix + sep, seen: await kv.get('seen'), headers: [...request.headers.keys()], cookie: request.headers.get('cookie'), body: await request.text(), url: request.url, mount });
   }
 }
 `;
@@ -52,7 +51,7 @@ export class App implements Bootstrap {
       'node_modules/@gunesis-game/lib/package.json': '{"name":"@gunesis-game/lib","type":"module","exports":{"workerd":"./worker.js","default":"./node.cjs"}}',
       'node_modules/@gunesis-game/lib/worker.js': "export { suffix } from './suffix.js';\n",
       'node_modules/@gunesis-game/lib/suffix.js': "export const suffix = '!';\n",
-      [`node_modules/${name}/package.json`]: JSON.stringify({ name, version: '1.0.0' }),
+      [`node_modules/${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', cfInfra: this.declaration }),
       [`node_modules/${name}/src/app.ts`]: source,
       [`node_modules/${name}/src/greet.ts`]: 'export function greet(name: string): string { return `hello ${name}`; }\n',
     });
