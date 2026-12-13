@@ -111,7 +111,7 @@ export class HostConnection {
     this.#pause = Math.min(this.#pause * 2, this.#longestPause);
   }
 
-  /** Cloudflare itself answers `ping`. Without an answer, the connection is dead. */
+  /** Without an answer to `ping`, the connection is dead. */
   #check(): void {
     const link = this.#link;
     if (link === undefined) return;

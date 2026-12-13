@@ -1,5 +1,6 @@
 import type { AnswerHead } from './answer-head.ts';
 import { closeCodes } from './close-codes.ts';
+import type { DailyCount } from './daily-count.ts';
 import { RelayFrames } from './relay-frames.ts';
 import type { RelayMember } from './relay-member.ts';
 import type { RelaySocket } from './relay-socket.ts';
@@ -8,13 +9,17 @@ import type { SocketPair } from './socket-pair.ts';
 
 /**
  * Passes requests from users' computers to the host, the one computer that has the store, and the answers back.
- * Keeps nothing but the connections themselves, because Cloudflare removes the relay from memory while nobody sends.
+ * Keeps nothing but the connections themselves and the count of the day, because Cloudflare removes the relay from
+ * memory while nobody sends.
  */
 export class Relay {
   readonly #state: RelayState;
   readonly #hostKey: string;
   readonly #open: () => SocketPair;
+  readonly #count: DailyCount;
   readonly #frames = new RelayFrames();
+  /** What a connection costs, in messages. */
+  readonly #connectionCost = 20;
   /** Half of what Cloudflare accepts, also for the host. */
   readonly #limits = { user: 1024 * 1024, host: 16 * 1024 * 1024 };
   readonly #ageLimit = 60 * 60 * 1000;
@@ -23,17 +28,19 @@ export class Relay {
   /** Per user. Enough for two computers that are renewing their connection. */
   readonly #connectionLimit = 5;
 
-  /** Takes the public key of the host, as base64url, and what makes a connection. */
-  constructor(state: RelayState, hostKey: string, open: () => SocketPair) {
+  /** Takes the public key of the host, as base64url, what makes a connection, and what limits the use. */
+  constructor(state: RelayState, hostKey: string, open: () => SocketPair, count: DailyCount) {
     this.#state = state;
     this.#hostKey = hostKey;
     this.#open = open;
+    this.#count = count;
   }
 
-  /** Only our own Worker can send this, after it verified the user. */
+  /** Only our own Worker can send this, after it verified the user. The status is 429 if the relay is closed for the day. */
   async fetch(request: Request): Promise<Response> {
     const identity = JSON.parse(decodeURIComponent(request.headers.get('x-identity') ?? 'null'));
     if (identity === null) return new Response(null, { status: 401 });
+    if (!this.#count.take(this.#connectionCost)) return this.#closeAll();
     const { socket, response } = this.#open();
     const since = Date.now();
     if (new URL(request.url).pathname === '/relay/host') {
@@ -53,10 +60,14 @@ export class Relay {
   }
 
   async webSocketMessage(socket: RelaySocket, message: string | ArrayBuffer): Promise<void> {
+    // Every message that arrives is charged, also one that is refused.
+    if (!this.#count.take(1)) return void this.#closeAll();
     const member = this.#member(socket);
     // A connection that is being closed can still have messages on the way.
     if (socket.readyState !== 1) return;
     if (this.#isOld(member)) return socket.close(closeCodes.old, 'sign in again');
+    // Not answered by Cloudflare itself, which it could do, because the count would miss that.
+    if (message === 'ping' && member.role === 'host' && member.nonce === undefined) return socket.send('pong');
     if (member.role === 'user') return this.#fromUser(socket, member, message);
     if (member.nonce !== undefined) return this.#prove(socket, member.nonce, member.since, message);
     this.#fromHost(message);
@@ -72,6 +83,14 @@ export class Relay {
 
   webSocketError(socket: RelaySocket): void {
     this.webSocketClose(socket);
+  }
+
+  /** A connection that stays open could still send, which costs something even if nobody listens. */
+  #closeAll(): Response {
+    const open = this.#openSockets();
+    if (open.length > 0) console.error('the relay is closed until midnight (UTC), because it was used as much as it may be on one day');
+    for (const socket of open) socket.close(closeCodes.full, 'closed until midnight (UTC)');
+    return new Response(null, { status: 429 });
   }
 
   #fromUser(socket: RelaySocket, member: RelayMember & { role: 'user' }, message: string | ArrayBuffer): void {
@@ -136,7 +155,7 @@ export class Relay {
     });
   }
 
-  #openSockets(tag: string): RelaySocket[] {
+  #openSockets(tag?: string): RelaySocket[] {
     return this.#state.getWebSockets(tag).filter(({ readyState }) => readyState === 1);
   }
 

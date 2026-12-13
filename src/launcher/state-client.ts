@@ -17,12 +17,13 @@ export class StateClient {
   readonly #idleLimit = 10 * 60 * 1000;
   /** For all apps together. Keeps an app that asks without end from using up what Cloudflare includes. */
   readonly #hourLimit = 2000;
-  /** How long nothing is tried after the relay could not be reached. */
-  readonly #pause = 5000;
+  /** How long nothing is tried after the relay could not be reached. Doubles each time, because every attempt can cost a request. */
+  readonly #pauses = { first: 5000, longest: 5 * 60 * 1000 };
+  #pause = this.#pauses.first;
   #link: StateLink | undefined;
   #opening: Promise<StateLink> | undefined;
   #idle: NodeJS.Timeout | undefined;
-  #failed = -Infinity;
+  #until = -Infinity;
   #hour = { start: -Infinity, count: 0 };
   #count = 0;
 
@@ -71,15 +72,17 @@ export class StateClient {
   }
 
   async #connect(user: string): Promise<StateLink> {
-    if (Date.now() - this.#failed < this.#pause) throw new Error('the relay could not be reached a moment ago');
+    if (Date.now() < this.#until) throw new Error('the relay could not be reached a moment ago');
     this.close();
     const link = new StateLink(user);
     try {
       link.use(await this.#links.open('/relay', (message) => link.receive(message), () => link.drop()));
     } catch (error) {
-      this.#failed = Date.now();
+      this.#until = Date.now() + this.#pause;
+      this.#pause = Math.min(this.#pause * 2, this.#pauses.longest);
       throw error;
     }
+    this.#pause = this.#pauses.first;
     return this.#link = link;
   }
 

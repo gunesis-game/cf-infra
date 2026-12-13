@@ -10,6 +10,9 @@ export class PageWorker {
   readonly #tokens: AccessTokens;
   /** Absent as long as the relay is not delivered. */
   readonly #relay: RelayNamespace | undefined;
+  /** Until when the relay is not asked again after it said that it is closed, because that costs another request each time. */
+  #closedUntil = 0;
+  readonly #askAgain = 10 * 60 * 1000;
 
   constructor(tokens: AccessTokens, relay: RelayNamespace | undefined) {
     this.#tokens = tokens;
@@ -39,9 +42,17 @@ export class PageWorker {
     // Browsers always send this, and a launcher never does. Any website can open a WebSocket with the cookies of the user.
     if (request.headers.has('origin')) return this.#answer({ error: 'not for websites' }, 403);
     if (this.#relay === undefined) return this.#answer({ error: 'there is no relay' }, 503);
+    if (Date.now() < this.#closedUntil) return this.#closed();
     // Nothing else of the request goes on, so the relay can trust what it gets.
     const headers = { upgrade: 'websocket', 'x-identity': encodeURIComponent(JSON.stringify(identity)) };
-    return this.#relay.get(this.#relay.idFromName('relay')).fetch(new Request(`https://relay.invalid${pathname}`, { headers }));
+    const response = await this.#relay.get(this.#relay.idFromName('relay')).fetch(new Request(`https://relay.invalid${pathname}`, { headers }));
+    if (response.status !== 429) return response;
+    this.#closedUntil = Date.now() + this.#askAgain;
+    return this.#closed();
+  }
+
+  #closed(): Response {
+    return this.#answer({ error: 'the relay is closed, because it was used as much as it may be on one day' }, 429);
   }
 
   #answer(value: object, status = 200): Response {

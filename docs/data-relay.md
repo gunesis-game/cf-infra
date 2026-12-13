@@ -147,14 +147,14 @@ a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──�
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
 - **One WebSocket per device**, shared by all apps of that user. The host has one too.
 - **Not server-sent events (SSE).** They only go from Cloudflare to the device, so every action would need a request of its own. A Worker cannot pass that on through the connection of another request, so each action would be a whole Durable Object request instead of a twentieth per message: about 34% of our ceiling instead of 4%, and at most about 15,000 actions a day.
-- The Durable Object (`src/relay/`) uses the WebSocket Hibernation API, no timers and no storage. Everything that it has to remember is kept with the connection, so it can be removed from memory at any moment.
+- The Durable Object (`src/relay/`) uses the WebSocket Hibernation API and no timers. What it has to remember about a connection is kept with the connection, so it can be removed from memory at any moment. Its storage has one thing, the [count of the day](#the-limit-of-the-day).
 - The launcher connects when an app first uses data, and closes the connection after 10 minutes without use.
 - The relay takes the user only from what our Worker verified, never from a message. The name of the app does come from the launcher. A changed launcher could name another app, so the author of the store can rely on the user, but not on the name of the app.
 - It refuses messages over 1 MiB from users and over 16 MiB from the host, half of what Cloudflare accepts.
 - It closes a connection older than one hour at its next message, so that Access checks the user again. The launcher takes a new connection after 50 minutes, so that users do not notice.
 - Limits: 2,000 messages per connection, five connections per user, and 2,000 requests an hour for all apps of one launcher.
 - **Not for websites.** Any website can open a WebSocket with the cookies of a user who is signed in. Browsers then say which site it is, in the `Origin` header, and the Worker refuses every connection that has one. The launcher sends none.
-- If the host cannot be reached, the app gets `503` at once. The host finds out with a message every minute, which Cloudflare answers without waking the relay, whether its connection still works. It connects again after one second, and waits longer each time, up to five minutes.
+- If the host cannot be reached, the app gets `503` at once. The host finds out with a message every minute whether its connection still works. The relay answers that itself. Cloudflare could do it without waking the relay, but then the count would miss those messages. It connects again after one second, and waits longer each time, up to five minutes.
 
 ### Which computer is the host
 
@@ -215,11 +215,23 @@ Estimate for 10 users with 500 actions each per day, and 10 connections per user
 | Durable Object requests | 500 for messages, 100 for connections, about 75 for the host's heartbeat | 4% |
 | Durable Object duration | about 15 GB-s, assuming 10 ms per message | under 1% |
 | Worker requests | about 100 for connections, and a few per user for signing in | under 1% |
-| Rows written and data stored | none | 0% |
+| Rows written, for the count | at most about 7,000, of 50,000 | 14% |
+| Data stored | one number and a date | under 1% |
 
-With the same number of connections, the ceiling is about 150,000 actions a day.
+With the same number of connections, the limit is about 140,000 actions a day.
 
-This is an estimate, not a limit. A faulty app could send messages without end. The launcher and the relay both limit how many a connection sends, but neither is a strict account-wide limit, because someone can connect again. Cost admission stays closed for the relay until there is one, and has to cover Durable Object requests and duration as well. Cloudflare's own [spending limit](https://developers.cloudflare.com/durable-objects/platform/spend-management/) is not enough alone: it starts after the included usage, takes effect late, and does not stop messages on connections that are open already.
+### The limit of the day
+
+The relay counts every connection and every message, and stops at 90% of our ceiling, which is 14,490 requests a day (`src/relay/daily-count.ts`). It then closes every connection, because a message on an open one is charged even if nobody reads it, and refuses new ones until midnight in UTC, when Cloudflare's day starts too. Until then, the apps get `503` for their data, and everything else works.
+
+- The last 10% is for attempts to connect while the relay is closed. The page's Worker then asks the relay only every ten minutes, and the launchers try less and less often, up to every five minutes.
+- The count is never too low. It is saved a little ahead of the use, because every save is charged as well. So it can be a little too high, for example by about 290 requests a day for the message that the host sends every minute.
+- If the count cannot be read or saved, the relay refuses everything.
+- The duration needs no count of its own. There is one relay, so even without a pause it cannot use more than about 11,000 GB-s a day, which is less than both plans include. With the messages that the limit allows, at 10 ms each, it is under 400 GB-s.
+
+What it does not cover: **Worker requests**. Someone on the sign-in list who tries on purpose can still send those without end, as they already can to the page. Only a person can stop that, by removing them from the list. The count also only knows this relay, and no other Durable Object in the account, of which there are none.
+
+Long before that limit, the launcher and the relay both limit how many a connection sends, so that one faulty app does not use up the day for everyone. Cost admission stays closed for the relay until the owner approves it. Cloudflare's own [spending limit](https://developers.cloudflare.com/durable-objects/platform/spend-management/) would not be enough: it starts after the included usage, takes effect late, and does not stop messages on connections that are open already.
 
 Nothing else costs money: Node.js comes from nodejs.org, and neither the script nor the launcher is signed.
 
@@ -239,6 +251,7 @@ Made on 2026-12-13:
 2. **Authorization belongs to the authors' packages.** cf-infra only authenticates. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. A rule in the store cannot be skipped that way, because the store does not run there. Nobody can pretend to be someone else, because the user comes from the sign-in.
 3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. The store may also use its two folders.
 4. **cf-infra does not store data.** It provides the infrastructure, such as the relay. The store is found by its interfaces, like everything else about a package, and there is only one.
+5. **The relay may store the count of the day**, and nothing else, so that its use has a strict limit.
 
 ## To find out first
 
@@ -247,10 +260,9 @@ The documentation that was read does not settle these, and the design depends on
 - whether Managed OAuth accepts its token when a WebSocket opens;
 - whether Managed OAuth is free. Other sources call it a beta; the Cloudflare documentation names no plan;
 - whether the line that runs the script works with Smart App Control on;
-- whether Firefox opens `<app>.localhost` addresses without extra setup. Chromium does: tried on 2026-12-13 with the launcher;
-- whether the host's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
+- whether Firefox opens `<app>.localhost` addresses without extra setup. Chromium does: tried on 2026-12-13 with the launcher.
 
-The first needs a Worker that accepts WebSockets, so it can only be tested with the relay. Solved on 2026-12-13: [which computer is the host](#which-computer-is-the-host).
+The first needs a Worker that accepts WebSockets, so it can only be tested with the relay. How to prove which computer has the store is solved, see [which computer is the host](#which-computer-is-the-host).
 
 Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a process of its own, with permissions on and without the token, answered requests from a local server. Reading the user's files, writing files and starting a program were refused. Network access was not refused, because Node only does that since version 25. Node's built-in WebSocket client sent an `Authorization` header.
 
@@ -261,7 +273,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access.
 4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. The owner then tried it on Windows with Chrome: an account that is not on the list was refused, the script installed and started the launcher, and after **Allow** the launcher showed who was signed in. After **Deny** it said so, and a second try worked.
 5. Build the relay, and let the launcher run the store. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated. The store package itself is written by an author, in a repository of its own.
-6. Deliver the Worker of the relay with its `HOST_KEY`, bind it to the page's Worker as `RELAY`, and let delivery accept apps that keep data. Needs a strict limit and the owner's permission first.
+6. Deliver the Worker of the relay with its `HOST_KEY`, bind it to the page's Worker as `RELAY`, and let delivery accept apps that keep data. The strict limit is built. Needs the owner's permission first.
 
 All but the setup and the first two questions can be built and tested without uploading anything.
 
