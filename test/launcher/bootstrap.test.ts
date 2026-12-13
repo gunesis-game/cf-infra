@@ -55,6 +55,9 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000 }, as
   const again = await run(windows ? '-RelayHost' : '--relay-host');
   assert.ok(again.text.includes(`HOST_KEY=${key}`), again.text);
 
+  const wrong = await run(windows ? '-Unknown' : '--unknown');
+  assert.equal(wrong.failed, true, wrong.text);
+
   // What an app has in its folders is not the launcher's to remove.
   const file = join(computer.home, 'folders/central/data/items.txt');
   mkdirSync(dirname(file), { recursive: true });

@@ -4,6 +4,8 @@
 #
 # Run it again to start the apps after the computer was off. Add -Remove to remove everything, except the folders that apps asked for.
 # -RelayHost makes this the one computer that the relay sends the requests for data to.
+# Without CmdletBinding, PowerShell ignores an option that it does not know.
+[CmdletBinding()]
 param([switch]$Remove, [switch]$RelayHost)
 
 $ErrorActionPreference = 'Stop'

@@ -257,6 +257,9 @@ test('updates itself at the start, and then goes on', async (t) => {
     await wait(100);
   }
   assert.equal(readFileSync(join(computer.home, 'launcher.mjs'), 'utf8'), next);
+  // In the same tab, without a second one.
+  assert.match(await computer.settled(), /open\?app=demo/);
+  assert.equal(log().match(/open this address/g)?.length, 1);
   assert.match(await computer.open(), /open\?app=demo/);
 });
 

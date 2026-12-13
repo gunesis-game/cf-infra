@@ -63,7 +63,11 @@ if (options.includes('--stop')) {
   };
 
   const signIn = new SignIn(page, `http://127.0.0.1:${port}/signed-in`, home);
-  const server = new LocalServer(port, new BrowserKeys(), signIn, new StartPage(), log);
+  // From a launcher that restarted itself. Not for the programs that this one starts.
+  const before = process.env.CF_INFRA_BROWSER_KEYS;
+  delete process.env.CF_INFRA_BROWSER_KEYS;
+  const keys = new BrowserKeys(before);
+  const server = new LocalServer(port, keys, signIn, new StartPage(), log);
   const files = new PageFiles(page, signIn);
   const links = new RelayLinks(page, signIn);
   const data = new StateClient(links, log);
@@ -80,7 +84,13 @@ if (options.includes('--stop')) {
     host,
     options.includes('--restarted') ? undefined : (program) => {
       end();
-      spawn(program, ['--disable-sigusr1', file, '--background', '--restarted'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      spawn(program, ['--disable-sigusr1', file, '--background', '--restarted'], {
+        detached: true,
+        // Other users of the computer can see the options of a program, but not its environment.
+        env: { ...process.env, CF_INFRA_BROWSER_KEYS: keys.handOver() },
+        stdio: 'ignore',
+        windowsHide: true,
+      }).unref();
       process.exit();
     },
     () => {
@@ -108,9 +118,14 @@ if (options.includes('--stop')) {
     home.keepOnly('launcher', [basename(codeDir)]);
     launcher.update();
     setInterval(() => launcher.update(), 24 * 60 * 60 * 1000);
-    const address = server.entry();
-    open(address);
-    await tell(started(address));
+    if (before === undefined) {
+      const address = server.entry();
+      open(address);
+      await tell(started(address));
+    } else {
+      // The browser has a tab already, which goes on with this launcher.
+      log.line('The apps are running again, after an update of the launcher.');
+    }
   } catch (error) {
     const { code, message } = error as NodeJS.ErrnoException;
     const taken = code === 'EADDRINUSE';
