@@ -32,7 +32,7 @@ export class App implements Bootstrap {
 }
 `;
 
-  /** An app that keeps data in a class of its own. */
+  /** An app that needs data kept. */
   readonly statefulApp = `import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Greetings } from './greetings.ts';
 
@@ -41,12 +41,9 @@ export class App implements Bootstrap {
   async handle(): Promise<Response> { return new Response(); }
 }
 `;
-  readonly statefulClass = `import type { Stateful } from '../config/stateful.ts';
+  readonly statefulInterface = `import type { Stateful } from '../config/stateful.ts';
 
-export class Greetings implements Stateful {
-  save(): unknown { return 1; }
-  restore(saved: unknown): void {}
-}
+export interface Greetings extends Stateful<{ text: string }> {}
 `;
 
   constructor(test: TestContext) {
@@ -86,7 +83,7 @@ export class Greetings implements Stateful {
 
   /** An installation folder with the app that keeps data. */
   async installedStateful(name?: string): Promise<{ root: string; packageDir: string }> {
-    return this.installed(this.statefulApp, name, { 'src/greetings.ts': this.statefulClass });
+    return this.installed(this.statefulApp, name, { 'src/greetings.ts': this.statefulInterface });
   }
 
   manifest(dir: string, change: (manifest: Record<string, any>) => void): void {

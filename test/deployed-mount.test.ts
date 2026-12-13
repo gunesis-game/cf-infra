@@ -2,22 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DeployedMount } from '../src/host/deployed-mount.ts';
 
-const create = () => new DeployedMount('https://demo.test/notes/', 'stateless') as any;
+const create = () => new DeployedMount('https://demo.test/notes/') as any;
 
 for (const [name, change] of Object.entries<(mount: any) => unknown>({
   'assigning pathUrl': (mount) => { mount.pathUrl = new URL('https://other.test/'); },
-  'assigning state': (mount) => { mount.state = 'stateful'; },
   'adding a property': (mount) => { mount.extra = 1; },
   'replacing pathUrl': (mount) => Object.defineProperty(mount, 'pathUrl', { value: new URL('https://other.test/') }),
-  'replacing state': (mount) => Object.defineProperty(mount, 'state', { value: 'stateful' }),
   'deleting pathUrl': (mount) => { delete mount.pathUrl; },
-  'deleting state': (mount) => { delete mount.state; },
   'changing the prototype': (mount) => Object.setPrototypeOf(mount, {}),
 })) {
   test(`${name} throws and changes nothing`, () => {
     const mount = create();
     assert.throws(() => change(mount), TypeError);
-    assert.deepEqual([mount.pathUrl.href, mount.state, Object.keys(mount)], ['https://demo.test/notes/', 'stateless', ['pathUrl', 'state']]);
+    assert.deepEqual([mount.pathUrl.href, Object.keys(mount)], ['https://demo.test/notes/', ['pathUrl']]);
   });
 }
 

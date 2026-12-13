@@ -34,7 +34,7 @@ test('a built Worker runs the app with the contract\'s capabilities', async (t) 
   const response = await worker.fetch(request, env, { access });
   assert.deepEqual(await response.json(), {
     text: `hello a@example.test!${(await import('node:path')).sep}`, user: 'u1', rest: [], headers: ['content-type', 'cookie'], cookie: 'a=1; b=2', body: 'data',
-    url: 'https://demo.test/notes/a?b=1', mount: { pathUrl: 'https://demo.test/notes/', state: 'stateless' },
+    url: 'https://demo.test/notes/a?b=1', mount: { pathUrl: 'https://demo.test/notes/' },
   });
   assert.match(String(info.mock.calls[0].arguments[0]), /from the app/);
   assert.ok([...modules.keys()].every((name) => name.endsWith('.js')));

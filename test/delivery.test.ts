@@ -68,7 +68,7 @@ test('builds the address into the Worker, and builds again when it changes', asy
   const { cloudflare, run } = setup(t);
   const main = async () => (cloudflare.uploads.at(-1)?.get('main.js') as Blob).text();
   await run();
-  assert.match(await main(), /"https:\/\/cf-infra-demo\.org\.workers\.dev\/notes\/", "stateless"/);
+  assert.match(await main(), /"https:\/\/cf-infra-demo\.org\.workers\.dev\/notes\/"\)/);
   assert.doesNotMatch(await main(), /app\.invalid/);
   cloudflare.subdomain = 'new';
   assert.equal((await run())[0].status, 'delivered');
@@ -81,12 +81,12 @@ test('a declared path can never change the host', async (t) => {
   assert.deepEqual((await run())[0].details, ['https://cf-infra-slashes.org.workers.dev//other.example/']);
 });
 
-test('refuses a stateful app, also in a dry run', async (t) => {
+test('refuses an app that keeps data, also in a dry run', async (t) => {
   for (const dryRun of [false, true]) {
     const { cloudflare, run } = setup(t, { dryRun });
     cloudflare.packages = { stateful: '1.0.0' };
     assert.deepEqual(await run(), [{
-      subject: '@gunesis-game/stateful', status: 'failed', details: ['the app is stateful, because of Greetings; only stateless apps can be delivered'],
+      subject: '@gunesis-game/stateful', status: 'failed', details: ['the app keeps data, in Greetings; apps that keep data cannot be delivered yet'],
     }]);
     assert.deepEqual(cloudflare.changes, []);
   }

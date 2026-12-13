@@ -15,7 +15,7 @@ test('gives what is needed to build a compliant app', async (t) => {
   });
 });
 
-test('names the classes that keep the data of a stateful app', async (t) => {
+test('names the interfaces that describe the data of an app', async (t) => {
   const { packageDir } = await new Fixtures(t).installedStateful();
   const { compliant } = await checker.check(packageDir);
   assert.deepEqual([compliant?.takes, compliant?.stateful], [['Greetings'], ['Greetings']]);

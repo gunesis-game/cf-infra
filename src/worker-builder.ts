@@ -15,8 +15,8 @@ export class WorkerBuilder {
 
   /** Takes the folder that the app is installed in, and the real address of the app. */
   build(appRoot: string, { entry, takes, stateful }: CompliantApp, address: URL): Map<string, string> {
-    // Workers may start and drop instances at any moment, so this host cannot keep an app's data.
-    if (stateful.length > 0) throw new Error(`the app is stateful, because of ${stateful.join(', ')}; only stateless apps can be delivered`);
+    // This host has nowhere to keep an app's data yet.
+    if (stateful.length > 0) throw new Error(`the app keeps data, in ${stateful.join(', ')}; apps that keep data cannot be delivered yet`);
     const modules = new Map<string, string>();
     const collector = new ModuleCollector(modules, this.#hostDir, 'host');
     const host = collector.add(join(this.#hostDir, 'host.ts'));
@@ -28,8 +28,8 @@ export class WorkerBuilder {
       `import { Host } from './${host}';`,
       // The contract guarantees that the Bootstrap class is the only export, whatever its name is.
       'const [App] = Object.values(app);',
-      `const mount = new DeployedMount(${JSON.stringify(address.href)}, "stateless");`,
-      // Without Stateful classes, the mount is all that a constructor can take.
+      `const mount = new DeployedMount(${JSON.stringify(address.href)});`,
+      // Without Stateful interfaces, the mount is all that a constructor can take.
       `const host = new Host(() => new App(${takes.includes('Mount') ? 'mount' : ''}), mount.pathUrl.pathname);`,
       'export default { fetch: (request, env, context) => host.fetch(request, context) };',
       '',

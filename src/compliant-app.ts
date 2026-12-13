@@ -6,6 +6,6 @@ export interface CompliantApp {
   readonly entry: string;
   /** What the constructor of the Bootstrap class takes, in that order. */
   readonly takes: string[];
-  /** The names of the classes that keep the app's data. An app without them is stateless. */
+  /** The names of the interfaces that describe the data that the app needs kept. Empty if it needs none. */
   readonly stateful: string[];
 }
