@@ -1,30 +1,134 @@
-# Keeping data for apps: the relay
+# Running apps on users' computers, and keeping their data
 
-**Status: proposal, not approved, nothing built.** Until the owner approves it, [delivery](delivery.md) keeps refusing apps that keep data. Approval of this design does not open [cost admission](cost-admission.md).
+**Status: proposal, nothing built.** The owner agreed on 2026-12-13 that apps run in Node.js on each user's computer, that a pasted command installs it, that apps are downloaded from our own page, and that phones and tablets are not supported. The [decisions](#decisions-for-the-owner) below are still open. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. This design does not open [cost admission](cost-admission.md).
 
 ## The idea
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
-| **The app** | The browser of each user | Runs all of the author's code |
+| **The page** | Cloudflare, static files | Shows the install command, and holds the list of apps and their files |
+| **The launcher** | The computer of each user | Our program. Signs the user in, downloads the apps and runs them in Node.js |
 | **The relay** | Cloudflare | Passes messages on. Keeps no data and runs no app code |
-| **The store** | One browser of the owner | Keeps the data of every app |
+| **The store** | One computer of the owner | Our program. Keeps the data of every app |
 
 When Ann adds an order:
 
-1. Ann's browser runs the app. The app calls `orders.handle(context)`.
-2. The host in her browser sends the request to the relay.
-3. The relay adds who sent it and from which app, and passes it to the store.
-4. The store checks the item, saves it and answers.
-5. The relay passes the answer back to Ann's browser.
+1. Ann's browser sends the request to the launcher on her own computer.
+2. The launcher passes it to the app, which calls `orders.handle(context)`.
+3. The launcher sends that request to the relay.
+4. The relay adds who sent it, and passes it to the store.
+5. The store checks the item, saves it and answers. The answer goes back the same way.
 
 If the store is not connected, the relay says so at once and `handle` answers `503`. That is accepted: apps do not keep data while the store is off.
 
 Authors see none of this. Where code runs is decided here, and the contract does not change.
 
+## Why not in the browser
+
+No browser runs Node.js itself, only imitations or parts of it:
+
+| Option | Why not |
+| --- | --- |
+| WebContainers | Commercial production use needs a paid licence. Firefox and Safari support is alpha or beta. |
+| Vivari | Free, but first published in July 2026. Runs Node's own library code on the browser's engine, not Node 26. |
+| Nodepod | Imitates Node's modules. |
+| A service worker of ours | Has no Node built-ins, so it would have to refuse apps that comply with the contract. |
+
+## Installing
+
+1. Ann opens the page and signs in with Google.
+2. She copies one command, for PowerShell on Windows or for a shell on Linux, and runs it. It needs no administrator rights.
+3. The command downloads Node.js from nodejs.org into a folder of our own, and checks it against the hash in the command. It does not touch a Node.js that is already installed.
+4. The command also contains a small sign-in program. Node runs it: it opens Ann's browser to sign in, receives a token, and downloads the launcher from the page.
+5. The launcher adds a shortcut to start it, and starts.
+
+- **A pasted command, not a downloaded script.** Windows Smart App Control blocks downloaded `.ps1` files and offers no way to continue.
+- **No token in the command.** Anyone who got a copy could act as Ann.
+- **The sign-in program is in the command** because the launcher is behind Access like everything else, and Access must not be bypassed for it.
+- A second command removes everything again.
+
+### The Node.js version
+
+- The contract sets the major version, in `engines` of the contract package.
+- This repository pins the exact release and its hash for each system. It must be an LTS release.
+- The launcher installs a newly pinned release next to the old one, and uses it from the next start. Node 26 had five security releases between June and December 2026, so a pinned version must not be left to age.
+
+## Signing in
+
+Access has **Managed OAuth** for programs that are not browsers. The launcher uses its standard authorization code flow, with the answer sent to `127.0.0.1`.
+
+- The access token lasts 15 minutes and is renewed without asking. Access checks the policy again each time, so a removed user loses access within 15 minutes.
+- The user signs in again after two weeks.
+- The token tells the launcher nothing about the user. Our Worker reads the signed `Cf-Access-Jwt-Assertion` header that Access adds, checks its signature, audience and expiry, and tells the launcher the user ID and email.
+- The launcher keeps the renewal token in a file that only this user of the computer can read. Apps never get it.
+
+## How apps get to the computer
+
+Our workflow publishes, and only the launcher downloads:
+
+1. The workflow takes the package from GitHub Packages, installs its dependencies without running scripts, and checks it, as it does today.
+2. It strips the types and puts the modules of the app and its dependencies into **one file**. This collects modules as today's build does, for Node.js instead of Workers. No bundler is needed, because the launcher unpacks the modules.
+3. It uploads that file as a static file on the page, next to the list:
+
+```json
+{
+  "node": { "version": "26.15.0", "sha256": { "win-x64": "…", "linux-x64": "…" } },
+  "launcher": { "file": "/launcher-12.js", "sha256": "…" },
+  "apps": [
+    {
+      "name": "lobby",
+      "version": "1.4.0",
+      "file": "/apps/lobby-1.4.0.json",
+      "sha256": "…",
+      "pathUrl": "http://lobby.localhost:4100/lobby/"
+    }
+  ]
+}
+```
+
+The list also has what `wiring` says about each app: its class, what its constructor takes, and the `fields` of its data.
+
+4. The launcher requests the list when it starts, and once a day while it runs. It downloads what is new, checks the hash, and unpacks it into its own folder. It refuses module names that lead out of that folder.
+
+- Users never contact GitHub Packages. It needs a GitHub token even for public packages, and would give users packages that nobody checked.
+- Users need no pnpm, and no install scripts run.
+- The hash finds damaged downloads. It does not protect against someone who can change the page, because the list is there too.
+- The build refuses native add-ons, which differ per system, and an app whose file is over 12.5 MiB, half of what Cloudflare accepts.
+
+## Running an app
+
+- Each app runs in a process of its own. The launcher has the local web server and the token, and only passes requests and answers to the app.
+- **Address:** `http://<app>.localhost:<port>` followed by the declared path. The port is the same on every computer, because the contract says that `Mount` is decided at delivery and is the same for every instance. If another program uses that port, the launcher says so and stops.
+- The server listens on `127.0.0.1` only. It refuses requests with another `Host`, and requests without a secret cookie that the launcher gives the user's browser. Otherwise other websites, and other users of the same computer, could use the apps as Ann. The app does not see the cookie.
+- **Node's permission model** limits each app to reading its own folder. See decision 4 for the rest. Node's documentation says that this stops mistakes, not malicious code.
+- If no answer comes from the store within 10 seconds, `handle` answers `503`. The item may have been saved anyway. The launcher does not try again, because that could add an item twice.
+- Log messages go to a file on the user's computer. The owner does not see them.
+
+## The relay
+
+- One Worker for everything, `cf-infra`, with the static files and one Durable Object. It replaces one Worker per app.
+- The Durable Object uses the WebSocket Hibernation API, no timers and no storage.
+- The launcher connects when an app first uses data, and closes the connection after 10 minutes without use.
+- The relay takes the user only from what our Worker verified, never from a message. The name of the app does come from the launcher. A changed launcher could name another app, but every user may open every app, so that gives nothing extra. This has to change if apps ever get users of their own.
+- It refuses messages over 1 MiB from users and over 16 MiB from the store, half of what Cloudflare accepts.
+- It closes a connection older than one hour at its next message, so that Access checks the user again.
+
+Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews must stay off and the Worker must get no other address. The path of the store gets an Access application of its own.
+
+## The store
+
+- A program of ours on the owner's computer, installed by the launcher. It runs no app code.
+- It keeps items in one SQLite file, with the `node:sqlite` module of Node.js, under the app name and the interface name.
+- It takes `fields` from the list on the page, never from a message. It checks items, adds `id`, and takes `user` from the relay.
+- It handles one request at a time, so that every copy of an app sees the same data.
+- The relay accepts one store at a time and refuses a second one.
+- Without a data file it first asks the owner to start a new store or restore a backup. Otherwise starting it on another computer would make all data look lost.
+
+`node:sqlite` is a release candidate in Node 26, so its interface can still change.
+
 ## Cost and quotas
 
-Limits read from the Cloudflare docs on 2026-12-13. Everything used is available on the free plan.
+Limits read from the Cloudflare docs on 2026-12-13.
 
 | Resource | Free plan | Included in Workers Paid | Our ceiling per day |
 | --- | --- | --- | --- |
@@ -42,104 +146,73 @@ What is counted:
 - One action is two messages to the relay, the request and the answer: **0.1 request**.
 - A relay that only waits is not charged, as long as it can hibernate.
 
-Estimate for 10 users with 500 actions each per day, and a new connection every 10 actions:
+Estimate for 10 users with 500 actions each per day, and 10 connections per user:
 
 | Resource | Per day | Share of our ceiling |
 | --- | --- | --- |
-| Durable Object requests | 500 for messages, 500 for connections, about 75 for the store's heartbeat | 7% |
+| Durable Object requests | 500 for messages, 100 for connections, about 75 for the store's heartbeat | 4% |
 | Durable Object duration | about 15 GB-s, assuming 10 ms per message | under 1% |
-| Worker requests | 500 | 1% |
+| Worker requests | about 100 for connections, and a few per user for signing in | under 1% |
 | Rows written and data stored | none | 0% |
 
-At the same rate of connections, the ceiling is about 80,000 actions a day.
+With the same number of connections, the ceiling is about 150,000 actions a day.
 
-This is an estimate, not a limit. A faulty app could send messages without end. The relay closes a connection that sends too many, and browsers wait longer after each failed attempt, but neither is a strict account-wide limit. Cost admission stays closed until there is one, and has to cover Durable Object requests and duration as well.
+This is an estimate, not a limit. A faulty app could send messages without end. The launcher and the relay both limit how many a connection sends, but neither is a strict account-wide limit. Cost admission stays closed until there is one, and has to cover Durable Object requests and duration as well.
 
-### Alternatives
+Nothing else costs money: Node.js comes from nodejs.org, and neither the command nor the launcher is signed.
 
-For the same 5,000 actions a day:
+## Risks
 
-| Alternative | Durable Object requests | Why not |
-| --- | --- | --- |
-| The app runs in a Worker, the store stays in a browser | about 5,300 (33%) | Five times the usage, and app code gets only 10 ms of CPU. Its advantage: see decision 1. |
-| The data is kept in a Durable Object, without a store | about 5,000 (31%), plus rows written | Five times the usage, and at most 5 GB. Its advantages: the data is always available, and backups need no browser. |
-
-## How it works
-
-### The app in the user's browser
-
-- Each app keeps its own Worker and its own host name, so apps cannot read each other's pages or storage.
-- The files of the app and of the host become static assets. They are served behind Access, without running the Worker.
-- A service worker runs the host and the app. It answers every request below the app's path by calling `App.handle`. The first visit loads a small page of ours that installs it.
-- The build refuses Node built-ins, which browsers do not have, and picks the browser version of dependencies.
-- The host connects when the app first uses data, and again when needed after the browser stopped the service worker.
-- If no answer comes within 10 seconds, `handle` answers `503`. The item may have been saved anyway. The host does not try again, because that could add an item twice. The timer is in the browser, so that the relay can hibernate.
-
-### The relay
-
-- One Durable Object for all apps, in a Worker of its own, `cf-infra-relay`. It uses the WebSocket Hibernation API, no timers and no storage.
-- It trusts only what our own Workers tell it when a connection opens: the user, the app, and the `fields` of its data. It remembers them with the connection, which allows 16,384 bytes. The build refuses an app whose `fields` do not fit.
-- It never takes the user or the app from a message.
-- It refuses messages over 1 MiB from users and over 16 MiB from the store, half of what Cloudflare accepts.
-- It closes a connection that is older than one hour at its next message. The browser then connects again, which makes Access check the user again.
-
-### The store
-
-- A page of ours on `cf-infra-relay`. It runs no app code.
-- It keeps items in the browser's database (IndexedDB), under the app name and the interface name. It checks items against `fields`, adds `id`, and takes `user` from the relay.
-- It handles one request at a time, so that every copy of an app sees the same data.
-- Only one store is connected at a time. The relay refuses a second one.
-- A browser without data does not connect by itself. It first asks the owner to start a new store or restore a backup. Otherwise opening the page on another computer would make all data look lost.
-
-### Access
-
-Two things differ from what delivery does today:
-
-- **Access per host name instead of per Worker.** Access on a Worker refuses every WebSocket with `403`. The Cloudflare docs say to protect the host name instead, which also works for `workers.dev`. Protection then covers only that host name, so previews must stay off and the Worker must get no other address.
-- **The Worker verifies the Access token itself.** `ctx.access`, which the host uses now, is not available in a Worker with static assets. The token is in the `Cf-Access-Jwt-Assertion` header. The Worker must check its signature, audience and expiry.
-
-Browsers let any website open a WebSocket to any address, so the Worker also refuses connections whose `Origin` is not the app's own host.
-
-## Risks of keeping data in one browser
-
-- **Losing the data.** Clearing the browser's data or losing the computer loses everything that is not in a backup. The page asks the browser for persistent storage, which only prevents automatic clean-up.
-- **The browser pausing the page.** Browsers can freeze or close background tabs to save memory, and an open connection does not reliably prevent it. The store needs a window that stays open, on a computer that does not sleep.
-- **One computer, one connection.** While it is off, no app can read or save data.
+- **Authors are trusted more than before.** Their code runs on users' computers, where a malicious app that gets around Node's permissions can do what the user can. The contract's `check` does not look for malicious code.
+- **Everything is on one computer.** While the owner's computer is off or asleep, no app can read or save data. If it is lost, everything since the last backup is lost.
+- **Users have to install something**, and pasting a command is something people are rightly told to distrust.
+- **Support.** Firewalls, antivirus programs and company rules can stop the launcher on a computer that we cannot see.
 
 ## Decisions for the owner
 
-1. **Can a user get around an app's own rules?** Yes, if the app runs in their browser. Someone with technical skills can skip a rule such as "only Ann may delete orders", although the contract tells authors that an app can refuse a request. They cannot pretend to be someone else or reach an app that they may not open. *Recommended: accept it, because only people whom the owner approved can sign in. Otherwise the app has to run in a Worker, at five times the usage.*
-2. **Who may open the store?** Whoever opens it can read the data of every app. *Recommended: only the owner, with an Access policy of its own. The owner supplies the email address when running Setup Access policy.*
-3. **How is the data backed up?** *Recommended: the store writes a backup to a file that the owner chose, at most once a minute and only after changes, for example in a folder that is synchronised elsewhere. This needs Chrome or Edge.*
-4. **Do apps without data also run in the browser?** *Recommended: yes. One way to run apps is simpler, and opening an app then costs no Worker request.*
+1. **Can a user get around an app's own rules?** Yes. Someone with technical skills can skip a rule such as "only Ann may delete orders", although the contract tells authors that an app can refuse a request. They cannot pretend to be someone else in stored data. *Recommended: accept it, because only people whom the owner approved can sign in.*
+2. **Who may run the store?** Whoever runs it can read the data of every app. *Recommended: only the owner, with an Access policy of its own. The owner supplies the email address.*
+3. **How is the data backed up?** *Recommended: the store copies its file to a folder that the owner chose, at most once a minute and only after changes, and keeps one copy per day for 30 days. The folder should be synchronised to another computer.*
+4. **What may an app do on the computer?** *Recommended: only read its own folder. No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites would not work. That can be allowed later.*
 
 ## To find out first
 
 The documentation that was read does not settle these, and the design depends on them:
 
-- whether an open WebSocket keeps a service worker running, and for how long. If not, there are more connections than estimated;
-- whether the browsers that must be supported can run service workers made of ES modules;
-- whether the store's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does;
-- what a service worker's answer cannot do, such as setting cookies.
+- whether Managed OAuth accepts its token when a WebSocket opens, and works for `workers.dev` host names;
+- whether Managed OAuth is free. Other sources call it a beta; the Cloudflare documentation names no plan;
+- whether the pasted command works with Smart App Control on;
+- which browsers open `<app>.localhost` addresses without extra setup;
+- whether the store's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
 
-## Order of work after approval
+The first two need a change in the Cloudflare account to test, so they need the owner's permission.
 
-1. Answer the open questions above.
-2. Build the app host for browsers and the Access changes, for apps without data.
+Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a process of its own, with permissions on and without the token, answered requests from a local server. Reading the user's files, writing files and starting a program were refused. Network access was not refused, because Node only does that since version 25. Node's built-in WebSocket client sent an `Authorization` header.
+
+## Order of work after the decisions
+
+1. Answer the questions above.
+2. Build the launcher, the install command and the build for Node.js, for apps without data.
 3. Build the relay and the store, with backup and restore.
-4. Let delivery accept apps that keep data, and update [delivery.md](delivery.md).
+4. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
 
-All of it can be built and tested without uploading anything.
+All but the first two questions can be built and tested without uploading anything.
 
 ## Sources
 
+- https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/
+- https://developers.cloudflare.com/workers/configuration/cloudflare-access/
+- https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+- https://developers.cloudflare.com/workers/platform/limits/
+- https://developers.cloudflare.com/workers/platform/pricing/
 - https://developers.cloudflare.com/durable-objects/platform/pricing/
 - https://developers.cloudflare.com/durable-objects/platform/limits/
 - https://developers.cloudflare.com/durable-objects/best-practices/websockets/
-- https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/
-- https://developers.cloudflare.com/workers/platform/pricing/
-- https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
-- https://developers.cloudflare.com/workers/configuration/cloudflare-access/
-- https://developers.cloudflare.com/network/websockets/
-- https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria
-- https://developer.chrome.com/docs/web-platform/page-lifecycle-api
+- https://nodejs.org/docs/latest-v26.x/api/permissions.html
+- https://nodejs.org/docs/latest-v26.x/api/sqlite.html
+- https://nodejs.org/dist/index.json
+- https://textslashplain.com/2026/04/28/smart-app-control/
+- https://webcontainers.io/guides/browser-support
+- https://webcontainers.io/enterprise
+- https://github.com/maitrungduc1410/vivari
+- https://scelar.com/blog/introducing-nodepod
