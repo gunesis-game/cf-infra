@@ -21,7 +21,7 @@ test('packs an app with its dependencies, as Node.js finds them', async (t) => {
   const { listed, content } = await pack(t);
   const sha256 = createHash('sha256').update(content).digest('hex');
   assert.deepEqual(listed, {
-    name: 'demo', package: '@gunesis-game/demo', version: '1.2.3', file: `/apps/demo-${sha256.slice(0, 16)}.json`, sha256, pathUrl: 'http://demo.localhost:4100/notes/', takes: ['Mount'], data: [],
+    name: 'demo', package: '@gunesis-game/demo', version: '1.2.3', file: `/apps/demo-${sha256.slice(0, 16)}.json`, sha256, pathUrl: 'http://demo.localhost:4100/notes/', wiring: { takes: ['Mount'], stateful: [], hydration: [] },
   });
   const { entry, modules } = JSON.parse(content);
   assert.equal(entry, 'app/node_modules/@gunesis-game/demo/src/app.ts.js');
@@ -39,15 +39,9 @@ test('refuses what cannot run on a user\'s computer', async (t) => {
   await assert.rejects(pack(t, '@gunesis-game/under_score'), /cannot be part of a host name/);
 });
 
-test('lists the data of an app, and the class of the store', async (t) => {
-  const packed = async ({ root, packageDir }: { root: string; packageDir: string }): Promise<PackedApp> => {
-    const { compliant } = await new ContractChecker(check, wiring).check(packageDir);
-    return new AppPacker(4100).pack(root, { name: '@gunesis-game/demo', version: '1.0.0', integrity: '' }, compliant!);
-  };
-  const { listed } = await packed(await new Fixtures(t).installedStateful());
-  assert.deepEqual([listed.takes, listed.data, listed.storeTakes], [['Greetings'], [{ name: 'Greetings', fields: [{ name: 'text', type: 'string', list: false, optional: false }] }], undefined]);
-  const store = await packed(await new Fixtures(t).installedStore());
-  assert.deepEqual(store.listed.storeTakes, ['StateFolders']);
-  const { storeEntry, modules } = JSON.parse(store.content);
-  assert.match(modules[storeEntry], /class FileStore/);
+test('lists what the launcher needs to create the app', async (t) => {
+  const { root, packageDir } = await new Fixtures(t).installedStateful();
+  const { compliant } = await new ContractChecker(check, wiring).check(packageDir);
+  const { listed } = new AppPacker(4100).pack(root, { name: '@gunesis-game/demo', version: '1.0.0', integrity: '' }, compliant!);
+  assert.deepEqual(listed.wiring, compliant!.wiring);
 });

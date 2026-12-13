@@ -11,36 +11,34 @@ export class AppInstaller {
   readonly #home: HomeFolder;
   readonly #files: PageFiles;
   readonly #entryFile = 'entry.txt';
-  readonly #storeFile = 'store.txt';
 
   constructor(home: HomeFolder, files: PageFiles) {
     this.#home = home;
     this.#files = files;
   }
 
-  async install(app: ListedApp): Promise<InstalledApp> {
+  /** Takes the app, and the folders that it needs, which this does not touch. */
+  async install(app: ListedApp, folders: InstalledApp['folders']): Promise<InstalledApp> {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(app.name)) throw new Error(`"${app.name}" cannot be the name of an app`);
     const name = join('apps', app.name, this.#build(app));
     const folder = this.#home.in(name);
     if (!existsSync(folder)) {
-      const { entry, storeEntry, modules }: PackedModules = JSON.parse((await this.#files.file(app.file, app.sha256)).toString());
+      const { entry, modules }: PackedModules = JSON.parse((await this.#files.file(app.file, app.sha256)).toString());
       if (!Object.hasOwn(modules, entry)) throw new Error(`${app.name} has no entry`);
-      if (app.storeTakes && !Object.hasOwn(modules, storeEntry ?? '')) throw new Error(`${app.name} has no store`);
       for (const module of Object.keys(modules)) this.#check(module);
       this.#home.add(name, (unfinished) => {
-        const own = { 'package.json': '{"type":"module"}', [this.#entryFile]: entry, ...(storeEntry === undefined ? {} : { [this.#storeFile]: storeEntry }) };
+        const own = { 'package.json': '{"type":"module"}', [this.#entryFile]: entry };
         for (const [module, code] of Object.entries({ ...modules, ...own })) {
           mkdirSync(dirname(join(unfinished, module)), { recursive: true });
           writeFileSync(join(unfinished, module), code);
         }
       });
     }
-    const module = (file: string): string => join(folder, readFileSync(join(folder, file), 'utf8'));
-    return { ...app, folder, entry: module(this.#entryFile), ...(app.storeTakes ? { storeEntry: module(this.#storeFile) } : {}) };
+    return { ...app, folder, entry: join(folder, readFileSync(join(folder, this.#entryFile), 'utf8')), folders };
   }
 
   /** Removes apps and builds that are not in the list. Only call this while no app runs. */
-  clean(apps: ListedApp[]): void {
+  clean(apps: readonly ListedApp[]): void {
     this.#home.keepOnly('apps', apps.map(({ name }) => name));
     for (const app of apps) this.#home.keepOnly(join('apps', app.name), [this.#build(app)]);
   }

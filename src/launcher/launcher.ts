@@ -2,29 +2,26 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { AppInstaller } from './app-installer.ts';
 import type { AppList } from './app-list.ts';
-import { AppProcess } from './app-process.ts';
+import type { AppProcess } from './app-process.ts';
+import type { AppRunner } from './app-runner.ts';
 import type { HomeFolder } from './home-folder.ts';
-import type { InstalledApp } from './installed-app.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
 import type { NodeInstaller } from './node-installer.ts';
 import type { PageFiles } from './page-files.ts';
 import type { SignIn } from './sign-in.ts';
-import type { StateClient } from './state-client.ts';
 import type { StoreComputer } from './store-computer.ts';
 
-/** Keeps the apps, Node.js and itself up to date, and the apps running. */
+/** Keeps the apps, Node.js and itself up to date. */
 export class Launcher implements LauncherActions {
-  readonly processes = new Map<string, AppProcess>();
   problems: string[] = [];
   readonly #home: HomeFolder;
   readonly #signIn: SignIn;
   readonly #files: PageFiles;
   readonly #apps: AppInstaller;
   readonly #node: NodeInstaller;
-  readonly #data: StateClient;
+  readonly #runner: AppRunner;
   readonly #store: StoreComputer;
-  readonly #create: (app: InstalledApp) => AppProcess;
   /** Absent if the launcher was just restarted, so that it can never do that without end. */
   readonly #restart: ((program: string) => void) | undefined;
   readonly #stop: () => void;
@@ -39,9 +36,8 @@ export class Launcher implements LauncherActions {
     files: PageFiles,
     apps: AppInstaller,
     node: NodeInstaller,
-    data: StateClient,
+    runner: AppRunner,
     store: StoreComputer,
-    create: (app: InstalledApp) => AppProcess,
     restart: ((program: string) => void) | undefined,
     stop: () => void,
     log: LogFile,
@@ -51,9 +47,8 @@ export class Launcher implements LauncherActions {
     this.#files = files;
     this.#apps = apps;
     this.#node = node;
-    this.#data = data;
+    this.#runner = runner;
     this.#store = store;
-    this.#create = create;
     this.#restart = restart;
     this.#stop = stop;
     this.#log = log;
@@ -61,6 +56,10 @@ export class Launcher implements LauncherActions {
 
   get busy(): boolean {
     return this.#updating !== undefined;
+  }
+
+  get processes(): ReadonlyMap<string, AppProcess> {
+    return this.#runner.processes;
   }
 
   get store(): string | undefined {
@@ -86,9 +85,6 @@ export class Launcher implements LauncherActions {
   }
 
   stop(): void {
-    for (const process of this.processes.values()) process.stop();
-    this.#store.stop();
-    this.#data.close();
     this.#stop();
   }
 
@@ -103,31 +99,22 @@ export class Launcher implements LauncherActions {
     });
     // Only before any app runs, because it ends what the user is doing. Otherwise the next start uses it.
     if (program !== undefined && this.#restart && this.processes.size === 0) return this.#restart(program);
+    const apps = this.#store.choose(list.apps);
     if (this.processes.size === 0) {
-      this.#apps.clean(list.apps);
+      this.#apps.clean(apps);
       if (program === undefined && problems.length === 0) this.#node.clean(list.node);
     }
-    let store: InstalledApp | undefined;
-    let failed = false;
-    for (const app of list.apps) {
+    for (const app of apps) {
       try {
-        const installed = await this.#apps.install(app);
-        if (installed.storeEntry !== undefined) store = installed;
-        this.#run(installed);
+        this.#runner.run(await this.#apps.install(app, this.#store.folders(app)));
       } catch (error) {
-        failed ||= app.storeTakes !== undefined;
+        // An earlier version keeps running.
         this.#log.line(`${app.name}: ${(error as Error).stack}`);
         problems.push(`${app.name} could not be updated: ${(error as Error).message}`);
       }
     }
-    // A new version of the store that cannot be installed must not end the one that runs.
-    if (!failed) this.#store.use(store, list.apps);
-    const names = new Set(list.apps.map(({ name }) => name));
-    for (const [name, process] of this.processes) {
-      if (names.has(name)) continue;
-      this.processes.delete(name);
-      void process.retire();
-    }
+    this.#runner.keepOnly(new Set(apps.map(({ name }) => name)));
+    this.#store.connect();
     this.problems = problems;
   }
 
@@ -141,12 +128,5 @@ export class Launcher implements LauncherActions {
       this.#log.line(`the launcher is updated to ${launcher.file}`);
     }
     return program;
-  }
-
-  #run(app: InstalledApp): void {
-    const running = this.processes.get(app.name);
-    if (running?.app.folder === app.folder && running.app.version === app.version && running.app.pathUrl === app.pathUrl && running.app.takes.join() === app.takes.join()) return;
-    this.processes.set(app.name, this.#create(app));
-    void running?.retire();
   }
 }

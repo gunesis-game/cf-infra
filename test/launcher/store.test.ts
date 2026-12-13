@@ -9,18 +9,24 @@ import type { PackedApp } from '../../src/packed-app.ts';
 import { Computer } from './computer.ts';
 
 const own = { headers: { 'sec-fetch-site': 'same-origin' } };
-const orders = { 'src/orders.ts': "import type { Stateful } from '../config/stateful.ts';\n\nexport interface Orders extends Stateful<{ product: string }> {}\n" };
+const orders = {
+  'src/orders.ts': "import type { Stateful } from '../config/stateful.ts';\n\nexport interface Orders extends Stateful<{ product: string }> {}\n",
+  'src/saved-orders.ts': "import type { Hydration } from '../config/hydration.ts';\nimport type { Orders } from './orders.ts';\n\nexport interface SavedOrders extends Hydration<Orders> {}\n",
+};
 const app = `import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Context } from '../config/context.ts';
 import type { Mount } from '../config/mount.ts';
 import type { Orders } from './orders.ts';
+import type { SavedOrders } from './saved-orders.ts';
 
 export class App implements Bootstrap {
   readonly #orders: Orders;
+  readonly #saved: SavedOrders;
   readonly #mount: Mount;
 
-  constructor(orders: Orders, mount: Mount) {
+  constructor(orders: Orders, mount: Mount, saved: SavedOrders) {
     this.#orders = orders;
+    this.#saved = saved;
     this.#mount = mount;
   }
 
@@ -30,9 +36,17 @@ export class App implements Bootstrap {
     // The app pretends to be someone else, and asks for data of someone else.
     if (path.endsWith('/lie')) return this.#orders.handle({ ...context, identity: { user: 'root', email: 'root' } });
     if (path.endsWith('/steal')) process.send!({ type: 'ask', id: 99, name: 'Secrets', method: 'GET', url: 'http://x/', headers: [], body: new Uint8Array() });
+    // Continues from what was saved. The rest of the path is for the store of this test.
+    if (path.includes('/saved')) return Response.json((await this.#saved.handle(context)).map(({ id, user, product }) => [id, user, product]));
+    if (path.endsWith('/copied')) return Response.json(await this.#saved.handle({ ...context }));
+    if (path.endsWith('/both')) {
+      const before = (await this.#saved.handle(context)).length;
+      const { status } = await this.#orders.handle(context);
+      return Response.json([before, status, (await this.#saved.handle(context)).length]);
+    }
     // A rule of the app that depends on stored data: only the user who added an item may change it.
     if (path.endsWith('/rule')) {
-      const items = await (await this.#orders.handle({ ...context, request: new Request(new URL('?', context.request.url)) })).json();
+      const items = await this.#saved.handle(context);
       const id = new URL(context.request.url).searchParams.get('id');
       if (items.find((item) => item.id === id)?.user !== context.identity.user) return new Response('only your own', { status: 403 });
       return this.#orders.handle(context);
@@ -43,26 +57,35 @@ export class App implements Bootstrap {
 `;
 /** A store as an author could write it. Counts its instances, so that a test can see when it was started. */
 const store = (version: string): Record<string, string> => ({
-  'src/file-store.ts': `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+  'src/files.ts': "import type { Folder } from '../config/folder.ts';\nimport type { StateStore } from '../config/state-store.ts';\n\nexport interface Files extends StateStore<{ data: Folder; backup: Folder }> {}\n",
+  'src/app.ts': `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Context } from '../config/context.ts';
-import type { StateDescription } from '../config/state-description.ts';
-import type { StateFolders } from '../config/state-folders.ts';
-import type { StateStore } from '../config/state-store.ts';
+import type { Files } from './files.ts';
 
-export class FileStore implements StateStore {
+export class FileStore implements Bootstrap {
+  readonly #files: Files;
   readonly #file: string;
   readonly #lock: string;
 
-  constructor(folders: StateFolders) {
-    this.#file = join(folders.data, 'items.json');
-    this.#lock = join(folders.backup, 'starts.txt');
+  constructor(files: Files) {
+    this.#files = files;
+    this.#file = join(files.needs.data.path, 'items.json');
+    this.#lock = join(files.needs.backup.path, 'starts.txt');
     writeFileSync(this.#lock, '${version} ', { flag: 'a' });
   }
 
-  async handle({ request, identity }: Context, state: StateDescription): Promise<Response> {
+  async handle(context: Context): Promise<Response> {
+    const { request, identity } = context;
+    const state = this.#files.describe(context);
+    if (this.#files.describe({ ...context }) !== undefined) throw new Error('it knows a copy');
+    if (state === undefined) return new Response('a page of the store');
     const items = existsSync(this.#file) ? JSON.parse(readFileSync(this.#file, 'utf8')) : [];
-    const { searchParams } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
+    if (pathname.endsWith('/refused')) return new Response('no', { status: 403 });
+    if (pathname.endsWith('/broken')) return new Response('not JSON');
+    if (pathname.endsWith('/gone')) return new Response('[]', { status: 404 });
     if (searchParams.has('slow')) await new Promise((resolve) => setTimeout(resolve, 1500));
     if (searchParams.has('crash')) process.exit(1);
     if (searchParams.has('large')) return new Response(new Uint8Array(Number(searchParams.get('large'))));
@@ -131,6 +154,15 @@ test('an app reads and writes data on the computer that keeps it', async (t) => 
   assert.equal((await send('orders?crash')).status, 503);
   assert.equal(JSON.parse((await send('orders')).text).length, 2);
   assert.equal(starts(host), 'one one ');
+  // The saved items come back to the code of the app, whatever the request is, which can still be handed over.
+  const saved = [['1', 'owner', 'tea ☕'], ['2', 'owner', 'cake']];
+  for (const [path, method, body] of [['saved'], ['saved?id=1'], ['saved', 'POST', 'x']]) assert.deepEqual(JSON.parse((await send(path, method, body)).text), saved);
+  assert.deepEqual(JSON.parse((await send('both', 'POST', '{"product":"milk"}')).text), [2, 201, 3]);
+  for (const [path, status] of [['saved/refused', 403], ['saved/broken', 503], ['saved/gone', 503], ['copied', 500]] as const) assert.equal((await send(path)).status, status, path);
+  // The pages of the store come from the same instance, which knows that they are not requests for data.
+  await host.enter('store');
+  assert.equal((await host.browser.send(host.url('/notes/', 'store'), own)).text, 'a page of the store');
+  assert.equal(starts(host), 'one one ');
   // An app that asks for data that it did not describe is stopped.
   assert.notEqual((await send('steal')).text, 'an app');
   assert.match(log(host, 'demo'), /a request for data that is not its own/);
@@ -174,6 +206,15 @@ test('replaces the store, and never runs two', async (t) => {
   host.page.files.set(broken.listed.file, 'damaged');
   assert.match(await host.update(), /store could not be updated/);
   assert.equal((await get()).headers['x-version'], 'two');
+  // Another package becomes the store. It starts after the last answer of this one too, and gets the same folders.
+  const last = get('?slow');
+  await wait(300);
+  host.publish([apps[0], await host.app(store('four')['src/app.ts'], 'another', store('four'))]);
+  await host.update();
+  const first = get();
+  assert.equal((await last).headers['x-version'], 'two');
+  assert.equal((await first).headers['x-version'], 'four');
+  assert.equal(starts(host), 'one two four ');
   host.publish([apps[0]]);
   assert.match(await host.update(), /No package keeps data yet/);
   assert.equal((await get()).status, 503);
@@ -192,13 +233,21 @@ test('two computers with different users share the data', async (t) => {
   for (const listed of list.apps) listed.pathUrl = listed.pathUrl.replace(`:${host.port}`, `:${user.port}`);
   list.launcher = { file: '/launcher-user.mjs', sha256: createHash('sha256').update(user.launcher).digest('hex') };
   host.page.files = new Map([...host.page.files, ['/apps.json', JSON.stringify(list)], ['/launcher-user.mjs', user.launcher]]);
-  await user.open();
+  // Only one computer runs the store.
+  const shown = await user.open();
+  assert.ok(shown.includes('app=demo') && !shown.includes('app=store'), shown);
   await user.enter();
   const added = await user.browser.send(user.url('/notes/orders'), { method: 'POST', body: '{"product":"tea"}', ...own });
   assert.deepEqual(JSON.parse(added.text), { id: '1', user: 'u1', product: 'tea', state: description });
   assert.equal((await user.browser.send(user.url('/notes/orders?id=1'), { method: 'DELETE', ...own })).status, 204);
   const seen = await host.browser.send(host.url('/notes/orders'), own);
   assert.equal(JSON.parse(seen.text)[0].user, 'u1');
+  // After a restart, the app goes on where it was.
+  await user.run('--stop');
+  await wait(500);
+  await user.open();
+  await user.enter();
+  assert.deepEqual(JSON.parse((await user.browser.send(user.url('/notes/saved'), own)).text), [['1', 'u1', 'tea']]);
   // Both may ask, but the app only lets the one who added the item through to the store.
   const refused = await host.browser.send(host.url('/notes/rule?id=1'), { method: 'DELETE', ...own });
   assert.deepEqual([refused.status, refused.text], [403, 'only your own']);

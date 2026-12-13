@@ -20,7 +20,7 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 1. **Scan** (`src/registry.ts`): list the npm packages of the organisation that owns this repository, and take the `latest` version of each.
 2. **Skip what is unchanged** (`src/delivery.ts`): the Worker has a variable with a hash of every release and of this repository's sources, and with the version of each app on the page. If nothing changed, only Access and the addresses are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
-4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create and what its constructor takes, and whether the package is the state store. There can be only one: if two packages implement `StateStore`, the run fails, names both and publishes nothing.
+4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create, what its constructor takes, and whether the package is the state store. There can be only one: if two packages take a `StateStore`, the run fails, names both and publishes nothing.
 5. **Pack** (`src/app-packer.ts`): strip types with Node, let V8 find the imports, and put the modules of the app and its dependencies in one file. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app that needs data kept, described by interfaces that extend `Stateful`, is refused after this step if there is no state store.
 6. **Make the page** (`src/site-builder.ts`): the list of apps, their files, the launcher, the bootstrap scripts and the page itself.
 7. **Publish** (`src/page-platform.ts`), only when started by hand: see [below](#publishing).
@@ -63,14 +63,16 @@ The launcher implements the interfaces on the computer of the user, see [Running
 
 | Contract | Implementation |
 | --- | --- |
-| `Bootstrap` | Created on the first request, in a process of its own. Its constructor gets `Mount` if it takes that. |
+| `Bootstrap` | Created on the first request, in a process of its own. Its constructor gets what it takes: `Mount`, and the objects below for its own interfaces. |
 | `Stateful` | Passes the request through the [relay](data-relay.md#the-relay) to the [store](data-relay.md#the-store) of an author, on one computer. Needs a store, see [steps](#steps). |
+| `Hydration` | Asks the store in the same way for all items that the user may see, and returns them to the app |
+| `StateStore` | Only for the store: says which data a request is for, and where [its folders](data-relay.md#the-folders-of-the-store) are |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
 | `Context` | `request`, `identity` and `logger`, made for each request |
 | `Identity` | What the Worker says about the user who signed in to the launcher |
 | `Logger` | A log file on the user's computer; at most 50 messages of 2,000 characters per level and request, after which `enqueue` returns `false` |
 
-Requests outside the path get `404` before the app runs. If the app throws, the browser gets a generic `500` and the error is logged.
+Requests outside the path get `404` before the app runs. If the app throws, the browser gets a generic `500` and the error is logged. If what it throws is that its saved data could not be brought back, the browser gets `403` or `503`.
 
 ## Cost
 
@@ -92,13 +94,13 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 
 ## Is the contract enough?
 
-Assessed for version 0.6.2.
+Assessed for version 0.7.1.
 
 **For an HTTP app with sign-in and logs: yes.** The launcher implements every interface that it uses.
 
 **For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract does not check module formats, or anything in an app's dependencies, so an app can comply and still be refused by the build here. Its author then only learns that after publishing.
 
-**For apps that keep data: yes.** One package keeps the data of all apps, as `StateStore`, and the contract leaves it to this repository where that runs. See [the store](data-relay.md#the-store).
+**For apps that keep data: yes.** One app keeps the data of all apps, because it takes a `StateStore`. `Hydration` brings saved data back to the code of an app. It only brings back what the app saved; keeping that consistent is up to its author. The store is an app too, and the contract leaves it to this repository where that runs. See [the store](data-relay.md#the-store).
 
 **For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, or files too large to keep in memory ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the launcher here.
 

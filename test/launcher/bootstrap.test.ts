@@ -48,9 +48,9 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000 }, as
 
   // The computer that keeps the data. The launcher that runs already takes notice.
   const backup = join(dirname(computer.home), 'my copies');
-  const keeps = await run(...(windows ? ['-StoreHere', '-Backup'] : ['--store-here', '--backup']), backup);
+  const keeps = await run(...(windows ? ['-StoreHere', '-Folder'] : ['--store-here', '--folder']), `backup=${backup}`);
   assert.equal(keeps.failed, false, keeps.text);
-  assert.ok(existsSync(backup));
+  assert.ok(keeps.text.includes(backup), keeps.text);
   const [, key] = /HOST_KEY=([\w-]{43})\s/.exec(keeps.text)!;
   assert.match(await computer.settled(), /This computer keeps the data of the apps/);
   // The same key and folders the next time.

@@ -109,7 +109,7 @@ export class Delivery {
         const { app, problems, compliant } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
         if (!app) return { subject, status: 'not an app', details: [] };
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
-        if (compliant.stateStore !== undefined) stores.push(subject);
+        if (compliant.wiring.stateStore !== undefined) stores.push(subject);
         const packed = this.#packer.pack(root, release, compliant);
         apps.push(packed);
         return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
@@ -121,12 +121,12 @@ export class Delivery {
 
   /** Takes out the apps that keep data, for when there is no store. Returns the names of their packages. */
   #refuseData(apps: PackedApp[], outcomes: Outcome[]): string[] {
-    const refused = apps.filter(({ listed }) => listed.data.length > 0);
+    const refused = apps.filter(({ listed }) => listed.wiring.stateful.length > 0);
     for (const app of refused) {
-      const { package: name, version, data } = app.listed;
+      const { package: name, version, wiring } = app.listed;
       apps.splice(apps.indexOf(app), 1);
       const subject = `${name}@${version}`;
-      const details = [`the app keeps data, in ${data.map((one) => one.name).join(', ')}, but no package implements StateStore`];
+      const details = [`the app keeps data, in ${wiring.stateful.map((data) => data.name).join(', ')}, but no package is the state store`];
       outcomes[outcomes.findLastIndex((outcome) => outcome.subject === subject)] = { subject, status: 'failed', details };
     }
     return refused.map(({ listed }) => listed.package);
@@ -178,7 +178,7 @@ export class Delivery {
   #stateStore(stores: readonly string[]): Outcome[] {
     if (stores.length === 0) return [];
     if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['keeps the data of all apps'] }];
-    return [{ subject: 'state store', status: 'failed', details: ['only one package may implement StateStore, but these all do, so nothing is published until one is left:', ...stores] }];
+    return [{ subject: 'state store', status: 'failed', details: ['only one package may take a StateStore, but these all do, so nothing is published until one is left:', ...stores] }];
   }
 
   #short(packageName: string): string {

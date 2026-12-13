@@ -9,8 +9,8 @@ export class StartPage {
       ...(busy ? ['<p>Getting the apps…</p>'] : []),
       ...(apps.length > 0 ? [`<ul>${apps.map((app) => this.#app(app)).join('')}</ul>`] : busy || problems.length > 0 ? [] : ['<p>There are no apps yet.</p>']),
       ...problems.map((problem) => `<p class="problem">${this.#text(problem)}</p>`),
-      ...(store === undefined ? [] : [`<p class="store">${this.#text(store)}</p>`]),
-      `<footer>${email === undefined ? '' : `<p>Signed in as ${this.#text(email)}</p>`}`,
+      ...(store === undefined ? [] : [`<p>${this.#text(store)}</p>`]),
+      `<footer><p>Signed in as ${this.#text(email)}</p>`,
       '<form method="post" action="/update"><button>Look for updates</button></form>',
       '<form method="post" action="/stop"><button>Stop</button></form></footer>',
     ].join('\n'));

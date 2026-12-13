@@ -34,9 +34,10 @@ export class App implements Bootstrap {
   /** An app that needs data kept. */
   readonly statefulApp = `import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Greetings } from './greetings.ts';
+import type { SavedGreetings } from './saved-greetings.ts';
 
 export class App implements Bootstrap {
-  constructor(greetings: Greetings) {}
+  constructor(greetings: Greetings, savedGreetings: SavedGreetings) {}
   async handle(): Promise<Response> { return new Response(); }
 }
 `;
@@ -44,16 +45,25 @@ export class App implements Bootstrap {
 
 export interface Greetings extends Stateful<{ text: string }> {}
 `;
+  readonly hydrationInterface = `import type { Hydration } from '../config/hydration.ts';
+import type { Greetings } from './greetings.ts';
 
-  readonly store = `import type { Context } from '../config/context.ts';
-import type { StateDescription } from '../config/state-description.ts';
-import type { StateFolders } from '../config/state-folders.ts';
+export interface SavedGreetings extends Hydration<Greetings> {}
+`;
+
+  /** The app that keeps the data of all apps. */
+  readonly storeApp = `import type { Bootstrap } from '../config/bootstrap.ts';
+import type { Files } from './files.ts';
+
+export class App implements Bootstrap {
+  constructor(files: Files) {}
+  async handle(): Promise<Response> { return new Response(); }
+}
+`;
+  readonly storeInterface = `import type { Folder } from '../config/folder.ts';
 import type { StateStore } from '../config/state-store.ts';
 
-export class FileStore implements StateStore {
-  constructor(folders: StateFolders) {}
-  async handle(context: Context, state: StateDescription): Promise<Response> { return new Response(); }
-}
+export interface Files extends StateStore<{ data: Folder; backup: Folder }> {}
 `;
 
   constructor(test: TestContext) {
@@ -94,12 +104,12 @@ export class FileStore implements StateStore {
 
   /** An installation folder with the app that keeps data. */
   async installedStateful(name?: string): Promise<{ root: string; packageDir: string }> {
-    return this.installed(this.statefulApp, name, { 'src/greetings.ts': this.statefulInterface });
+    return this.installed(this.statefulApp, name, { 'src/greetings.ts': this.statefulInterface, 'src/saved-greetings.ts': this.hydrationInterface });
   }
 
   /** An installation folder with the package that keeps the data of all apps. */
   async installedStore(name?: string): Promise<{ root: string; packageDir: string }> {
-    return this.installed(undefined, name, { 'src/file-store.ts': this.store });
+    return this.installed(this.storeApp, name, { 'src/files.ts': this.storeInterface });
   }
 
   manifest(dir: string, change: (manifest: Record<string, any>) => void): void {

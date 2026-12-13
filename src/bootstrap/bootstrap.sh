@@ -4,7 +4,8 @@
 #   sh ~/Downloads/bootstrap.sh
 #
 # Run it again to start the apps after the computer was off. Add --remove to remove everything.
-# On the one computer that keeps the data of all apps, add --store-here once. --backup and a folder can follow, for the copies.
+# On the one computer that keeps the data of all apps, add --store-here once. --store-here --folder name=path puts one
+# of the folders of the app that keeps it somewhere else, such as on another disk.
 set -eu
 umask 077
 
@@ -64,7 +65,7 @@ case "${1:-}" in
   '' | --store-here) ;;
   *) fail "\"$1\" is not an option. There are only --remove and --store-here." ;;
 esac
-if [ -n "${2:-}" ] && { [ "$2" != --backup ] || [ -z "${3:-}" ]; }; then fail 'after --store-here, there can only be --backup and a folder.'; fi
+if [ -n "${2:-}" ] && { [ "$2" != --folder ] || [ -z "${3:-}" ]; }; then fail 'after --store-here, there can only be --folder name=path.'; fi
 
 [ -n "$node" ] || install_node
 # The launcher updates itself, so one that is there is never older than the one in this script.

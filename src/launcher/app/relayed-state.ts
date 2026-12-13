@@ -12,7 +12,7 @@ export class RelayedState implements Stateful<unknown> {
     this.#requests = requests;
   }
 
-  handle(context: Context): Promise<Response> {
-    return this.#requests.ask(this.#name, context);
+  handle({ request }: Context): Promise<Response> {
+    return this.#requests.ask(this.#name, request);
   }
 }

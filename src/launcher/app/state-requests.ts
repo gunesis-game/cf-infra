@@ -1,4 +1,3 @@
-import type { Context } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/context.ts';
 import type { FromApp } from './from-app.ts';
 import type { ToApp } from './to-app.ts';
 
@@ -13,8 +12,8 @@ export class StateRequests {
     this.#send = send;
   }
 
-  /** Does not use `context.identity`, because the relay says who the user is. */
-  async ask(name: string, { request }: Context): Promise<Response> {
+  /** Takes the name of the interface that describes the data. Does not say who the user is, because the relay does. */
+  async ask(name: string, request: Request): Promise<Response> {
     const body = new Uint8Array(await request.arrayBuffer());
     const id = ++this.#count;
     const answer = await new Promise<ToApp & { type: 'told' }>((resolve) => {

@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Identity } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/identity.ts';
-import type { AppProcess } from './app-process.ts';
 import type { BrowserKeys } from './browser-keys.ts';
+import type { InstalledApp } from './installed-app.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
 import type { SignIn } from './sign-in.ts';
@@ -83,7 +83,7 @@ export class LocalServer {
     const name = host.endsWith(`.localhost:${this.#port}`) ? host.slice(0, host.indexOf('.')) : '';
     const app = actions.processes.get(name);
     if (app === undefined || host !== `${name}.localhost:${this.#port}`) return this.#message(response, 404, 'There is no such app.', { href: `${this.origin}/`, label: 'All apps' });
-    return this.#app(request, response, url, app);
+    return this.#app(request, response, url, app.app, actions);
   }
 
   async #own(request: IncomingMessage, response: ServerResponse, url: URL, actions: LauncherActions): Promise<void> {
@@ -110,7 +110,7 @@ export class LocalServer {
   async #start(response: ServerResponse, { busy, problems, store, processes }: LauncherActions): Promise<void> {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
-    const apps = [...processes.values()].map(({ app }) => app);
+    const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);
     this.#html(response, 200, this.#page.show({ email: identity.email, busy, apps, problems, store }));
   }
 
@@ -131,14 +131,14 @@ export class LocalServer {
     this.#redirect(response, target?.origin === url.origin ? target.href : url.origin);
   }
 
-  async #app(request: IncomingMessage, response: ServerResponse, url: URL, process: AppProcess): Promise<void> {
+  async #app(request: IncomingMessage, response: ServerResponse, url: URL, app: InstalledApp, { processes }: LauncherActions): Promise<void> {
     if (url.pathname === this.#enterPath) return this.#enter(response, url, url.searchParams.get('to') ?? '/');
     if (!this.#allowed(request, url)) {
       if (!this.#visit(request)) return this.#message(response, 403, 'Open the app from the list of apps.');
       // The launcher's own page knows whether this is the right browser.
-      return this.#redirect(response, `${this.origin}/open?${new URLSearchParams({ app: process.app.name, to: `${url.pathname}${url.search}` })}`);
+      return this.#redirect(response, `${this.origin}/open?${new URLSearchParams({ app: app.name, to: `${url.pathname}${url.search}` })}`);
     }
-    if (!url.pathname.startsWith(new URL(process.app.pathUrl).pathname)) return this.#message(response, 404, 'There is nothing here.');
+    if (!url.pathname.startsWith(new URL(app.pathUrl).pathname)) return this.#message(response, 404, 'There is nothing here.');
     let identity: Identity | undefined;
     try {
       identity = await this.#signIn.identity();
@@ -156,6 +156,9 @@ export class LocalServer {
     for (let index = 0; index < request.rawHeaders.length; index += 2) headers.push([request.rawHeaders[index], request.rawHeaders[index + 1]]);
     const cookies = this.#keys.without(request.headers.cookie);
     const method = request.method ?? 'GET';
+    // Only now, because a new version can have taken its place since the request came.
+    const process = processes.get(app.name);
+    if (process === undefined) return this.#message(response, 404, 'There is no such app.', { href: `${this.origin}/`, label: 'All apps' });
     await process.handle({
       method,
       url: url.href,

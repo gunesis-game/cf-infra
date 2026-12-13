@@ -1,4 +1,4 @@
-import type { ListedData } from './listed-data.ts';
+import type { AppWiring } from './app-wiring.ts';
 
 /** One app in the list on the page. */
 export interface ListedApp {
@@ -12,9 +12,5 @@ export interface ListedApp {
   readonly sha256: string;
   /** The real address of the app, which its `Mount` gets. */
   readonly pathUrl: string;
-  /** What the constructor of its Bootstrap class takes, in that order. */
-  readonly takes: string[];
-  readonly data: readonly ListedData[];
-  /** What the constructor of its StateStore class takes. Absent if the package is not the store. */
-  readonly storeTakes?: string[];
+  readonly wiring: AppWiring;
 }

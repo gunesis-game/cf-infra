@@ -1,19 +1,22 @@
 import type { Bootstrap } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/bootstrap.ts';
-import type { StateStore } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-store.ts';
-import { RequestLogger } from './request-logger.ts';
 import type { FromApp } from './from-app.ts';
+import type { KnownContexts } from './known-contexts.ts';
+import { RequestLogger } from './request-logger.ts';
+import { StateUnavailable } from './state-unavailable.ts';
 import type { ToApp } from './to-app.ts';
 
-/** The contract's side of the launcher, in the process of one app or of the store: turns a message into a call to its class. */
+/** The contract's side of the launcher, in the process of one app: turns a message into a call to its class. */
 export class AppHost {
-  readonly #create: () => Bootstrap | StateStore;
+  readonly #create: () => Bootstrap;
+  readonly #contexts: KnownContexts;
   readonly #send: (message: FromApp) => void;
   readonly #cancels = new Map<number, AbortController>();
   readonly #waiting = new Map<number, () => void>();
-  #app: Bootstrap | StateStore | undefined;
+  #app: Bootstrap | undefined;
 
-  constructor(create: () => Bootstrap | StateStore, send: (message: FromApp) => void) {
+  constructor(create: () => Bootstrap, contexts: KnownContexts, send: (message: FromApp) => void) {
     this.#create = create;
+    this.#contexts = contexts;
     this.#send = send;
   }
 
@@ -34,12 +37,13 @@ export class AppHost {
       // Created on the first request, so that a failing constructor is logged.
       this.#app ??= this.#create();
       const context = { request, identity: Object.freeze({ ...identity }), logger };
-      response = await (state === undefined ? (this.#app as Bootstrap).handle(context) : this.#app.handle(context, state));
+      this.#contexts.add(context, state);
+      response = await this.#app.handle(context);
       if (!(response instanceof Response)) throw new TypeError('handle() did not return a Response');
       if (response.bodyUsed) throw new TypeError('the body of the Response was already read');
     } catch (error) {
       fail(error);
-      response = new Response('Internal Server Error', { status: 500 });
+      response = error instanceof StateUnavailable ? new Response(error.message, { status: error.status }) : new Response('Internal Server Error', { status: 500 });
     }
     try {
       await this.#answer(id, response, cancel.signal);

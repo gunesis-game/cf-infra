@@ -1,7 +1,5 @@
 import { fork } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
-import type { StateFolders } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-folders.ts';
 import type { AnswerTarget } from './answer-target.ts';
 import type { AppAnswer } from './app-answer.ts';
 import type { FromApp } from './app/from-app.ts';
@@ -11,8 +9,8 @@ import type { LogFile } from './log-file.ts';
 import type { StateClient } from './state-client.ts';
 
 /**
- * Runs one app in a process of its own, which can read the files of the app and nothing else.
- * Also runs the store in this way, which can use its two folders as well.
+ * Runs one app in a process of its own, which can read the files of the app, use the folders that it needs, and
+ * nothing else.
  * The process starts with the first request, and starts again after it stopped.
  */
 export class AppProcess {
@@ -20,7 +18,8 @@ export class AppProcess {
   readonly #codeDir: string;
   readonly #main: string;
   readonly #log: LogFile;
-  readonly #data: StateClient | StateFolders;
+  readonly #data: StateClient;
+  readonly #after: Promise<void>;
   readonly #answers = new Map<number, AppAnswer>();
   readonly #startLimit = 30_000;
   #process: Promise<ChildProcess> | undefined;
@@ -30,14 +29,15 @@ export class AppProcess {
 
   /**
    * Takes the folder with the launcher's own modules, and the one in it that starts an app.
-   * With a `StateClient`, this runs the Bootstrap class of the package, and with `StateFolders` its StateStore class.
+   * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, data: StateClient | StateFolders) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, data: StateClient, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
     this.#data = data;
+    this.#after = after;
   }
 
   /** Resolves when the browser has the whole answer. */
@@ -58,13 +58,17 @@ export class AppProcess {
     }
   }
 
-  /** Stops the process after the requests that it is working on. Resolves when it has ended. */
-  retire(): Promise<void> {
+  /** Stops the process after the requests that it is working on. Resolves when it has ended. It gets no more requests. */
+  async retire(): Promise<void> {
     this.#retired = true;
-    const ended = new Promise<void>((resolve) => this.#running ? this.#running.once('close', () => resolve()) : resolve());
+    // If requests wait for this too, they came first, so the process has started when this goes on.
+    await this.#after;
+    const running = this.#running;
+    if (running === undefined) return;
+    const ended = new Promise<void>((resolve) => running.once('close', () => resolve()));
     if (this.#answers.size === 0) this.stop();
     else setTimeout(() => this.stop(), 60_000).unref();
-    return ended;
+    await ended;
   }
 
   stop(): void {
@@ -72,13 +76,11 @@ export class AppProcess {
   }
 
   #start(): Promise<ChildProcess> {
-    this.#process ??= new Promise((resolve, reject) => {
-      const { folder, pathUrl, name } = this.app;
-      const folders = 'ask' in this.#data ? undefined : this.#data;
-      const [entry, takes] = folders === undefined ? [this.app.entry, this.app.takes] : [this.app.storeEntry!, this.app.storeTakes!];
-      const allowed = [folder, this.#codeDir, ...Object.values(folders ?? {})].map((path) => `--allow-fs-read=${path}`);
-      for (const path of Object.values(folders ?? {})) allowed.push(`--allow-fs-write=${path}`);
-      const child = fork(this.#main, [pathToFileURL(entry).href, pathUrl, takes.join(), JSON.stringify(folders ?? null)], {
+    this.#process ??= this.#after.then(() => new Promise((resolve, reject) => {
+      const { folder, folders, name } = this.app;
+      const allowed = [folder, this.#codeDir, ...Object.values(folders)].map((path) => `--allow-fs-read=${path}`);
+      for (const path of Object.values(folders)) allowed.push(`--allow-fs-write=${path}`);
+      const child = fork(this.#main, {
         cwd: folder,
         // The user's environment can have secrets. Windows adds a few values of its own, such as the name of the user.
         env: {},
@@ -88,6 +90,7 @@ export class AppProcess {
         windowsHide: true,
       } as Parameters<typeof fork>[2]);
       this.#running = child;
+      this.#tell({ type: 'start', app: this.app });
       const late = setTimeout(() => child.kill('SIGKILL'), this.#startLimit);
       for (const stream of [child.stdout, child.stderr]) stream?.on('data', (text) => this.#log.write(text));
       child.on('error', (error) => this.#log.line(`${name}: ${error.message}`));
@@ -114,7 +117,7 @@ export class AppProcess {
         reject(new Error(`${name} does not start`));
         for (const answer of this.#answers.values()) this.#break(answer);
       });
-    });
+    }));
     return this.#process;
   }
 
@@ -142,7 +145,7 @@ export class AppProcess {
 
   /** The name of the app is not from the message, so an app only gets its own data. */
   #ask({ id, name, method, url, headers, body }: FromApp & { type: 'ask' }): void {
-    if (!('ask' in this.#data) || !this.app.data.some((data) => data.name === name) || !(body instanceof Uint8Array)) throw new Error('a request for data that is not its own');
+    if (!this.app.wiring.stateful.some((data) => data.name === name) || !(body instanceof Uint8Array)) throw new Error('a request for data that is not its own');
     const { package: app, version } = this.app;
     void this.#data.ask({ app, version, name, method, url, headers }, body).then((answer) => this.#tell({ type: 'told', id, ...answer }));
   }

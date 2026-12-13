@@ -66,7 +66,7 @@ test('a declared path can never change the host', async (t) => {
 test('refuses an app that keeps data if there is no store, also in a dry run', async (t) => {
   for (const dryRun of [false, true]) {
     assert.deepEqual((await new DeliveryRun(t, { demo: '1.0.0', stateful: '1.0.0' }, dryRun).run())[1], {
-      subject: '@gunesis-game/stateful@1.0.0', status: 'failed', details: ['the app keeps data, in Greetings, but no package implements StateStore'],
+      subject: '@gunesis-game/stateful@1.0.0', status: 'failed', details: ['the app keeps data, in Greetings, but no package is the state store'],
     });
   }
 });
@@ -79,7 +79,7 @@ test('publishes an app that keeps data together with the store, whichever comes 
     assert.deepEqual(delivery.brief(outcomes).slice(-2), [`${store}@1.0.0: state store`, 'page: published']);
     assert.deepEqual(delivery.apps().toSorted(), [`${store}@1.0.0`, 'stateful@1.0.0'].toSorted());
     const { apps } = JSON.parse(delivery.cloudflare.latest.files.get('/apps.json')!.content);
-    assert.deepEqual(apps.find(({ name }) => name === 'stateful').data.map(({ name }) => name), ['Greetings']);
+    assert.deepEqual(apps.find(({ name }) => name === 'stateful').wiring.stateful.map(({ name }) => name), ['Greetings']);
     assert.deepEqual(await delivery.statuses(), ['page: up to date', `${store}@1.0.0: state store`]);
   }
 });
