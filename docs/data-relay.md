@@ -1,12 +1,12 @@
 # Running apps on users' computers, and keeping their data
 
-**Status: proposal, nothing built.** The owner agreed on 2026-12-13 that apps run in Node.js on each user's computer, that a script which they download after signing in installs it, that apps are downloaded from our own page, and that phones and tablets are not supported. The [decisions](#decisions-for-the-owner) below are still open. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. This design does not open [cost admission](cost-admission.md).
+**Status: proposal, nothing built.** The owner agreed on 2026-12-13 that apps run in Node.js on each user's computer, that a script which downloads by itself after signing in installs and starts them, that apps are downloaded from our own page, and that phones and tablets are not supported. The [decisions](#decisions-for-the-owner) below are still open. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. This design does not open [cost admission](cost-admission.md).
 
 ## The idea
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
-| **The page** | Cloudflare, static files | Offers the install script, and holds the list of apps and their files |
+| **The page** | Cloudflare, static files | Starts the download of the bootstrap script, and holds the list of apps and their files |
 | **The launcher** | The computer of each user | Our program. Signs the user in, downloads the apps and runs them in Node.js |
 | **The relay** | Cloudflare | Passes messages on. Keeps no data and runs no app code |
 | **The store** | One computer of the owner | Our program. Keeps the data of every app |
@@ -34,29 +34,41 @@ No browser runs Node.js itself, only imitations or parts of it:
 | Nodepod | Imitates Node's modules. |
 | A service worker of ours | Has no Node built-ins, so it would have to refuse apps that comply with the contract. |
 
-## Installing
+## Installing and starting
 
-1. Ann opens the page and signs in with Google.
-2. She downloads the install script: `install.ps1` for Windows or `install.sh` for Linux.
-3. She runs it. The page shows the line for that. It needs no administrator rights.
+One script does both: `bootstrap.ps1` for Windows, `bootstrap.sh` for Linux.
+
+1. Ann opens our address and signs in with Google.
+2. The page starts the download of the script for her system at once. It also shows the line to run it, and a link for when the download does not start or the system was guessed wrong.
+3. Ann runs the script. It needs no administrator rights.
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\install.ps1"
+   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1"
    ```
 
    ```sh
-   sh ~/Downloads/install.sh
+   sh ~/Downloads/bootstrap.sh
    ```
 
-4. The script downloads Node.js from nodejs.org into a folder of our own, and checks it against the hash in the script. It does not touch a Node.js that is already installed.
-5. The script contains the launcher. It saves the launcher in the same folder, adds a shortcut to start it, and starts it.
-6. The launcher opens Ann's browser to sign in, and receives its own token.
+4. The script does only what is still needed:
 
-- **The script is a static file behind Access**, like everything else on the page. Ann's browser is signed in already, so the download needs nothing extra.
+   | Step | Skipped when |
+   | --- | --- |
+   | Download Node.js from nodejs.org into a folder of our own, and check it against the hash in the script | our folder has a working Node.js |
+   | Save the launcher, which is inside the script, in the same folder | our folder has a launcher of the same or a newer version |
+   | Start the launcher | it is already running |
+
+5. The launcher opens Ann's browser to sign in, unless it still has a valid token. It then downloads new versions of the apps, starts them, and opens a page that lists them, or the app itself if there is only one.
+
+Ann keeps the script, and runs it again whenever she wants to start the apps. An old copy keeps working, because the launcher updates itself, Node.js and the apps from the list on the page.
+
+- **The page and the scripts are static files behind Access.** Ann's browser is signed in already, so the download needs nothing extra, and it costs no Worker request.
 - **No token in the script.** It is the same file for everyone, and anyone who got a copy would still have to sign in.
+- **Unfinished installs:** the script downloads to a temporary name and renames it after the check, so that an interrupted install is not taken for a finished one.
+- **An existing Node.js** on the computer is neither used nor changed.
 - **Windows does not run scripts by default**, also not with **Run with PowerShell** in the File Explorer. `-ExecutionPolicy Bypass` allows this one script and changes no setting. A company can forbid it with a group policy.
 - **Smart App Control**, if it is on, stops a downloaded `.ps1` file that is opened from the File Explorer, until the user removes the mark that Windows puts on downloads.
-- A second script removes everything again.
+- **Removing everything:** the same script with `-Remove` on Windows or `--remove` on Linux.
 
 ### The Node.js version
 
@@ -203,7 +215,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 ## Order of work after the decisions
 
 1. Answer the questions above.
-2. Build the launcher, the install scripts and the build for Node.js, for apps without data.
+2. Build the launcher, the bootstrap scripts and the build for Node.js, for apps without data.
 3. Build the relay and the store, with backup and restore.
 4. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
 
