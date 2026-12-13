@@ -20,7 +20,7 @@ Everything is, or will be, under the domain `gunesis.net`:
 | Address | For | Who may sign in |
 | --- | --- | --- |
 | `apps.gunesis.net` | the page, the apps and the relay | everyone in `ACCESS_USER_EMAILS` |
-| `store.gunesis.net` | the program that keeps the data | only the address in `ACCESS_STORE_OWNER_EMAIL` |
+| `store.gunesis.net` | the connection of the store, the package that keeps the data | only the address in `ACCESS_STORE_OWNER_EMAIL` |
 
 Nothing answers at these addresses yet. The delivery code still follows an older design, which the [approved one](docs/data-relay.md) replaces. Once cost admission exists, that older **Deliver** would create for each app named `@gunesis-game/<app>`, if missing:
 
