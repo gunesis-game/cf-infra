@@ -8,7 +8,8 @@
     "pnpm": ">=12 <13"
   },
   "scripts": {
-    "test": "node --experimental-vm-modules --experimental-import-meta-resolve --conditions=workerd --conditions=worker --test \"test/*.test.ts\" \"scripts/test/*.test.ts\"",
+    "test": "node --experimental-vm-modules --experimental-import-meta-resolve --conditions=workerd --conditions=worker --test \"test/*.test.ts\" \"scripts/test/*.test.ts\" && pnpm run test:launcher",
+    "test:launcher": "node --experimental-vm-modules --experimental-import-meta-resolve --test \"test/launcher/*.test.ts\"",
     "deliver": "node --experimental-vm-modules --experimental-import-meta-resolve --conditions=workerd --conditions=worker deliver.ts",
     "check:toolchain": "node scripts/check-toolchain.ts"
   },

@@ -79,8 +79,9 @@ export class FileStore implements StateStore {
   /** An installation folder with the app and one dependency. Returns the folder and the app's own folder in it. */
   async installed(source: string = this.app, name = '@gunesis-game/demo', files: Record<string, string> = {}): Promise<{ root: string; packageDir: string }> {
     const root = this.dir({
-      'node_modules/@gunesis-game/lib/package.json': '{"name":"@gunesis-game/lib","type":"module","exports":{"workerd":"./worker.js","default":"./node.cjs"}}',
+      'node_modules/@gunesis-game/lib/package.json': '{"name":"@gunesis-game/lib","type":"module","exports":{"workerd":"./worker.js","node":"./node.js","default":"./other.cjs"}}',
       'node_modules/@gunesis-game/lib/worker.js': "export { suffix } from './suffix.js';\n",
+      'node_modules/@gunesis-game/lib/node.js': "export { suffix } from './suffix.js';\n",
       'node_modules/@gunesis-game/lib/suffix.js': "export const suffix = '!';\n",
       [`node_modules/${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', cfInfra: this.declaration }),
       [`node_modules/${name}/src/app.ts`]: source,

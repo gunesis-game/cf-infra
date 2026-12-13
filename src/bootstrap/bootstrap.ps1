@@ -1,0 +1,75 @@
+# Installs and starts the apps, for this user only. Needs no administrator rights.
+#
+#   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1"
+#
+# Run it again to start the apps after the computer was off. Add -Remove to remove everything.
+param([switch]$Remove)
+
+$ErrorActionPreference = 'Stop'
+# Showing the progress makes downloads much slower in Windows PowerShell.
+$ProgressPreference = 'SilentlyContinue'
+
+$folder = Join-Path $env:LOCALAPPDATA 'cf-infra'
+$nodes = Join-Path $folder 'node'
+$current = Join-Path $nodes 'current'
+$launcher = Join-Path $folder 'launcher.mjs'
+
+# Returns the path of a Node.js that was installed here and works.
+function Find-OwnNode {
+  if (-not (Test-Path -LiteralPath $current)) { return $null }
+  $version = ([IO.File]::ReadAllText($current)).Trim()
+  $program = Join-Path (Join-Path $nodes $version) 'node.exe'
+  if (-not (Test-Path -LiteralPath $program)) { return $null }
+  try { if ((& $program --version) -eq "v$version") { return $program } } catch { }
+  return $null
+}
+
+function Install-OwnNode {
+  $version = '@@NODE_VERSION@@'
+  $processor = $env:PROCESSOR_ARCHITECTURE
+  if ($env:PROCESSOR_ARCHITEW6432) { $processor = $env:PROCESSOR_ARCHITEW6432 }
+  if ($processor -eq 'AMD64') { $system = 'win-x64'; $expected = '@@SHA256_WIN_X64@@' }
+  elseif ($processor -eq 'ARM64') { $system = 'win-arm64'; $expected = '@@SHA256_WIN_ARM64@@' }
+  else { throw "The apps do not run on this computer, because it has a $processor processor." }
+
+  Write-Host "Downloading Node.js $version (about 100 MB)..."
+  $target = Join-Path $nodes $version
+  New-Item -ItemType Directory -Force -Path $target | Out-Null
+  $unfinished = Join-Path $target "node.$PID.unfinished"
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/v$version/$system/node.exe" -OutFile $unfinished
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $unfinished).Hash -ne $expected) { throw 'The download of Node.js is damaged. Run this again.' }
+    $program = Join-Path $target 'node.exe'
+    Move-Item -Force -LiteralPath $unfinished -Destination $program
+  } finally {
+    if (Test-Path -LiteralPath $unfinished) { Remove-Item -Force -LiteralPath $unfinished }
+  }
+  [IO.File]::WriteAllText($current, $version)
+  return $program
+}
+
+try {
+  $node = Find-OwnNode
+  if ($Remove) {
+    if ($node -and (Test-Path -LiteralPath $launcher)) { & $node $launcher --stop }
+    for ($try = 1; Test-Path -LiteralPath $folder; $try++) {
+      # Windows keeps a program until it has really stopped.
+      try { Remove-Item -Recurse -Force -LiteralPath $folder } catch { if ($try -ge 10) { throw }; Start-Sleep -Seconds 1 }
+    }
+    Write-Host 'Everything is removed.'
+    exit 0
+  }
+  if (-not $node) { $node = Install-OwnNode }
+  # The launcher updates itself, so one that is there is never older than the one in this script.
+  if (-not (Test-Path -LiteralPath $launcher)) {
+    $unfinished = "$launcher.$PID.unfinished"
+    [IO.File]::WriteAllBytes($unfinished, [Convert]::FromBase64String('@@LAUNCHER@@'))
+    Move-Item -Force -LiteralPath $unfinished -Destination $launcher
+  }
+  & $node $launcher
+  exit $LASTEXITCODE
+} catch {
+  Write-Host "This did not work: $_" -ForegroundColor Red
+  exit 1
+}

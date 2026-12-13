@@ -1,0 +1,2 @@
+# Linux does not run a script with Windows line endings.
+src/bootstrap/bootstrap.sh text eol=lf

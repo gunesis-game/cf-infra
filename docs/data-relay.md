@@ -1,6 +1,6 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, nothing built.** That includes the [decisions](#decisions-of-the-owner) below. Changed the same day: the store is the package of an author, not part of cf-infra. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. The approval does not open [cost admission](cost-admission.md).
+**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts and the packing of apps exist and are tested, for apps that keep no data. Nothing publishes them yet, and there is no page and no relay, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below. Changed the same day: the store is the package of an author, not part of cf-infra. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. The approval does not open [cost admission](cost-admission.md).
 
 ## The idea
 
@@ -57,10 +57,10 @@ One script does both: `bootstrap.ps1` for Windows, `bootstrap.sh` for Linux.
    | Step | Skipped when |
    | --- | --- |
    | Download Node.js from nodejs.org into a folder of our own, and check it against the hash in the script | our folder has a working Node.js |
-   | Save the launcher, which is inside the script, in the same folder | our folder has a launcher of the same or a newer version |
+   | Save the launcher, which is inside the script, in the same folder | our folder has a launcher. It updates itself, so it is never older than the one in the script |
    | Start the launcher | it is already running |
 
-5. The launcher opens Ann's browser to sign in, unless it still has a valid token. It then downloads new versions of the apps, starts them, and opens a page that lists them, or the app itself if there is only one.
+5. The launcher runs in the background. It opens a page of its own in Ann's browser, at `127.0.0.1`, which goes to the sign-in unless the launcher still has a valid token. It then downloads new versions of the apps, and the page lists them. The page also has buttons to look for updates and to stop.
 
 Ann keeps the script, and runs it again whenever she wants to start the apps. An old copy keeps working, because the launcher updates itself, Node.js and the apps from the list on the page.
 
@@ -76,7 +76,8 @@ Ann keeps the script, and runs it again whenever she wants to start the apps. An
 
 - The contract sets the major version, in `engines` of the contract package.
 - This repository pins the exact release and its hash for each system. It must be an LTS release.
-- The launcher installs a newly pinned release next to the old one, and uses it from the next start. Node 26 had five security releases between June and December 2026, so a pinned version must not be left to age.
+- The pin is in `src/node-release.json`, with the hashes that nodejs.org publishes.
+- The launcher installs a newly pinned release next to the old one. If it finds one, or a new launcher, before any app runs, it restarts itself at once. Otherwise the next start uses it. Node 26 had five security releases between June and December 2026, so a pinned version must not be left to age.
 
 ## Signing in
 
@@ -84,7 +85,7 @@ Access has **Managed OAuth** for programs that are not browsers. The launcher us
 
 - The access token lasts 15 minutes and is renewed without asking. Access checks the policy again each time, so someone who is removed from the list is signed out within 15 minutes.
 - The user signs in again after two weeks.
-- The token tells the launcher nothing about the user. Our Worker reads the signed `Cf-Access-Jwt-Assertion` header that Access adds, checks its signature, audience and expiry, and tells the launcher the user ID and email.
+- The token tells the launcher nothing about the user. Our Worker reads the signed `Cf-Access-Jwt-Assertion` header that Access adds, checks its signature, audience and expiry, and tells the launcher the user ID and email, as `{ user, email }` at `/identity`. The launcher asks that once for every access token, so at most about four times an hour, and only while apps are used.
 - The launcher keeps the renewal token in a file that only this user of the computer can read. Apps never get it.
 
 ## How apps get to the computer
@@ -92,26 +93,27 @@ Access has **Managed OAuth** for programs that are not browsers. The launcher us
 Our workflow publishes, and only the launcher downloads:
 
 1. The workflow takes the package from GitHub Packages, installs its dependencies without running scripts, and checks it, as it does today.
-2. It strips the types and puts the modules of the app and its dependencies into **one file**. This collects modules as today's build does, for Node.js instead of Workers. No bundler is needed, because the launcher unpacks the modules.
-3. It uploads that file as a static file on the page, next to the list:
+2. It strips the types (`src/app-packer.ts`) and puts the modules of the app and its dependencies into **one file**. This collects modules as today's build does, for Node.js instead of Workers. No bundler is needed, because the launcher unpacks the modules.
+3. It uploads that file as a static file on the page, next to the list (`src/site-builder.ts`):
 
 ```json
 {
   "node": { "version": "26.15.0", "sha256": { "win-x64": "…", "linux-x64": "…" } },
-  "launcher": { "file": "/launcher-12.js", "sha256": "…" },
+  "launcher": { "file": "/launcher-4f1c….mjs", "sha256": "…" },
   "apps": [
     {
       "name": "lobby",
       "version": "1.4.0",
-      "file": "/apps/lobby-1.4.0.json",
+      "file": "/apps/lobby-9b2e….json",
       "sha256": "…",
-      "pathUrl": "http://lobby.localhost:4100/lobby/"
+      "pathUrl": "http://lobby.localhost:4100/lobby/",
+      "takes": ["Mount"]
     }
   ]
 }
 ```
 
-The list also has what `wiring` says about each app: its class, what its constructor takes, the `fields` of its data, and which package is the store.
+`takes` is what its constructor takes, from `wiring`. For apps that keep data, the list will also need the `fields` of that data, and which package is the store.
 
 4. The launcher requests the list when it starts, and once a day while it runs. It downloads what is new, checks the hash, and unpacks it into its own folder. It refuses module names that lead out of that folder.
 
@@ -122,12 +124,13 @@ The list also has what `wiring` says about each app: its class, what its constru
 
 ## Running an app
 
-- Each app runs in a process of its own. The launcher has the local web server and the token, and only passes requests and answers to the app.
+- Each app runs in a process of its own, which starts with the first request and starts again if the app stops it. The launcher has the local web server and the token, and only passes requests and answers to the app.
 - **Address:** `http://<app>.localhost:<port>` followed by the declared path. The port is the same on every computer, because the contract says that `Mount` is decided at delivery and is the same for every instance. If another program uses that port, the launcher says so and stops.
-- The server listens on `127.0.0.1` only. It refuses requests with another `Host`, and requests without a secret cookie that the launcher gives the user's browser. Otherwise other websites, and other users of the same computer, could use the apps as Ann. The app does not see the cookie.
+- The server listens on this computer only, at `127.0.0.1` and `::1`. Browsers can try the second one first, so nobody else may have it. It refuses requests with another `Host`, and requests without a secret cookie that the launcher gives the user's browser. Otherwise other websites, and other users of the same computer, could use the apps as Ann. The app does not see the cookie. Every app has a cookie of its own, which ends when the launcher stops. Browsers also say which site makes a request, and the launcher refuses those that another site makes, so one app cannot use another.
+- A request of more than 16 MiB gets `413`. An answer can have any size, and goes to the browser while the app makes it.
 - **Node's permission model** limits each app to reading its own folder. Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
 - If no answer comes from the store within 10 seconds, `handle` answers `503`. The item may have been saved anyway. The launcher does not try again, because that could add an item twice.
-- Log messages go to a file on the user's computer. The owner does not see them.
+- Log messages go to a file per app on the user's computer, of at most 5 MiB, and one older file. The owner does not see them.
 
 ## The relay
 
@@ -229,7 +232,7 @@ The documentation that was read does not settle these, and the design depends on
 - whether Managed OAuth accepts its token when a WebSocket opens;
 - whether Managed OAuth is free. Other sources call it a beta; the Cloudflare documentation names no plan;
 - whether the line that runs the script works with Smart App Control on;
-- which browsers open `<app>.localhost` addresses without extra setup;
+- whether Firefox opens `<app>.localhost` addresses without extra setup. Chromium does: tried on 2026-12-13 with the launcher;
 - how a launcher can be sure that the computer that answers it is really the one with the store. Everyone signs in at the same address, so without this, someone with a changed launcher could take the place of the store and receive the data that others send. The store cannot prevent that, because those requests never reach it. This is about proving which computer it is, not about what a user may do;
 - whether the host's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
 
@@ -239,11 +242,11 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 
 ## Order of work
 
-1. Run **Setup Cloudflare**, see [README.md](../README.md#setup).
+1. Run **Setup Cloudflare**, see [README.md](../README.md#setup). Done on 2026-12-13.
 2. Answer the questions above.
-3. Build the launcher, the bootstrap scripts and the build for Node.js, for apps without data.
+3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access. The real sign-in is not tested.
 4. Build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
-5. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
+5. Make the page, with the Worker that answers `/identity`. Let delivery publish to it and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
 
 All but the setup and the first two questions can be built and tested without uploading anything.
 

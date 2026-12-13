@@ -10,14 +10,14 @@ Applications are npm packages that follow the contract of [cf-infra-app](https:/
 
 | Workflow | Runs | What it does |
 | --- | --- | --- |
-| **CI** (`ci.yml`) | pull requests, pushes to `main`, weekly | Checks the toolchain, runs the tests and audits dependencies. Has no Cloudflare credentials. |
+| **CI** (`ci.yml`) | pull requests, pushes to `main`, weekly | Checks the toolchain, runs the tests and audits dependencies. Runs the bootstrap scripts on Windows and Linux, with the real download of Node.js. Has no Cloudflare credentials. |
 | **Deliver** (`deliver.yml`) | daily, on pushes to `main` that change the delivery code, and by hand | Scans the registry, and checks and builds every app. The job that uploads is disabled by cost admission. |
 | **Cloudflare cost preflight** (`cost-preflight.yml`) | by hand | Read-only report of resources, usage and billing. Never changes anything, and never opens cost admission. |
 | **Setup Cloudflare** (`setup-cloudflare.yml`) | by hand | Prepares the domain, who may sign in, and Cloudflare Access in front of the address. Has no inputs, see [Setup](#setup). Uploads no Worker, and only changes what differs. |
 
 Everything is, or will be, under the domain `gunesis.net`. There is one address, `apps.gunesis.net`, for the page, the apps and the relay. Everyone in `ACCESS_USER_EMAILS` may sign in.
 
-Nothing answers there yet. The delivery code still follows an older design, which the [approved one](docs/data-relay.md) replaces. Once cost admission exists, that older **Deliver** would create for each app named `@gunesis-game/<app>`, if missing:
+Nothing answers there yet. The launcher, which will run the apps on users' computers, is [built and tested](docs/data-relay.md#order-of-work), but not published. The delivery code still follows an older design, which the [approved one](docs/data-relay.md) replaces. Once cost admission exists, that older **Deliver** would create for each app named `@gunesis-game/<app>`, if missing:
 
 - the Worker `cf-infra-<app>`, at `https://cf-infra-<app>.<account subdomain>.workers.dev` followed by the path that the app declares;
 - the Google-only Access application `cf-infra-<app>`, before the Worker gets its URL.
@@ -57,5 +57,7 @@ Needs Node.js 26, pnpm 12.29.0, and a GitHub token with `read:packages` in your 
 pnpm install
 pnpm test
 ```
+
+To move to a new release of Node.js, change the version in `src/node-release.json` and the hashes, from `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. Do this for every security release.
 
 To support a new contract version, update `@gunesis-game/pnpm-plugin-cf-infra` in `package.json` and adapt `src/host/` to the new interfaces.

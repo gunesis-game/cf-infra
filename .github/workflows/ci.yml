@@ -37,3 +37,34 @@ jobs:
         run: pnpm test
       - name: Audit dependencies
         run: pnpm audit --registry=https://registry.npmjs.org/
+  # The bootstrap scripts as a user runs them, with the real download of Node.js, on every system that they support.
+  bootstrap:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - name: Install dependencies
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          umask 077
+          export PNPM_CONFIG_NPMRC_AUTH_FILE="$RUNNER_TEMP/pnpm-auth.ini"
+          printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$PNPM_CONFIG_NPMRC_AUTH_FILE"
+          trap 'rm -f "$PNPM_CONFIG_NPMRC_AUTH_FILE"' EXIT
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Test the launcher and the bootstrap script
+        env:
+          CF_INFRA_TEST_DOWNLOAD: '1'
+        run: pnpm run test:launcher

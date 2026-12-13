@@ -1,0 +1,66 @@
+import type { Bootstrap } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/bootstrap.ts';
+import { RequestLogger } from '../../host/request-logger.ts';
+import type { FromApp } from './from-app.ts';
+import type { ToApp } from './to-app.ts';
+
+/** The contract's side of the launcher, in the process of one app: turns a message into a call to the app's Bootstrap. */
+export class AppHost {
+  readonly #create: () => Bootstrap;
+  readonly #send: (message: FromApp) => void;
+  readonly #cancels = new Map<number, AbortController>();
+  readonly #waiting = new Map<number, () => void>();
+  #app: Bootstrap | undefined;
+
+  constructor(create: () => Bootstrap, send: (message: FromApp) => void) {
+    this.#create = create;
+    this.#send = send;
+  }
+
+  async receive(message: ToApp): Promise<void> {
+    if (message.type === 'request') return this.#request(message);
+    if (message.type === 'cancel') this.#cancels.get(message.id)?.abort();
+    this.#waiting.get(message.id)?.();
+  }
+
+  async #request({ id, method, url, headers, body, identity }: ToApp & { type: 'request' }): Promise<void> {
+    const cancel = new AbortController();
+    this.#cancels.set(id, cancel);
+    const logger = new RequestLogger();
+    const fail = (error: unknown): void => void logger.error.enqueue(error instanceof Error ? error : new Error(String(error)));
+    let response: Response;
+    try {
+      const request = new Request(url, { method, headers, body, signal: cancel.signal });
+      // Created on the first request, so that a failing constructor is logged.
+      this.#app ??= this.#create();
+      response = await this.#app.handle({ request, identity: Object.freeze({ ...identity }), logger });
+      if (!(response instanceof Response)) throw new TypeError('handle() did not return a Response');
+      if (response.bodyUsed) throw new TypeError('the body of the Response was already read');
+    } catch (error) {
+      fail(error);
+      response = new Response('Internal Server Error', { status: 500 });
+    }
+    try {
+      await this.#answer(id, response, cancel.signal);
+    } catch (error) {
+      if (!cancel.signal.aborted) fail(error);
+      this.#send({ type: 'broken', id });
+    } finally {
+      this.#cancels.delete(id);
+      this.#waiting.delete(id);
+    }
+  }
+
+  async #answer(id: number, response: Response, cancelled: AbortSignal): Promise<void> {
+    this.#send({ type: 'head', id, status: response.status, headers: [...response.headers] });
+    const reader = response.body?.getReader();
+    cancelled.addEventListener('abort', () => void reader?.cancel().catch(() => {}));
+    if (cancelled.aborted) await reader?.cancel();
+    for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+      if (part.value.length === 0) continue;
+      const taken = new Promise<void>((resolve) => this.#waiting.set(id, resolve));
+      this.#send({ type: 'part', id, data: part.value });
+      await taken;
+    }
+    this.#send({ type: 'end', id });
+  }
+}
