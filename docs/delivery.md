@@ -53,7 +53,7 @@ An app declares a path, and describes the data it needs kept in interfaces that 
 - **Address:** each app has a Worker and a host of its own, `https://cf-infra-<app>.<subdomain>.workers.dev`, followed by the declared path exactly as it is. The host that the author wrote is never used. Because no two apps share a host, their paths cannot conflict. If apps are ever put on one host, delivery must refuse a path that overlaps with another app's.
 - **Requests outside the path** get `404` before the app runs, including the path without its final `/`. Access still comes first, so someone who is not signed in gets `403` whatever the path.
 - **A new address**, for example after the account's `workers.dev` subdomain changes, makes the next delivery build the Worker again.
-- **Apps that keep data are refused.** The contract makes the root implement `Stateful` and let every instance of an app reach the same data, and this host has nowhere to keep it yet. A design that runs apps on users' computers and keeps their data is [proposed](data-relay.md). It is not built, and some decisions of the owner are open.
+- **Apps that keep data are refused.** The contract makes the root implement `Stateful` and let every instance of an app reach the same data, and this host has nowhere to keep it yet. A design that runs apps on users' computers and keeps their data is [approved](data-relay.md), but not built yet.
 
 ## Cost
 

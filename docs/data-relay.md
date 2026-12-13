@@ -1,6 +1,6 @@
 # Running apps on users' computers, and keeping their data
 
-**Status: proposal, nothing built.** The owner agreed on 2026-12-13 that apps run in Node.js on each user's computer, that a script which downloads by itself after signing in installs and starts them, that apps are downloaded from our own page, and that phones and tablets are not supported. The [decisions](#decisions-for-the-owner) below are still open. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. This design does not open [cost admission](cost-admission.md).
+**Status: approved by the owner on 2026-12-13, nothing built.** That includes the [decisions](#decisions-of-the-owner) below. Until this is built, [delivery](delivery.md) works as described there and refuses apps that keep data. The approval does not open [cost admission](cost-admission.md).
 
 ## The idea
 
@@ -123,7 +123,7 @@ The list also has what `wiring` says about each app: its class, what its constru
 - Each app runs in a process of its own. The launcher has the local web server and the token, and only passes requests and answers to the app.
 - **Address:** `http://<app>.localhost:<port>` followed by the declared path. The port is the same on every computer, because the contract says that `Mount` is decided at delivery and is the same for every instance. If another program uses that port, the launcher says so and stops.
 - The server listens on `127.0.0.1` only. It refuses requests with another `Host`, and requests without a secret cookie that the launcher gives the user's browser. Otherwise other websites, and other users of the same computer, could use the apps as Ann. The app does not see the cookie.
-- **Node's permission model** limits each app to reading its own folder. See decision 4 for the rest. Node's documentation says that this stops mistakes, not malicious code.
+- **Node's permission model** limits each app to reading its own folder. Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
 - If no answer comes from the store within 10 seconds, `handle` answers `503`. The item may have been saved anyway. The launcher does not try again, because that could add an item twice.
 - Log messages go to a file on the user's computer. The owner does not see them.
 
@@ -191,12 +191,15 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 - **Users have to install something**, with a script that Windows does not trust by itself.
 - **Support.** Firewalls, antivirus programs and company rules can stop the launcher on a computer that we cannot see.
 
-## Decisions for the owner
+## Decisions of the owner
 
-1. **Can a user get around an app's own rules?** Yes. Someone with technical skills can skip a rule such as "only Ann may delete orders", although the contract tells authors that an app can refuse a request. They cannot pretend to be someone else in stored data. *Recommended: accept it, because only people whom the owner approved can sign in.*
-2. **Who may run the store?** Whoever runs it can read the data of every app. *Recommended: only the owner, with an Access policy of its own. The owner supplies the email address.*
-3. **How is the data backed up?** *Recommended: the store copies its file to a folder that the owner chose, at most once a minute and only after changes, and keeps one copy per day for 30 days. The folder should be synchronised to another computer.*
-4. **What may an app do on the computer?** *Recommended: only read its own folder. No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites would not work. That can be allowed later.*
+Made on 2026-12-13:
+
+1. **Apps run in Node.js on each user's computer**, downloaded from our own page. Phones and tablets are not supported.
+2. **A user can get around an app's own rules, and that is accepted.** Someone with technical skills can skip a rule such as "only Ann may delete orders", although the contract tells authors that an app can refuse a request. They cannot pretend to be someone else in stored data, and only people whom the owner approved can sign in.
+3. **Only the owner may run the store**, with an Access policy of its own, because whoever runs it can read the data of every app. The owner supplies the email address.
+4. **The store backs up to a folder that the owner chose**, at most once a minute and only after changes, and keeps one copy per day for 30 days. The folder should be synchronised to another computer.
+5. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later.
 
 ## To find out first
 
@@ -212,7 +215,7 @@ The first two need a change in the Cloudflare account to test, so they need the 
 
 Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a process of its own, with permissions on and without the token, answered requests from a local server. Reading the user's files, writing files and starting a program were refused. Network access was not refused, because Node only does that since version 25. Node's built-in WebSocket client sent an `Authorization` header.
 
-## Order of work after the decisions
+## Order of work
 
 1. Answer the questions above.
 2. Build the launcher, the bootstrap scripts and the build for Node.js, for apps without data.
