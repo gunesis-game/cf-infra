@@ -46,7 +46,7 @@ Do not proceed until authorization is given. Record approved exceptions in this 
    - Expected cost: $0. Expected usage for the test: under 200 Durable Object requests a day, against our ceiling of 16,100. The relay itself stops at 90% of that (`src/relay/daily-count.ts`).
    - Accepted risk: that limit was only tested with Cloudflare imitated, so the real numbers have to be looked at in the first days.
    - Free alternative: requests without open connections, which would use about eight times as much.
-   - Its storage may have the count of the day, and nothing else. Apps that keep data stay refused until the test has worked.
+   - Its storage may have the count of the day, and nothing else. Apps that keep data may be delivered: the owner approved that the same day, after the connection was tested.
 
 They cover nothing else: no other Worker, address, Durable Object, storage or schedule. `scripts/cost-admission.ts` allows exactly these calls.
 

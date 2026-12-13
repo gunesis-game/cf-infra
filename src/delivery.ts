@@ -72,12 +72,21 @@ export class Delivery {
     }
     // An update that does not work must not take the app away from its users.
     const lost: string[] = [];
-    for (const name of failed) {
+    const keepPublished = async (name: string): Promise<void> => {
       const version = published?.apps[this.#short(name)];
-      if (version === undefined) continue;
+      if (version === undefined) return;
       // The same version would only fail again.
       const same = releases.some((release) => release.name === name && release.version === version);
       if (same || !await this.#keep(name, version, apps, stores, outcomes)) lost.push(`${name}@${version}`);
+    };
+    for (const name of failed) await keepPublished(name);
+    if (stores.length === 0) {
+      // Only now, because the store can also be the version that users have.
+      for (const name of this.#refuseData(apps, outcomes)) {
+        failed.push(name);
+        await keepPublished(name);
+      }
+      if (stores.length === 0) lost.push(...this.#refuseData(apps, outcomes));
     }
     return [...outcomes, ...this.#stateStore(stores), ...await this.#publish(apps, { input: failed.length === 0 ? input : '', stores }, published, lost)];
   }
@@ -101,9 +110,6 @@ export class Delivery {
         if (!app) return { subject, status: 'not an app', details: [] };
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
         if (compliant.stateStore !== undefined) stores.push(subject);
-        // Until the relay is tested with the real Cloudflare.
-        const data = compliant.stateful.map(({ name }) => name);
-        if (data.length > 0) throw new Error(`the app keeps data, in ${data.join(', ')}; apps that keep data cannot be delivered yet`);
         const packed = this.#packer.pack(root, release, compliant);
         apps.push(packed);
         return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
@@ -111,6 +117,19 @@ export class Delivery {
     } catch (error) {
       return { subject, status: 'failed', details: [(error as Error).message] };
     }
+  }
+
+  /** Takes out the apps that keep data, for when there is no store. Returns the names of their packages. */
+  #refuseData(apps: PackedApp[], outcomes: Outcome[]): string[] {
+    const refused = apps.filter(({ listed }) => listed.data.length > 0);
+    for (const app of refused) {
+      const { package: name, version, data } = app.listed;
+      apps.splice(apps.indexOf(app), 1);
+      const subject = `${name}@${version}`;
+      const details = [`the app keeps data, in ${data.map((one) => one.name).join(', ')}, but no package implements StateStore`];
+      outcomes[outcomes.findLastIndex((outcome) => outcome.subject === subject)] = { subject, status: 'failed', details };
+    }
+    return refused.map(({ listed }) => listed.package);
   }
 
   /** Takes the version that users have now instead of the latest one. Returns whether that worked. */
@@ -141,6 +160,8 @@ export class Delivery {
     if (!this.#platform) return [{ subject: 'the page', status: 'built', details: [...details, 'nothing was uploaded'] }];
     const subject = this.#platform.address;
     if (lost.length > 0) return [{ subject, status: 'failed', details: ['nothing was published, because these apps would disappear:', ...lost] }];
+    // The store that users have stays in use, because another one does not have their data.
+    if (stores.length > 1) return [{ subject, status: 'failed', details: ['nothing was published, because there is more than one state store'] }];
     try {
       const changed = await this.#platform.publish(files, { input, apps: versions, stores });
       const removed = Object.keys(published?.apps ?? {}).filter((name) => versions[name] === undefined);
@@ -156,8 +177,8 @@ export class Delivery {
   /** The contract allows one store for all apps. Which one it should be is for a person to decide. */
   #stateStore(stores: readonly string[]): Outcome[] {
     if (stores.length === 0) return [];
-    if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['the relay is still being tested, so apps that keep data are still refused'] }];
-    return [{ subject: 'state store', status: 'failed', details: ['only one package may implement StateStore, but these all do; none of them is used:', ...stores] }];
+    if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['keeps the data of all apps'] }];
+    return [{ subject: 'state store', status: 'failed', details: ['only one package may implement StateStore, but these all do, so nothing is published until one is left:', ...stores] }];
   }
 
   #short(packageName: string): string {

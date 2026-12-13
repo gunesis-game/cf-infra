@@ -1,6 +1,6 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay is online since the same day, and a computer connects to it, but delivery does not accept apps that keep data yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay is online since the same day, and a computer connects to it, and delivery accepts apps that keep data, but there is no store package yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -182,7 +182,7 @@ If cf-infra is ever replaced, the next platform installs the same package and gi
 | Says which user a request is from, and which app and interface it is for | Decides the file format |
 | Answers `503` if the store cannot be reached | Writes backups and restores them |
 
-- **There is only one store.** If the scan finds two packages with a `StateStore`, delivery fails and names both, and the store that was already published stays in use. Without a store, apps that keep data are refused.
+- **There is only one store.** If the scan finds two packages with a `StateStore`, delivery fails, names both and publishes nothing, so the store that was already published stays in use. Without a store, apps that keep data are refused. If the store disappears while such apps are on the page, nothing is published either.
 - The launcher runs the class on one computer, in a process of its own and only once, because two would write to the same files. A new version starts only after the old one has ended. The relay sends requests to [one host](#which-computer-is-the-host) at a time.
 - The `Bootstrap` class of the package runs on users' computers, as for every app.
 - The launcher gives the class the two folders of the contract, chosen when the store is first started on that computer, and the same ones every time after that. What is in them is up to the store. The process can read and write those, read its own package, and nothing else: no other programs and no network. The launcher has the connection and the token.
@@ -286,7 +286,8 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. The owner then tried it on Windows with Chrome: an account that is not on the list was refused, the script installed and started the launcher, and after **Allow** the launcher showed who was signed in. After **Deny** it said so, and a second try worked.
 5. Build the relay, and let the launcher run the store. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated. The store package itself is written by an author, in a repository of its own.
 6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The computer that keeps the data connects also without a store, so that the connection can be tested. Online since the same day. Without its key in `HOST_KEY` the owner's computer was refused, and with it the launcher connected by itself. The relay [hibernates](#measured). Not tried yet with the real Cloudflare: an app that reads and saves data, and a second computer.
-7. Let delivery accept apps that keep data, after that test.
+7. Let delivery accept apps that keep data. Approved by the owner and done on 2026-12-13.
+8. Try the first store package and the first app that keeps data with the real relay, also from a second computer.
 
 ## Sources
 
