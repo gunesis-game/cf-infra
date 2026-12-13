@@ -13,16 +13,11 @@ Applications are npm packages that follow the contract of [cf-infra-app](https:/
 | **CI** (`ci.yml`) | pull requests, pushes to `main`, weekly | Checks the toolchain, runs the tests and audits dependencies. Has no Cloudflare credentials. |
 | **Deliver** (`deliver.yml`) | daily, on pushes to `main` that change the delivery code, and by hand | Scans the registry, and checks and builds every app. The job that uploads is disabled by cost admission. |
 | **Cloudflare cost preflight** (`cost-preflight.yml`) | by hand | Read-only report of resources, usage and billing. Never changes anything, and never opens cost admission. |
-| **Setup Cloudflare** (`setup-cloudflare.yml`) | by hand | Prepares the domain, who may sign in, and Cloudflare Access in front of every address. Has no inputs, see [Setup](#setup). Uploads no Worker, and only changes what differs. |
+| **Setup Cloudflare** (`setup-cloudflare.yml`) | by hand | Prepares the domain, who may sign in, and Cloudflare Access in front of the address. Has no inputs, see [Setup](#setup). Uploads no Worker, and only changes what differs. |
 
-Everything is, or will be, under the domain `gunesis.net`:
+Everything is, or will be, under the domain `gunesis.net`. There is one address, `apps.gunesis.net`, for the page, the apps and the relay. Everyone in `ACCESS_USER_EMAILS` may sign in.
 
-| Address | For | Who may sign in |
-| --- | --- | --- |
-| `apps.gunesis.net` | the page, the apps and the relay | everyone in `ACCESS_USER_EMAILS` |
-| `store.gunesis.net` | the connection of the store, the package that keeps the data | only the address in `ACCESS_STORE_OWNER_EMAIL` |
-
-Nothing answers at these addresses yet. The delivery code still follows an older design, which the [approved one](docs/data-relay.md) replaces. Once cost admission exists, that older **Deliver** would create for each app named `@gunesis-game/<app>`, if missing:
+Nothing answers there yet. The delivery code still follows an older design, which the [approved one](docs/data-relay.md) replaces. Once cost admission exists, that older **Deliver** would create for each app named `@gunesis-game/<app>`, if missing:
 
 - the Worker `cf-infra-<app>`, at `https://cf-infra-<app>.<account subdomain>.workers.dev` followed by the path that the app declares;
 - the Google-only Access application `cf-infra-<app>`, before the Worker gets its URL.
@@ -45,13 +40,11 @@ Needed before anything can be delivered, in this order:
    | Zone Settings: Edit | `gunesis.net` | WebSockets and encryption |
    | Workers Scripts: Edit | account | delivery only, not the setup |
 
-2. **Who may sign in.** Two repository secrets. Never put the addresses anywhere else, because this repository and its logs are public.
-   - `ACCESS_USER_EMAILS`: everyone who may use the apps, separated by commas, at most 25.
-   - `ACCESS_STORE_OWNER_EMAIL`: the one person who may run the store.
+2. **Who may sign in.** The repository secret `ACCESS_USER_EMAILS`: the email addresses, separated by commas, at most 25. Never put them anywhere else, because this repository and its logs are public.
 3. **Run Setup Cloudflare.** It stops with an error if something is missing, or if the account has something in the way that it did not create. Otherwise it:
    - turns on WebSockets and HTTPS for the domain, and refuses connections older than TLS 1.2;
-   - creates the Google-only policies `cf-infra-apps` and `cf-infra-store`;
-   - protects both addresses with Access, with Managed OAuth so that the launcher can sign in;
+   - creates the Google-only policy `cf-infra-apps`;
+   - protects `apps.gunesis.net` with Access, with Managed OAuth so that the launcher can sign in;
    - reads everything back to check it.
 
 To add or remove people, change the secret and run the workflow again.

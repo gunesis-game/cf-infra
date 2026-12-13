@@ -30,9 +30,9 @@ class Account {
     return method === 'GET' ? structuredClone(items) : items.at(-1);
   }
 
-  run(users = 'ann@example.com, Bob@example.com', owner = 'bob@example.com'): Promise<void> {
+  run(users = 'ann@example.com, Bob@example.com'): Promise<void> {
     this.changes.length = 0;
-    return new CloudflareSetup('acc', this.call.bind(this), (line) => this.log.push(line)).run(users, owner);
+    return new CloudflareSetup('acc', this.call.bind(this), (line) => this.log.push(line)).run(users);
   }
 }
 
@@ -49,11 +49,9 @@ test('sets up an empty account, and changes nothing the second time', async () =
   assert.deepEqual(account.settings, { websockets: 'on', always_use_https: 'on', min_tls_version: '1.2' });
   assert.deepEqual(account.policies.map(({ name, include, require }) => ({ name, include, require })), [
     { name: 'cf-infra-apps', include: [{ email: { email: 'ann@example.com' } }, { email: { email: 'bob@example.com' } }], require: [{ login_method: { id: 'g' } }] },
-    { name: 'cf-infra-store', include: [{ email: { email: 'bob@example.com' } }], require: [{ login_method: { id: 'g' } }] },
   ]);
   assert.deepEqual(account.apps.map((app) => [app.name, app.domain, app.allowed_idps, app.policies, app.oauth_configuration.enabled]), [
     ['cf-infra-apps', 'apps.gunesis.net', ['g'], [{ id: 'policies1', precedence: 1 }], true],
-    ['cf-infra-store', 'store.gunesis.net', ['g'], [{ id: 'policies2', precedence: 1 }], true],
   ]);
   await account.run();
   assert.deepEqual(account.changes, []);
@@ -99,10 +97,9 @@ test('refuses what it did not create', async () => {
 });
 
 test('changes nothing when the input or the domain is not right', async () => {
-  for (const [users, owner] of [['', 'b@example.com'], ['a@example.com', ''], ['a@example.com', 'b@example.com,c@example.com'],
-    [Array.from({ length: 26 }, (_, index) => `u${index}@example.com`).join(), 'b@example.com']]) {
+  for (const users of ['', 'a@example.com,', Array.from({ length: 26 }, (_, index) => `u${index}@example.com`).join()]) {
     const account = new Account();
-    await assert.rejects(account.run(users, owner), /ACCESS_/);
+    await assert.rejects(account.run(users), /ACCESS_USER_EMAILS/);
     assert.deepEqual(account.changes, []);
   }
   const account = new Account();

@@ -29,7 +29,7 @@ Step 6 is refused in three places: the workflow job is disabled, `deliver.ts` st
 
 ## Access
 
-The **Setup Cloudflare** workflow (`scripts/setup-cloudflare.ts`) prepares the domain, the policies and the Access applications, and is the only place that changes them. The owner supplies the email addresses as repository secrets. An application covers a host name, not a Worker, because Access on a Worker refuses WebSockets.
+The **Setup Cloudflare** workflow (`scripts/setup-cloudflare.ts`) prepares the domain, the policy and the Access application of `apps.gunesis.net`, and is the only place that changes them. The owner supplies the email addresses as a repository secret. An application covers a host name, not a Worker, because Access on a Worker refuses WebSockets.
 
 Delivery uses only the existing Google provider and the reusable policy `cf-infra-apps`. It never creates or changes either. An existing Access application that differs from what delivery would create stops the delivery of that app.
 

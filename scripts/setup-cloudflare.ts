@@ -1,5 +1,5 @@
 /**
- * Prepares the Cloudflare account: the domain, who may sign in, and Cloudflare Access in front of every address.
+ * Prepares the Cloudflare account: the domain, who may sign in, and Cloudflare Access in front of the address.
  * It uploads no Worker. Running it again only changes what differs.
  *
  * The logs of this repository are public, so nothing here prints an email address, not even in an error.
@@ -14,7 +14,11 @@ export type Call = (method: Method, path: string, body?: object) => Promise<any>
 type App = { id: string; name: string; domain?: string; self_hosted_domains?: string[]; destinations?: { type: string; uri?: string }[] } & Record<string, unknown>;
 
 /** Everything has an address under this domain. */
-export const domain = 'gunesis.net';
+const domain = 'gunesis.net';
+/** For the page, the apps and the relay. */
+const host = `apps.${domain}`;
+/** The name of both the policy and the application. */
+const name = 'cf-infra-apps';
 /** Half of the 50 users that Zero Trust includes for free. */
 const maxUsers = 25;
 
@@ -35,8 +39,8 @@ function contains(actual: any, wanted: any): boolean {
   return Object.entries(wanted).every(([key, value]) => contains(actual?.[key], value));
 }
 
-/** Whether an application covers any part of a host name, also through a path or a wildcard. */
-function covers(app: App, host: string): boolean {
+/** Whether an application covers any part of our address, also through a path or a wildcard. */
+function covers(app: App): boolean {
   const addresses = [app.domain, ...app.self_hosted_domains ?? [], ...(app.destinations ?? []).map(({ uri }) => uri)];
   return addresses.some((address) => {
     const name = address?.replace(/^https?:\/\//, '').split(/[/:]/)[0].toLowerCase();
@@ -58,30 +62,26 @@ export class CloudflareSetup {
     this.#log = log;
   }
 
-  /** @param users who may use the apps. @param storeOwner who may run the store. Both are lists separated by commas. */
-  async run(users: string, storeOwner: string): Promise<void> {
-    const userList = this.#emails('ACCESS_USER_EMAILS', users);
-    const ownerList = this.#emails('ACCESS_STORE_OWNER_EMAIL', storeOwner);
-    if (userList.length > maxUsers) throw new Error(`ACCESS_USER_EMAILS has more than ${maxUsers} addresses, half of what is free`);
-    if (ownerList.length !== 1) throw new Error('ACCESS_STORE_OWNER_EMAIL must be exactly one address');
+  /** @param users who may sign in, separated by commas. */
+  async run(users: string): Promise<void> {
+    const allowlist = this.#emails(users);
+    if (allowlist.length > maxUsers) throw new Error(`ACCESS_USER_EMAILS has more than ${maxUsers} addresses, half of what is free`);
 
     for (this.#verifying of [false, true]) {
       const zone = await this.#zone();
       const google = googleProvider(await this.#list<Provider>('identity_providers')).id;
       await this.#settings(zone);
-      for (const [name, host, list] of [['cf-infra-apps', `apps.${domain}`, userList], ['cf-infra-store', `store.${domain}`, ownerList]] as const) {
-        await this.#application(name, host, google, await this.#policy(name, list, google));
-      }
+      await this.#application(google, await this.#policy(allowlist, google));
     }
     this.#log('Checked: everything in Cloudflare is as it should be.');
   }
 
-  #emails(secret: string, value: string): string[] {
-    if (!value.trim()) throw new Error(`the repository secret ${secret} is not set`);
+  #emails(value: string): string[] {
+    if (!value.trim()) throw new Error('the repository secret ACCESS_USER_EMAILS is not set');
     try {
       return emails(value);
     } catch (error) {
-      throw new Error(`${secret}: ${(error as Error).message}`);
+      throw new Error(`ACCESS_USER_EMAILS: ${(error as Error).message}`);
     }
   }
 
@@ -103,7 +103,7 @@ export class CloudflareSetup {
     }
   }
 
-  async #policy(name: string, allowlist: string[], google: string): Promise<string> {
+  async #policy(allowlist: string[], google: string): Promise<string> {
     const body = policyBody(name, allowlist, google);
     const found = (await this.#list<Policy>('policies')).filter((policy) => policy.name === name);
     if (found.length === 0) {
@@ -117,7 +117,7 @@ export class CloudflareSetup {
     return found[0].id;
   }
 
-  async #application(name: string, host: string, google: string, policy: string): Promise<void> {
+  async #application(google: string, policy: string): Promise<void> {
     const body = {
       name,
       type: 'self_hosted',
@@ -128,7 +128,7 @@ export class CloudflareSetup {
       policies: [{ id: policy, precedence: 1 }],
       oauth_configuration: oauth,
     };
-    const found = (await this.#list<App>('apps')).filter((app) => app.name === name || covers(app, host));
+    const found = (await this.#list<App>('apps')).filter((app) => app.name === name || covers(app));
     if (found.length === 0) {
       await this.#change('POST', this.#access('apps'), body, `${host}: protected`);
       return;
@@ -192,7 +192,7 @@ function cloudflare(token: string): Call {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { CF_ACCOUNT_ID = '', CF_INFRA_TOKEN = '', ACCESS_USER_EMAILS = '', ACCESS_STORE_OWNER_EMAIL = '' } = process.env;
+  const { CF_ACCOUNT_ID = '', CF_INFRA_TOKEN = '', ACCESS_USER_EMAILS = '' } = process.env;
   if (!/^[a-f0-9]{32}$/.test(CF_ACCOUNT_ID) || !CF_INFRA_TOKEN) throw new Error('CF_ACCOUNT_ID and CF_INFRA_TOKEN are required');
-  await new CloudflareSetup(CF_ACCOUNT_ID, cloudflare(CF_INFRA_TOKEN), console.log).run(ACCESS_USER_EMAILS, ACCESS_STORE_OWNER_EMAIL);
+  await new CloudflareSetup(CF_ACCOUNT_ID, cloudflare(CF_INFRA_TOKEN), console.log).run(ACCESS_USER_EMAILS);
 }

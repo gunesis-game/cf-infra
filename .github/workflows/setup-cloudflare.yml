@@ -1,5 +1,5 @@
 name: Setup Cloudflare
-# Prepares the domain, who may sign in, and Access in front of every address. Uploads no Worker. Safe to run again.
+# Prepares the domain, who may sign in, and Access in front of the address. Uploads no Worker. Safe to run again.
 on:
   workflow_dispatch:
 permissions:
@@ -25,7 +25,6 @@ jobs:
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
-          # Secrets, not inputs: the logs of this repository are public, and GitHub shows inputs in them.
+          # A secret, not an input: the logs of this repository are public, and GitHub shows inputs in them.
           ACCESS_USER_EMAILS: ${{ secrets.ACCESS_USER_EMAILS }}
-          ACCESS_STORE_OWNER_EMAIL: ${{ secrets.ACCESS_STORE_OWNER_EMAIL }}
         run: pnpm exec node scripts/setup-cloudflare.ts

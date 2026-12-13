@@ -130,22 +130,23 @@ The list also has what `wiring` says about each app: its class, what its constru
 ## The relay
 
 ```
-launcher ──WebSocket──► cf-infra (checks the sign-in) ──► cf-infra-relay ◄── cf-infra ◄──WebSocket── store
+a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──► cf-infra-relay ◄── cf-infra ◄──WebSocket── the host's launcher
 ```
 
-- **Two addresses**, both of `cf-infra`: `apps.gunesis.net` for the page and the launchers, and `store.gunesis.net` for the store. Each has an Access application of its own, so they can allow different people.
+- **One address**, `apps.gunesis.net`, with one Access application, for the page and every launcher.
+- **The relay knows nothing of a store.** It connects computers: it passes a message to the computer that is the **host**, and the answer back. The host is the one computer that runs whatever may exist only once. Today that is only the `StateStore` class.
 - **Two Workers** replace one Worker per app, which would be empty now that apps run on users' computers:
   - `cf-infra` has the static files and checks who signed in. It is the only one with addresses.
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
-- **One WebSocket per device**, shared by all apps of that user. The store has one too.
+- **One WebSocket per device**, shared by all apps of that user. The host has one too.
 - **Not server-sent events (SSE).** They only go from Cloudflare to the device, so every action would need a request of its own. A Worker cannot pass that on through the connection of another request, so each action would be a whole Durable Object request instead of a twentieth per message: about 34% of our ceiling instead of 4%, and at most about 15,000 actions a day.
 - The Durable Object uses the WebSocket Hibernation API, no timers and no storage.
 - The launcher connects when an app first uses data, and closes the connection after 10 minutes without use.
 - The relay takes the user only from what our Worker verified, never from a message. The name of the app does come from the launcher. A changed launcher could name another app, but every user may open every app, so that gives nothing extra. This has to change if apps ever get users of their own.
-- It refuses messages over 1 MiB from users and over 16 MiB from the store, half of what Cloudflare accepts.
+- It refuses messages over 1 MiB from users and over 16 MiB from the host, half of what Cloudflare accepts.
 - It closes a connection older than one hour at its next message, so that Access checks the user again.
 
-Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews and the `workers.dev` address must stay off, and the Worker must get no other address. The **Setup Cloudflare** workflow creates both Access applications before any Worker exists, and turns on WebSockets, which were off for `gunesis.net`. `cf-infra-relay` gets no address at all.
+Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews and the `workers.dev` address must stay off, and the Worker must get no other address. The **Setup Cloudflare** workflow creates the Access application before any Worker exists, and turns on WebSockets, which were off for `gunesis.net`. `cf-infra-relay` gets no address at all.
 
 ## The store
 
@@ -162,7 +163,7 @@ If cf-infra is ever replaced, the next platform installs the same package and gi
 | Answers `503` if the store cannot be reached | |
 
 - **There is only one store.** If the scan finds two packages with a `StateStore`, delivery fails and names both, and the store that was already published stays in use. Without a store, apps that keep data are refused.
-- The launcher runs the class on the owner's computer, in a process of its own and only once, because two would write to the same files. The relay also accepts one store at a time and refuses a second one.
+- The launcher runs the class on the owner's computer, in a process of its own and only once, because two would write to the same files. The relay also accepts one host at a time and refuses a second one.
 - The `Bootstrap` class of the package runs on users' computers, as for every app.
 - The owner chooses two folders when the store is first started, one for its files and one for backups. The process may read and write those, read its own package, and nothing else: no other programs and no network. The launcher has the connection and the token.
 - If the folder for its files is missing or empty later, the launcher asks the owner before it starts the store. Otherwise starting it on another computer would make all data look lost.
@@ -192,7 +193,7 @@ Estimate for 10 users with 500 actions each per day, and 10 connections per user
 
 | Resource | Per day | Share of our ceiling |
 | --- | --- | --- |
-| Durable Object requests | 500 for messages, 100 for connections, about 75 for the store's heartbeat | 4% |
+| Durable Object requests | 500 for messages, 100 for connections, about 75 for the host's heartbeat | 4% |
 | Durable Object duration | about 15 GB-s, assuming 10 ms per message | under 1% |
 | Worker requests | about 100 for connections, and a few per user for signing in | under 1% |
 | Rows written and data stored | none | 0% |
@@ -217,7 +218,7 @@ Made on 2026-12-13:
 
 1. **Apps run in Node.js on each user's computer**, downloaded from our own page. Phones and tablets are not supported.
 2. **A user can get around an app's own rules, and that is accepted.** Someone with technical skills can skip a rule such as "only Ann may delete orders", although the contract tells authors that an app can refuse a request. They cannot pretend to be someone else in stored data, and only people whom the owner approved can sign in.
-3. **Only the owner may run the store**, with an Access policy of its own, because whoever runs it can read the data of every app. The owner supplies the email address. Who writes the store is a separate matter: it is the one package that implements `StateStore`.
+3. **Only a computer of the owner may be the host**, because it can read the data of every app. This is a rule of the relay and not of the store, so the store gets no address, Access policy or secret of its own. Everyone who may use the apps can sign in at the same address, so Access does not enforce this rule. **How the relay recognises the owner's computer has to be decided before it is built.**
 4. **The store backs up to a folder that the owner chose.** The folder should be synchronised to another computer. How often it does that and how many copies it keeps is up to the store package.
 5. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. The store may also use its two folders.
 6. **cf-infra does not store data.** It provides the infrastructure, such as the relay. The store is found by its interfaces, like everything else about a package, and there is only one.
@@ -230,7 +231,7 @@ The documentation that was read does not settle these, and the design depends on
 - whether Managed OAuth is free. Other sources call it a beta; the Cloudflare documentation names no plan;
 - whether the line that runs the script works with Smart App Control on;
 - which browsers open `<app>.localhost` addresses without extra setup;
-- whether the store's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
+- whether the host's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
 
 The first two need a Worker at `apps.gunesis.net` to test, so they need the owner's permission, and **Setup Cloudflare** has to run first.
 
@@ -241,7 +242,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 1. Run **Setup Cloudflare**, see [README.md](../README.md#setup).
 2. Answer the questions above.
 3. Build the launcher, the bootstrap scripts and the build for Node.js, for apps without data.
-4. Build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
+4. Decide how the relay recognises the owner's computer, build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
 5. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
 
 All but the setup and the first two questions can be built and tested without uploading anything.
