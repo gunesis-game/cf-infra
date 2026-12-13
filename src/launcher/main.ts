@@ -29,30 +29,17 @@ const file = resolve(process.argv[1]);
 const options = process.argv.slice(2);
 const home = new HomeFolder(dirname(file));
 const instance = new SingleInstance(home);
-// Next to the folder of the launcher, so that it stays when the launcher is removed.
-const kept = new HomeFolder(`${home.path}-data`);
-const key = new HostKey(kept);
-const folders = new AppFolders(kept, home);
+const key = new HostKey(home);
 
 if (options.includes('--stop')) {
   await instance.send('stop');
 } else if (!options.includes('--background')) {
-  const folder = options.indexOf('--folder');
-  if (folder >= 0) {
-    try {
-      folders.place(options[folder + 1] ?? '');
-    } catch (error) {
-      console.error((error as Error).message);
-      process.exit(1);
-    }
-    for (const [name, path] of Object.entries(folders.placed())) console.log(`The folder ${name} is ${path}.`);
-  }
   if (options.includes('--relay-host')) {
     key.create();
     console.log(`This computer is the host of the relay, which recognises it by this key. It is not a secret: HOST_KEY=${key.public()}`);
+    // For a launcher that runs already.
+    await instance.send('update');
   }
-  // For a launcher that runs already.
-  if (options.length > 0) await instance.send('update');
   const { text, failed } = await new Starter(file).start();
   console.log(text);
   process.exitCode = failed ? 1 : 0;
@@ -86,7 +73,7 @@ if (options.includes('--stop')) {
     home,
     signIn,
     files,
-    new AppInstaller(home, files, folders),
+    new AppInstaller(home, files, new AppFolders(home)),
     new NodeInstaller(home),
     runner,
     host,

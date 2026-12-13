@@ -2,10 +2,9 @@
 #
 #   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1"
 #
-# Run it again to start the apps after the computer was off. Add -Remove to remove everything.
-# -Folder app/name=path puts a folder that an app asks for somewhere else, such as on another disk.
+# Run it again to start the apps after the computer was off. Add -Remove to remove everything, except the folders that apps asked for.
 # -RelayHost makes this the one computer that the relay sends the requests for data to.
-param([switch]$Remove, [switch]$RelayHost, [string]$Folder)
+param([switch]$Remove, [switch]$RelayHost)
 
 $ErrorActionPreference = 'Stop'
 # Showing the progress makes downloads much slower in Windows PowerShell.
@@ -14,6 +13,7 @@ $ProgressPreference = 'SilentlyContinue'
 $base = Join-Path $env:LOCALAPPDATA 'cf-infra'
 $nodes = Join-Path $base 'node'
 $current = Join-Path $nodes 'current'
+$folders = Join-Path $base 'folders'
 $launcher = Join-Path $base 'launcher.mjs'
 
 # Returns the path of a Node.js that was installed here and works.
@@ -24,6 +24,12 @@ function Find-OwnNode {
   if (-not (Test-Path -LiteralPath $program)) { return $null }
   try { if ((& $program --version) -eq "v$version") { return $program } } catch { }
   return $null
+}
+
+# Everything that -Remove removes. What is in the folders of apps belongs to those apps.
+function Get-Removable {
+  if (Test-Path -LiteralPath $folders) { Get-ChildItem -Force -LiteralPath $base | Where-Object { $_.Name -ne 'folders' } }
+  elseif (Test-Path -LiteralPath $base) { Get-Item -Force -LiteralPath $base }
 }
 
 function Install-OwnNode {
@@ -58,11 +64,11 @@ try {
   $node = Find-OwnNode
   if ($Remove) {
     if ($node -and (Test-Path -LiteralPath $launcher)) { & $node $launcher --stop }
-    for ($try = 1; Test-Path -LiteralPath $base; $try++) {
+    for ($try = 1; $rest = @(Get-Removable); $try++) {
       # Windows keeps a program until it has really stopped.
-      try { Remove-Item -Recurse -Force -LiteralPath $base } catch { if ($try -ge 10) { throw }; Start-Sleep -Seconds 1 }
+      try { $rest | Remove-Item -Recurse -Force } catch { if ($try -ge 10) { throw }; Start-Sleep -Seconds 1 }
     }
-    if (Test-Path -LiteralPath "$base-data") { Write-Host "Everything is removed, except the data of the apps in $base-data" }
+    if (Test-Path -LiteralPath $folders) { Write-Host "Everything is removed, except the folders of the apps, in $folders" }
     else { Write-Host 'Everything is removed.' }
     exit 0
   }
@@ -75,7 +81,6 @@ try {
   }
   $options = @()
   if ($RelayHost) { $options += '--relay-host' }
-  if ($Folder) { $options += '--folder', $Folder }
   & $node $launcher @options
   exit $LASTEXITCODE
 } catch {

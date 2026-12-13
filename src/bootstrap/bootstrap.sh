@@ -3,8 +3,7 @@
 #
 #   sh ~/Downloads/bootstrap.sh
 #
-# Run it again to start the apps after the computer was off. Add --remove to remove everything.
-# --folder app/name=path puts a folder that an app asks for somewhere else, such as on another disk.
+# Run it again to start the apps after the computer was off. Add --remove to remove everything, except the folders that apps asked for.
 # --relay-host makes this the one computer that the relay sends the requests for data to.
 set -eu
 umask 077
@@ -57,20 +56,19 @@ install_node() {
 find_node
 if [ "${1:-}" = --remove ]; then
   if [ -n "$node" ] && [ -f "$launcher" ]; then "$node" "$launcher" --stop; fi
-  rm -rf "$folder"
-  if [ -d "$folder-data" ]; then echo "Everything is removed, except the data of the apps in $folder-data"; else echo 'Everything is removed.'; fi
+  # What is in the folders of apps belongs to those apps.
+  if [ -d "$folder/folders" ]; then
+    find "$folder" -mindepth 1 -maxdepth 1 ! -name folders -exec rm -rf {} +
+    echo "Everything is removed, except the folders of the apps, in $folder/folders"
+  else
+    rm -rf "$folder"
+    echo 'Everything is removed.'
+  fi
   exit 0
 fi
-expected=option
 for option in "$@"; do
-  case "$expected $option" in
-    'option --relay-host') ;;
-    'option --folder') expected=folder ;;
-    'option '*) fail "\"$option\" is not an option. There are only --remove, --folder and --relay-host." ;;
-    *) expected=option ;;
-  esac
+  [ "$option" = --relay-host ] || fail "\"$option\" is not an option. There are only --remove and --relay-host."
 done
-[ "$expected" = option ] || fail 'after --folder comes app/name=path.'
 
 [ -n "$node" ] || install_node
 # The launcher updates itself, so one that is there is never older than the one in this script.

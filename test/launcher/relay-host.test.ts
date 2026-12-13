@@ -91,7 +91,7 @@ export class Central implements Bootstrap {
     if (searchParams.has('large')) return new Response(new Uint8Array(Number(searchParams.get('large'))));
     if (searchParams.has('escape')) {
       try {
-        readFileSync(join(this.#file, '../../../host.json'));
+        readFileSync(join(this.#file, '../../../../host.json'));
         return new Response('read the key');
       } catch (error) {
         return new Response((error as NodeJS.ErrnoException).code);
@@ -130,7 +130,7 @@ async function until(done: () => Promise<boolean> | boolean): Promise<void> {
 }
 
 const log = (computer: Computer, name = 'launcher'): string => readFileSync(join(computer.home, 'logs', `${name}.log`), 'utf8');
-const starts = (host: Computer, app = 'central'): string => readFileSync(`${host.home}-data/${app}/backup/starts.txt`, 'utf8');
+const starts = (host: Computer, app = 'central'): string => readFileSync(`${host.home}/folders/${app}/backup/starts.txt`, 'utf8');
 
 test('an app reads and writes data on the computer that keeps it', async (t) => {
   const { host } = await start(t);
@@ -219,9 +219,9 @@ test('replaces the central app, and never runs two', async (t) => {
   host.publish([apps[0]]);
   assert.match(await host.update(), /There is no central app yet/);
   assert.equal((await get()).status, 503);
-  // The data stays when the launcher is removed or started again.
-  assert.deepEqual(readdirSync(`${host.home}-data`).sort(), ['another', 'central', 'host.json']);
-  assert.ok(existsSync(join(`${host.home}-data`, 'central/backup/starts.txt')));
+  // What is in the folders of an app stays when the app is gone.
+  assert.deepEqual(readdirSync(join(host.home, 'folders')).sort(), ['another', 'central']);
+  assert.equal(starts(host), 'one two ');
 });
 
 test('two computers with different users share the data', async (t) => {
@@ -253,7 +253,7 @@ test('two computers with different users share the data', async (t) => {
   const refused = await host.browser.send(host.url('/notes/rule?id=1'), { method: 'DELETE', ...own });
   assert.deepEqual([refused.status, refused.text], [403, 'only your own']);
   assert.equal((await user.browser.send(user.url('/notes/rule?id=1'), { method: 'DELETE', ...own })).status, 204);
-  assert.ok(!existsSync(`${user.home}-data`));
+  assert.ok(!existsSync(join(user.home, 'folders')) && !existsSync(join(user.home, 'host.json')));
   // The host goes away.
   await host.stop();
   const before = Date.now();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { SiteBuilder } from '../../src/site-builder.ts';
@@ -47,20 +47,26 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000 }, as
   assert.equal((await computer.browser.open(computer.address(second.text))).status, 200);
 
   // The host of the relay. The launcher that runs already takes notice.
-  const backup = join(dirname(computer.home), 'my copies');
-  const keeps = await run(...(windows ? ['-RelayHost', '-Folder'] : ['--relay-host', '--folder']), `demo/backup=${backup}`);
+  const keeps = await run(windows ? '-RelayHost' : '--relay-host');
   assert.equal(keeps.failed, false, keeps.text);
-  assert.ok(keeps.text.includes(backup), keeps.text);
   const [, key] = /HOST_KEY=([\w-]{43})\s/.exec(keeps.text)!;
   assert.match(await computer.settled(), /This computer is the host of the relay/);
   // The same key the next time.
   const again = await run(windows ? '-RelayHost' : '--relay-host');
   assert.ok(again.text.includes(`HOST_KEY=${key}`), again.text);
 
+  // What an app has in its folders is not the launcher's to remove.
+  const file = join(computer.home, 'folders/central/data/items.txt');
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, 'of the app');
   const removed = await run(windows ? '-Remove' : '--remove');
   assert.equal(removed.failed, false, removed.text);
-  assert.match(removed.text, /Everything is removed, except the data of the apps/);
-  assert.ok(existsSync(join(`${computer.home}-data`, 'host.json')));
+  assert.match(removed.text, /Everything is removed, except the folders of the apps/);
+  assert.deepEqual(readdirSync(computer.home), ['folders']);
+  assert.equal(readFileSync(file, 'utf8'), 'of the app');
+  rmSync(join(computer.home, 'folders'), { recursive: true });
+  const all = await run(windows ? '-Remove' : '--remove');
+  assert.match(all.text, /Everything is removed\./);
   assert.ok(!existsSync(computer.home));
   await assert.rejects(computer.browser.send(computer.local('/')));
 });

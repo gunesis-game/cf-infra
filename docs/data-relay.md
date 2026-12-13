@@ -170,7 +170,7 @@ Everyone signs in at the same address, so without proof someone with a changed l
 2. The owner saves the public key as the repository variable `HOST_KEY`, and runs **Deliver** with `publish`. It is not a secret.
 3. For each connection, the relay sends a random text, and the host signs it with the private key. Only then does the relay send it requests. A signature is worth nothing for another connection.
 
-The private key is in `host.json`, next to the data: in `%LOCALAPPDATA%\cf-infra-data` or `~/.local/share/cf-infra-data`. That is outside the folder of the launcher, so removing the launcher keeps both, and moving that folder moves the host to another computer. Other users of the computer, and the apps, cannot read it. If two computers have the same key, the one that connected last is the host, and the other stops its connection as the host until its launcher is started again.
+The private key is in `host.json`, in the folder of the launcher: `%LOCALAPPDATA%\cf-infra` or `~/.local/share/cf-infra`. Removing the launcher removes it too, and then the host needs a new key. Other users of the computer, and the apps, cannot read it. If two computers have the same key, the one that connected last is the host, and the other stops its connection as the host until its launcher is started again.
 
 Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews and the `workers.dev` address must stay off, and the Worker must get no other address. The **Setup Cloudflare** workflow creates the Access application before any Worker exists, and turns on WebSockets, which were off for `gunesis.net`. `cf-infra-relay` gets no address at all.
 
@@ -198,31 +198,16 @@ If cf-infra is ever replaced, the next platform installs the same packages and g
 
 ### The folders of an app
 
-An app can ask for folders through the contract, and its author chooses their names, such as `data` and `backup`. Today the contract only allows that for the central app. The launcher (`src/launcher/app-folders.ts`) makes `cf-infra-data/<app>/<name>`, and gives the app the same one after a restart and for every later version. No other app can reach it. The launcher never looks at what is in it, and never moves or deletes it, also not when the app or the launcher is removed.
+The author declares in the app's interface which folders it uses, and chooses their names. That is all the permission that is needed: cf-infra has no rules, options or checks of its own for them. Today the contract only has this for the central app.
 
-The user can put one somewhere else, for example on another disk:
+The contract asks for a path of each folder that exists, is the same one after a restart and for every later version, and that no other app can reach. So the launcher (`src/launcher/app-folders.ts`) gives the app `folders/<app>/<name>` in its own folder, and lets that app read and write there. It never looks at what is in it, and never moves or deletes it, also not when the app or the launcher is removed.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1" -Folder my-app/backup=D:\copies
-```
+Everything else is up to the app: what it writes and reads there, and whether and how it makes copies or brings them back.
 
-```sh
-sh ~/Downloads/bootstrap.sh --folder my-app/backup=/mnt/copies
-```
+### Another computer as the host
 
-- Run it once for each folder. Only the folder that is named changes.
-- It moves nothing. To keep what is in the old folder, stop the launcher first and move the files.
-- It refuses a folder that contains files of the launcher or `host.json`, or is inside one of theirs, because the app could then read the key.
-
-### When the host is lost
-
-What can be saved depends on the central app. If it uses a folder for copies, put that on another disk.
-
-1. On the new computer, run the script with `-RelayHost`, and with `-Folder` for the folder that has the copies. The launcher makes a new key and prints it.
-2. Save that as the repository variable `HOST_KEY`, and run **Deliver** with `publish`. From then on the relay refuses the lost computer.
-3. Restore the copies in the way that the app offers, such as on its own page.
-
-If `host.json` and the folders were saved as well, put them in the same place on the new computer. Then the key stays the same, and steps 1 and 2 are not needed.
+1. On the new computer, run the script with `-RelayHost` or `--relay-host`. The launcher makes a new key and prints it.
+2. Save that as the repository variable `HOST_KEY`, and run **Deliver** with `publish`. From then on the relay refuses the old computer.
 
 ## Cost and quotas
 
@@ -288,7 +273,7 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 
 - **Authors are trusted more than before.** Their code runs on users' computers, where a malicious app that gets around Node's permissions can do what the user can. The contract's `check` does not look for malicious code.
 - **The central app sees the data of every app**, and it is written by an author. While there is none, anyone who can publish a package of the organisation can publish one, and its updates are delivered like any other.
-- **Everything is on one computer.** While the host is off or asleep, no app can read or save data. What happens when it is lost depends on the [central app](#when-the-host-is-lost).
+- **Everything is on one computer.** While the host is off or asleep, no app can read or save data. What happens when it is lost is up to the central app.
 - **Users have to install something**, with a script that Windows does not trust by itself.
 - **Support.** Firewalls, antivirus programs and company rules can stop the launcher on a computer that we cannot see.
 
