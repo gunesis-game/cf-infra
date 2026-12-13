@@ -119,7 +119,7 @@ Our workflow publishes, and only the launcher downloads:
 }
 ```
 
-`wiring` comes from the function of that name in the contract package: what the constructor takes, the data that is kept for the app, and what brings it back. The [central app](#state-and-hydration) also has `central`, with the names of the folders that it asks for.
+`wiring` comes from the function of that name in the contract package: what the constructor takes, the data that is kept for the app, and what brings it back. If the app asks for folders, `folders` has their names. If it takes the requests of the relay, as the [central app](#state-and-hydration) does, `relayed` names the interface for that.
 
 4. The launcher requests the list when it starts, and once a day while it runs. It downloads what is new, checks the hash, and unpacks it into its own folder. It refuses module names that lead out of that folder.
 

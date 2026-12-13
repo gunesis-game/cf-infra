@@ -20,19 +20,19 @@ export class ContractChecker {
     if (cfInfra === undefined) return { app: false, problems: [] };
     const problems = this.#check(packageDir);
     if (problems.length > 0) return { app: true, problems };
-    const { app, stateful, hydration, stateStore } = this.#wiring(packageDir);
+    const { app, stateful, hydration, stateStore: relayed } = this.#wiring(packageDir);
     return {
       app: true,
       problems,
       compliant: {
         pathUrl: new URL(cfInfra.pathUrl),
         entry: join(packageDir, app.file),
-        // Without the names of files, which nobody needs after this. The app that takes a `StateStore` is the central app.
+        // Without the names of files, which nobody needs after this.
         wiring: {
           takes: app.takes,
           stateful: stateful.map(({ name, fields }) => ({ name, fields })),
           hydration: hydration.map(({ name, stateful: data }) => ({ name, stateful: data })),
-          ...(stateStore && { central: { name: stateStore.name, folders: stateStore.needs.map(({ name }) => name) } }),
+          ...(relayed && { relayed: relayed.name, folders: relayed.needs.map(({ name }) => name) }),
         },
       },
     };

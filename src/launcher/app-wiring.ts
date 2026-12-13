@@ -8,6 +8,8 @@ export interface AppWiring {
   readonly stateful: readonly { readonly name: string; readonly fields: readonly StateField[] }[];
   /** What brings saved data back to the app, each with the name of the one in `stateful`. */
   readonly hydration: readonly { readonly name: string; readonly stateful: string }[];
-  /** Only there if this is the central app, which saves state and returns it. `folders` are the names of those that it asks for. */
-  readonly central?: { readonly name: string; readonly folders: readonly string[] };
+  /** The names of the folders that the app asks for, if any. */
+  readonly folders?: readonly string[];
+  /** The name of the interface that says what a request from the relay is for, if the app takes those. */
+  readonly relayed?: string;
 }

@@ -32,7 +32,7 @@ export class AppStarter {
   #value(name: string): unknown {
     const { pathUrl, folders, wiring } = this.#app;
     if (name === 'Mount') return new DeployedMount(pathUrl);
-    if (name === wiring.central?.name) return new RelayedRequests(folders, this.#contexts);
+    if (name === wiring.relayed) return new RelayedRequests(folders, this.#contexts);
     const back = wiring.hydration.find((one) => one.name === name);
     return back ? new RelayedHydration(back.stateful, this.#requests, this.#contexts) : new RelayedState(name, this.#requests);
   }

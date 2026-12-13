@@ -14,7 +14,7 @@ function create(t: TestContext): { root: string; folders: AppFolders } {
 }
 
 /** An app that asks for folders with these names. */
-const app = (name: string, names?: string[]): ListedApp => ({ name, wiring: { central: names && { name: 'Files', folders: names } } }) as ListedApp;
+const app = (name: string, names?: string[]): ListedApp => ({ name, wiring: { folders: names } }) as ListedApp;
 
 test('gives every app folders of its own, the same ones every time', (t) => {
   const { root, folders } = create(t);

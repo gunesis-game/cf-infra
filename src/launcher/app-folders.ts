@@ -37,7 +37,7 @@ export class AppFolders {
   /** The paths of the folders that this app asks for, by their names. The same ones every time, as the contract asks. */
   of({ name: app, wiring }: ListedApp): Record<string, string> {
     const placed = this.placed();
-    return Object.fromEntries((wiring.central?.folders ?? []).map((name) => {
+    return Object.fromEntries((wiring.folders ?? []).map((name) => {
       const folder = placed[`${app}/${name}`] ?? this.#folder.in(app, this.#directory(name));
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       return [name, folder];

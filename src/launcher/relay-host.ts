@@ -46,14 +46,14 @@ export class RelayHost {
     }
   }
 
-  /** The central app. */
+  /** The app that takes the requests of the relay. */
   get #central(): AppProcess | undefined {
-    return this.#runner.processes.values().find(({ app }) => app.wiring.central !== undefined);
+    return this.#runner.processes.values().find(({ app }) => app.wiring.relayed !== undefined);
   }
 
   /** Takes the list, and returns the apps that this computer runs. */
   choose(apps: readonly ListedApp[]): readonly ListedApp[] {
-    if (!this.#key.exists) return apps.filter(({ wiring }) => wiring.central === undefined);
+    if (!this.#key.exists) return apps.filter(({ wiring }) => wiring.relayed === undefined);
     return this.#apps = apps;
   }
 

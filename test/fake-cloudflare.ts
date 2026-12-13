@@ -21,7 +21,7 @@ export class FakeCloudflare {
   packages: Record<string, string> = {};
   /** A change that Cloudflare refuses. */
   refuse: string | undefined;
-  readonly #stored = new Map<string, File>();
+  readonly #uploaded = new Map<string, File>();
   readonly #sessions = new Map<string, Manifest>();
 
   readonly fetch = (async (url: string, init: RequestInit = {}) => {
@@ -82,7 +82,7 @@ export class FakeCloudflare {
   #session(manifest: Manifest): object {
     const jwt = `session-${this.#sessions.size}`;
     this.#sessions.set(jwt, manifest);
-    const missing = Object.values(manifest).map(({ hash }) => hash).filter((hash) => !this.#stored.has(hash));
+    const missing = Object.values(manifest).map(({ hash }) => hash).filter((hash) => !this.#uploaded.has(hash));
     // Cloudflare decides how the files are divided.
     return { jwt, buckets: [missing.slice(0, 1), missing.slice(1)].filter(({ length }) => length > 0) };
   }
@@ -92,9 +92,9 @@ export class FakeCloudflare {
     for (const [hash, file] of form as unknown as Iterable<[string, Blob]>) {
       const content = Buffer.from(await file.text(), 'base64');
       if (manifest.find((entry) => entry.hash === hash)?.size !== content.length) throw new Error('the file is not what the manifest says');
-      this.#stored.set(hash, { content: content.toString(), type: file.type });
+      this.#uploaded.set(hash, { content: content.toString(), type: file.type });
     }
-    return manifest.every(({ hash }) => this.#stored.has(hash)) ? { jwt: token } : {};
+    return manifest.every(({ hash }) => this.#uploaded.has(hash)) ? { jwt: token } : {};
   }
 
   async #upload(form: FormData, id: string): Promise<object> {
@@ -105,7 +105,7 @@ export class FakeCloudflare {
     if (relay !== undefined && !this.scripts.some((script) => script.id === relay)) throw new Error('the binding needs a Worker that does not exist');
     const manifest = Object.entries(this.#sessions.get(metadata.assets?.jwt) ?? {});
     if (id === 'cf-infra-relay') this.relays.push({ metadata, modules });
-    else this.versions.push({ metadata, modules, files: new Map(manifest.map(([path, { hash }]) => [path, this.#stored.get(hash)!])) });
+    else this.versions.push({ metadata, modules, files: new Map(manifest.map(([path, { hash }]) => [path, this.#uploaded.get(hash)!])) });
     // A new Worker starts with addresses of its own.
     if (!this.scripts.some((script) => script.id === id)) this.scripts.push({ id, tags: metadata.tags, enabled: true, previews_enabled: true });
     return {};

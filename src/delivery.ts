@@ -109,7 +109,7 @@ export class Delivery {
         const { app, problems, compliant } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
         if (!app) return { subject, status: 'not an app', details: [] };
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
-        if (compliant.wiring.central !== undefined) central.push(subject);
+        if (compliant.wiring.relayed !== undefined) central.push(subject);
         const packed = this.#packer.pack(root, release, compliant);
         apps.push(packed);
         return { subject, status: 'compliant', details: [packed.listed.pathUrl] };

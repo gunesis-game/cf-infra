@@ -1,11 +1,10 @@
 import type { Context } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/context.ts';
 import type { Folder } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/folder.ts';
 import type { StateDescription } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-description.ts';
-import type { StateStore } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-store.ts';
 import type { KnownContexts } from './known-contexts.ts';
 
-/** For the central app: which data of which app a request is for, and where its own folders are. */
-export class RelayedRequests implements StateStore<Readonly<Record<string, Folder>>> {
+/** Tells an app what a request from the relay is for, and where the folders are that it asked for. */
+export class RelayedRequests {
   readonly needs: Readonly<Record<string, Folder>>;
   readonly #contexts: KnownContexts;
 
