@@ -4,7 +4,7 @@ Provisioning, continuous integration and delivery to Cloudflare for the organisa
 
 Applications are npm packages that follow the contract of [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) and contain no Cloudflare code. This repository finds them in GitHub Packages, checks them against that contract and builds each one as its own Worker. How it works, and what the contract does not cover yet: [docs/delivery.md](docs/delivery.md).
 
-> **Nothing is uploaded to Cloudflare yet.** Every live write of a Worker or domain is refused until account-wide usage ceilings can be enforced. There is no flag to override this. See [docs/cost-admission.md](docs/cost-admission.md).
+> **Nothing is uploaded to Cloudflare yet.** Every live write of a Worker is refused until account-wide usage ceilings can be enforced. There is no flag to override this. See [docs/cost-admission.md](docs/cost-admission.md).
 
 ## Workflows
 
@@ -15,7 +15,6 @@ Applications are npm packages that follow the contract of [cf-infra-app](https:/
 | **Cloudflare cost preflight** (`cost-preflight.yml`) | by hand | Read-only report of resources, usage and billing. Never changes anything, and never opens cost admission. |
 | **Setup Access policy** (`setup-access-policy.yml`) | by hand | Creates a reusable, Google-only Allow policy. Inputs: `name` (prefix `cf-infra-`) and `emails` (explicit, comma-separated). Refuses to change an existing policy. |
 | **Setup Access app** (`setup-access-app.yml`) | by hand | Creates an Access application for a hostname. Inputs: `name`, `hostname` and an existing `policy`. Refuses conflicting applications. |
-| **Setup protected Worker domain** (`setup-worker-domain.yml`) | disabled by cost admission | Attaches a hostname to a Worker. Inputs: `worker`, `hostname`, `policy`, `zone_id` and `confirm`. Does not accept the Workers that **Deliver** builds yet, see [docs/delivery.md](docs/delivery.md#custom-domains). |
 
 Once cost admission exists, **Deliver** creates for each app named `@gunesis-game/<app>`, if missing:
 
@@ -27,7 +26,7 @@ It never deletes anything. If one package fails or does not comply, the others a
 
 ## Setup
 
-- **Registry access.** The workflow's own token may not be allowed to list the organisation's packages, or to read private ones. If **Deliver** says so, add the repository secret `PACKAGES_TOKEN`: a classic personal access token with only the `read:packages` scope.
+- **Registry access.** The workflow's own token can list the organisation's packages and read public ones. It may not be allowed to read private ones. If **Deliver** says so, add the repository secret `PACKAGES_TOKEN`: a classic personal access token with only the `read:packages` scope.
 
 Only needed for live delivery:
 

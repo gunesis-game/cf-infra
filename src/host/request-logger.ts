@@ -10,7 +10,7 @@ export class RequestLogger implements Logger {
   readonly warn = this.#queue('warn');
   readonly error = this.#queue('error');
 
-  #queue<Level extends 'info' | 'warn' | 'error'>(level: Level): MemoryQueue<Level> {
+  #queue<Level extends keyof Logger>(level: Level): MemoryQueue<Level> {
     const queue = new MemoryQueue(level, this.#messageLimit);
     queue.onEnqueue((msg) => console[level](String(msg?.stack ?? msg).slice(0, this.#lengthLimit)));
     return queue;

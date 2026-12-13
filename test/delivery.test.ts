@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { AppInstaller } from '../src/app-installer.ts';
 import { CloudflareApi } from '../src/cloudflare-api.ts';
+import { check } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 import { ContractChecker } from '../src/contract-checker.ts';
 import { Delivery } from '../src/delivery.ts';
 import { Registry } from '../src/registry.ts';
@@ -24,8 +24,7 @@ function setup(t: TestContext, { dryRun = false } = {}) {
     use: async (release, callback) => {
       installs.push(release.name);
       const { root, packageDir } = await fixtures.installed(undefined, release.name);
-      if (release.name.endsWith('lib-x')) fixtures.manifest(packageDir, (manifest) => { delete manifest.exports; });
-      if (release.name.endsWith('lib-x')) rmSync(join(packageDir, 'config'), { recursive: true });
+      if (release.name.endsWith('lib-x')) fixtures.manifest(packageDir, (manifest) => { delete manifest.cfInfra; });
       if (release.name.endsWith('broken')) fixtures.manifest(packageDir, (manifest) => { manifest.bin = 'x'; });
       return callback(root);
     },
@@ -33,7 +32,7 @@ function setup(t: TestContext, { dryRun = false } = {}) {
   const run = (buildId = 'b1') => new Delivery(
     new Registry('Gunesis-Game', 'token', cloudflare.fetch),
     installer,
-    new ContractChecker(fixtures.contractDir),
+    new ContractChecker(check),
     new WorkerBuilder(fixtures.hostDir),
     dryRun ? undefined : new WorkerPlatform(cloudflare, 'cf-infra-apps'),
     buildId,

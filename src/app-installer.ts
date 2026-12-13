@@ -7,18 +7,19 @@ import type { Release } from './release.ts';
 
 /** Installs one published app and its dependencies in a folder of its own. Never runs package scripts. */
 export class AppInstaller {
-  readonly #rulesDir: string;
+  readonly #contractDir: string;
 
-  /** Takes the folder with the .npmrc and pnpm-workspace.yaml that apply to the installation. */
-  constructor(rulesDir: string) {
-    this.#rulesDir = rulesDir;
+  /** Takes the folder of the contract package, whose registry and supply-chain settings apply to the installation. */
+  constructor(contractDir: string) {
+    this.#contractDir = contractDir;
   }
 
   /** Calls back with the installation folder, and removes it afterwards. */
   async use<Result>(release: Release, callback: (root: string) => Promise<Result>): Promise<Result> {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'cf-infra-app-')));
     try {
-      for (const name of ['.npmrc', 'pnpm-workspace.yaml']) await copyFile(join(this.#rulesDir, name), join(root, name));
+      await copyFile(join(this.#contractDir, 'npmrc'), join(root, '.npmrc'));
+      await copyFile(join(this.#contractDir, 'pnpm-workspace.yaml'), join(root, 'pnpm-workspace.yaml'));
       const manifest = { private: true, type: 'module', dependencies: { [release.name]: release.version } };
       await writeFile(join(root, 'package.json'), JSON.stringify(manifest));
       await this.#install(root);

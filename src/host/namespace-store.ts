@@ -1,11 +1,10 @@
 import type { KeyValueStore } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/key-value-store.ts';
-import type { Namespace } from './namespace.ts';
 
-/** The contract's key-value store, on the app's own Workers KV namespace. Exposes nothing else of KV. */
+/** The contract's key-value store, on the app's own Workers KV namespace. The namespace can do more, which the app must not reach. */
 export class NamespaceStore implements KeyValueStore {
-  readonly #namespace: Namespace;
+  readonly #namespace: KeyValueStore;
 
-  constructor(namespace: Namespace) {
+  constructor(namespace: KeyValueStore) {
     this.#namespace = namespace;
   }
 

@@ -52,19 +52,18 @@ test('hides errors from the client and logs them', async (t) => {
   assert.match(String(error.mock.calls[0].arguments[0]), /secret detail/);
 });
 
-test('rejects code that cannot run as a Worker module', async (t) => {
+test('rejects dependencies that cannot run as Worker modules, which the contract does not check', async (t) => {
   const fixtures = new Fixtures(t);
   for (const [line, expected] of [
     ["import { env } from 'cloudflare:workers';", /must not contain Cloudflare code/],
-    ["import './missing.ts';", /cannot be resolved|ENOENT/],
+    ["import './missing.js';", /cannot be resolved|ENOENT/],
     ["import 'not-installed';", /imports "not-installed", which cannot be resolved/],
     ["import data from './data.json' with { type: 'json' };", /with attributes/],
     ["import './old.cjs';", /not an ES module/],
-    ['enum Level { A }', /enum/],
     ['const = 1;', /./],
   ] as [string, RegExp][]) {
-    const { root, packageDir } = await fixtures.installed(`${line}\n${fixtures.app}`);
-    fixtures.write(packageDir, { 'src/old.cjs': '', 'src/data.json': '{}' });
+    const { root, packageDir } = await fixtures.installed();
+    fixtures.write(join(root, 'node_modules/@gunesis-game/lib'), { 'suffix.js': `${line}\nexport const suffix = '!';\n`, 'old.cjs': '', 'data.json': '{}' });
     assert.throws(() => new WorkerBuilder(fixtures.hostDir).build(root, entry(packageDir)), expected, line);
   }
 });

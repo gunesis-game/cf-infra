@@ -2,12 +2,11 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { hooks } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 
 /** Installed apps, configured by the real contract package, in temporary folders. */
 export class Fixtures {
   readonly #test: TestContext;
-  readonly contractDir = dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')));
   readonly hostDir = join(import.meta.dirname, '../src/host');
   readonly app = `import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Identity } from '../config/identity.ts';
@@ -58,7 +57,6 @@ export class App implements Bootstrap {
       [`node_modules/${name}/src/greet.ts`]: 'export function greet(name: string): string { return `hello ${name}`; }\n',
     });
     const packageDir = join(root, 'node_modules', name);
-    const { hooks } = await import(pathToFileURL(join(this.contractDir, 'pnpmfile.mjs')).href);
     await hooks.updateConfig({ rootProjectManifestDir: packageDir });
     return { root, packageDir };
   }

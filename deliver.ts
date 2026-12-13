@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { check } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 import { assertLiveAdmission } from './scripts/cost-admission.ts';
 import { AppInstaller } from './src/app-installer.ts';
 import { BuildId } from './src/build-id.ts';
@@ -22,15 +23,14 @@ const required = (name: string): string => {
   return value;
 };
 
-const contractDir = dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')));
 const platform = values['dry-run']
   ? undefined
   : new WorkerPlatform(new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch), 'cf-infra-apps');
 
 const delivery = new Delivery(
   new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch),
-  new AppInstaller(import.meta.dirname),
-  new ContractChecker(contractDir),
+  new AppInstaller(dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')))),
+  new ContractChecker(check),
   new WorkerBuilder(join(import.meta.dirname, 'src/host')),
   platform,
   new BuildId(import.meta.dirname).compute(),

@@ -10,15 +10,15 @@ Subject to the zero-cost north star in [AGENTS.md](../AGENTS.md).
 | cf-infra (here) | Cloudflare: the host that implements the interfaces on Workers, provisioning, checking and delivery |
 | Apps | Their own code, against the interfaces only |
 
-Nothing of the contract is copied here. Its version is pinned in `package.json`; a problem in it is reported as an issue on cf-infra-app, never worked around by redefining it here.
+Nothing of the contract is repeated here, neither its interfaces nor its checks nor tests of its rules. The one exception is `.npmrc` and `pnpm-workspace.yaml`, which pnpm needs before it can install the contract package. Its version is pinned in `package.json`; a problem in it is reported as an issue on cf-infra-app, never worked around by redefining it here.
 
 ## Steps
 
 1. **Scan** (`src/registry.ts`): list the npm packages of the organisation that owns this repository, and take the `latest` version of each.
 2. **Skip what is unchanged** (`src/delivery.ts`): a Worker carries a tag with the hash of the package's integrity, this repository's sources and its lockfile. If it matches, only the Access application and the URL are verified.
-3. **Install** (`src/app-installer.ts`): in a temporary folder, under this repository's supply-chain rules, without package scripts and without the Cloudflare token.
-4. **Check** (`src/contract-checker.ts`): run the contract package's own pnpm hook on a copy of the published package. A package with neither a `./bootstrap` export nor `config/cf-infra.json` is not an app, and is ignored. The hook repairs what it can, so an `exports` field that it would change is also a failure.
-5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler, so the app and its dependencies must be ES modules, without `cloudflare:` imports, import attributes or computed dynamic imports.
+3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
+4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke.
+5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler. The contract checks an app's own code but not its dependencies, so this step refuses the ones that cannot run: CommonJS, `cloudflare:` imports, import attributes and computed dynamic imports.
 6. **Deliver** (`src/worker-platform.ts`), **blocked by [cost admission](cost-admission.md)**: KV namespace, upload, Access application, and only then the URL.
 
 App code is never run in a workflow: it is only read, parsed and uploaded.
@@ -30,10 +30,6 @@ Step 6 is refused in three places: the workflow job is disabled, `deliver.ts` st
 ## Access
 
 Delivery uses only the existing Google provider and the reusable policy `cf-infra-apps`, which the owner creates with the **Setup Access policy** workflow. It never creates or changes either. An existing Access application that differs from what delivery would create stops the delivery of that app.
-
-## Custom domains
-
-`scripts/attach-worker-domain.ts` and `scripts/deploy-worker.ts`, whose API client it shares, predate this design. They expect a Worker that verifies the Access token itself, with `ACCESS_ISSUER` and `ACCESS_AUDIENCE` bindings and no workers.dev URL. They refuse the Workers built here, which rely on the identity that Access gives the Worker. Both stay blocked by cost admission; adapt or remove them when custom domains are needed.
 
 ## The host
 
@@ -69,19 +65,10 @@ Limits read from the Cloudflare docs on 2026-12-12. Nothing here needs a paid fe
 
 ## Is the contract enough?
 
-Assessed for version 0.1.0.
+Assessed for version 0.2.0.
 
-**For an HTTP app with sign-in, key-value storage and logs: yes.** Every interface maps onto a free Cloudflare product, and the published package is enough to check and build from.
+**For an HTTP app with sign-in, key-value storage and logs: yes.** Every interface maps onto a free Cloudflare product.
 
-**For unattended CI/CD: workable, with gaps.** This repository handles them strictly, so the result is a refused delivery and not a broken Worker:
+**For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. One limit remains: the contract checks an app's own `src/`, not its dependencies. A dependency with CommonJS, import attributes or `cloudflare:` imports is only refused when building here.
 
-| Gap in the contract | Effect here |
-| --- | --- |
-| It requires a pnpm version that its own minimum release age still blocks | Developers cannot work on a configured app until that pnpm version is old enough |
-| It does not make sure that `src/` and `config/` are published | The app passes locally, and is refused here |
-| No version or marker in the published manifest | Apps are recognised by their `./bootstrap` export, and cannot be matched to a contract version |
-| No read-only check for a published package | The pnpm hook is run on a copy |
-| Constructor, lifetime, and who implements `Identity`, `KeyValueStore` and `Logger` are unspecified | The host calls `new App()` and ignores every export but `./bootstrap` |
-| Cloudflare imports, non-erasable TypeScript and CommonJS are not rejected | Refused when building |
-
-**For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, listing or expiring keys, or databases and files. Each needs an interface in cf-infra-app first, then an implementation in the host here.
+**For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, listing or expiring keys, or databases and files ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the host here.

@@ -2,6 +2,6 @@
  * No authoritative pre-invocation account quota gate has been established.
  * Deliberately no environment, CLI, analytics or spending-policy override.
  */
-export function assertLiveAdmission(operation:"worker-upload"|"domain-attachment"):never{
+export function assertLiveAdmission(operation:"worker-upload"):never{
  throw Error("Cost admission blocked: "+operation+" requires enforceable account-wide quota ceilings");
 }

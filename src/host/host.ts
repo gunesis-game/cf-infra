@@ -7,11 +7,11 @@ import { RequestLogger } from './request-logger.ts';
 
 /** The Cloudflare side of the contract: turns a Worker request into a call to the app's Bootstrap. */
 export class Host {
-  readonly #exports: Record<string, unknown>;
+  readonly #exports: Record<string, new () => Bootstrap>;
   #app: Bootstrap | undefined;
 
   /** Takes the app's module; the contract guarantees that its only export is the Bootstrap class. */
-  constructor(exports: Record<string, unknown>) {
+  constructor(exports: Record<string, new () => Bootstrap>) {
     this.#exports = exports;
   }
 
@@ -42,8 +42,7 @@ export class Host {
   /** One instance per isolate, created on the first request so that a failing constructor is logged. */
   #create(): Bootstrap {
     const [App] = Object.values(this.#exports);
-    if (typeof App !== 'function') throw new TypeError('the app does not export a class');
-    return new (App as new () => Bootstrap)();
+    return new App();
   }
 
   /** The app gets the verified identity, never the token that proves it. */
