@@ -27,12 +27,12 @@ export class ContractChecker {
       compliant: {
         pathUrl: new URL(cfInfra.pathUrl),
         entry: join(packageDir, app.file),
-        // Without the names of files, which nobody needs after this.
+        // Without the names of files, which nobody needs after this. The app that takes a `StateStore` is the central app.
         wiring: {
           takes: app.takes,
           stateful: stateful.map(({ name, fields }) => ({ name, fields })),
           hydration: hydration.map(({ name, stateful: data }) => ({ name, stateful: data })),
-          ...(stateStore && { stateStore: { name: stateStore.name, needs: stateStore.needs.map(({ name }) => ({ name })) } }),
+          ...(stateStore && { central: { name: stateStore.name, folders: stateStore.needs.map(({ name }) => name) } }),
         },
       },
     };

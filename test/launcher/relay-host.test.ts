@@ -36,7 +36,7 @@ export class App implements Bootstrap {
     // The app pretends to be someone else, and asks for data of someone else.
     if (path.endsWith('/lie')) return this.#orders.handle({ ...context, identity: { user: 'root', email: 'root' } });
     if (path.endsWith('/steal')) process.send!({ type: 'ask', id: 99, name: 'Secrets', method: 'GET', url: 'http://x/', headers: [], body: new Uint8Array() });
-    // Continues from what was saved. The rest of the path is for the store of this test.
+    // Continues from what was saved. The rest of the path is for the central app of this test.
     if (path.includes('/saved')) return Response.json((await this.#saved.handle(context)).map(({ id, user, product }) => [id, user, product]));
     if (path.endsWith('/copied')) return Response.json(await this.#saved.handle({ ...context }));
     if (path.endsWith('/both')) {
@@ -44,7 +44,7 @@ export class App implements Bootstrap {
       const { status } = await this.#orders.handle(context);
       return Response.json([before, status, (await this.#saved.handle(context)).length]);
     }
-    // A rule of the app that depends on stored data: only the user who added an item may change it.
+    // A rule of the app that depends on saved data: only the user who added an item may change it.
     if (path.endsWith('/rule')) {
       const items = await this.#saved.handle(context);
       const id = new URL(context.request.url).searchParams.get('id');
@@ -55,8 +55,8 @@ export class App implements Bootstrap {
   }
 }
 `;
-/** A store as an author could write it. Counts its instances, so that a test can see when it was started. */
-const store = (version: string): Record<string, string> => ({
+/** A central app, as an author could write it. Counts its instances, so that a test can see when it was started. */
+const central = (version: string): Record<string, string> => ({
   'src/files.ts': "import type { Folder } from '../config/folder.ts';\nimport type { StateStore } from '../config/state-store.ts';\n\nexport interface Files extends StateStore<{ data: Folder; backup: Folder }> {}\n",
   'src/app.ts': `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -64,7 +64,7 @@ import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Context } from '../config/context.ts';
 import type { Files } from './files.ts';
 
-export class FileStore implements Bootstrap {
+export class Central implements Bootstrap {
   readonly #files: Files;
   readonly #file: string;
   readonly #lock: string;
@@ -80,7 +80,7 @@ export class FileStore implements Bootstrap {
     const { request, identity } = context;
     const state = this.#files.describe(context);
     if (this.#files.describe({ ...context }) !== undefined) throw new Error('it knows a copy');
-    if (state === undefined) return new Response('a page of the store');
+    if (state === undefined) return new Response('a page of its own');
     const items = existsSync(this.#file) ? JSON.parse(readFileSync(this.#file, 'utf8')) : [];
     const { pathname, searchParams } = new URL(request.url);
     if (pathname.endsWith('/refused')) return new Response('no', { status: 403 });
@@ -108,10 +108,10 @@ export class FileStore implements Bootstrap {
 });
 const description = { app: '@gunesis-game/demo', name: 'Orders', fields: [{ name: 'product', type: 'string', list: false, optional: false }] };
 
-/** The computer with the store. */
+/** The host of the relay. */
 async function start(t: TestContext): Promise<{ host: Computer; apps: PackedApp[]; key: string }> {
   const host = await Computer.start(t);
-  const apps = [await host.app(app, 'demo', orders), await host.app(undefined, 'store', store('one'))];
+  const apps = [await host.app(app, 'demo', orders), await host.app(undefined, 'central', central('one'))];
   host.publish(apps);
   host.page.user = { user: 'owner', email: 'owner@example.test' };
   const { text } = await host.run('--relay-host');
@@ -130,7 +130,7 @@ async function until(done: () => Promise<boolean> | boolean): Promise<void> {
 }
 
 const log = (computer: Computer, name = 'launcher'): string => readFileSync(join(computer.home, 'logs', `${name}.log`), 'utf8');
-const starts = (host: Computer, app = 'store'): string => readFileSync(`${host.home}-data/${app}/backup/starts.txt`, 'utf8');
+const starts = (host: Computer, app = 'central'): string => readFileSync(`${host.home}-data/${app}/backup/starts.txt`, 'utf8');
 
 test('an app reads and writes data on the computer that keeps it', async (t) => {
   const { host } = await start(t);
@@ -144,13 +144,13 @@ test('an app reads and writes data on the computer that keeps it', async (t) => 
   const all = await send('orders?x=1');
   assert.equal(all.headers['x-version'], 'one');
   assert.equal(JSON.parse(all.text).length, 2);
-  // The store decides for itself too, like every app.
+  // The central app decides for itself too, like every app.
   assert.equal((await send('orders?id=1', 'DELETE')).status, 403);
   assert.equal((await send('orders', 'POST', 'x'.repeat(1024 * 1024))).status, 413);
   assert.equal((await send('orders?large=3000000')).text.length, 3_000_000);
   assert.equal((await send(`orders?large=${16 * 1024 * 1024}`)).status, 503);
   assert.equal((await send('orders?escape')).text, 'ERR_ACCESS_DENIED');
-  // The store starts again after it stopped, with the same data.
+  // It starts again after it stopped, with the same data.
   assert.equal((await send('orders?crash')).status, 503);
   assert.equal(JSON.parse((await send('orders')).text).length, 2);
   assert.equal(starts(host), 'one one ');
@@ -159,9 +159,9 @@ test('an app reads and writes data on the computer that keeps it', async (t) => 
   for (const [path, method, body] of [['saved'], ['saved?id=1'], ['saved', 'POST', 'x']]) assert.deepEqual(JSON.parse((await send(path, method, body)).text), saved);
   assert.deepEqual(JSON.parse((await send('both', 'POST', '{"product":"milk"}')).text), [2, 201, 3]);
   for (const [path, status] of [['saved/refused', 403], ['saved/broken', 503], ['saved/gone', 503], ['copied', 500]] as const) assert.equal((await send(path)).status, status, path);
-  // The pages of the store come from the same instance, which knows that they are not requests for data.
-  await host.enter('store');
-  assert.equal((await host.browser.send(host.url('/notes/', 'store'), own)).text, 'a page of the store');
+  // Its own pages come from the same instance, which knows that they are not requests for data.
+  await host.enter('central');
+  assert.equal((await host.browser.send(host.url('/notes/', 'central'), own)).text, 'a page of its own');
   assert.equal(starts(host), 'one one ');
   // An app that asks for data that it did not describe is stopped.
   assert.notEqual((await send('steal')).text, 'an app');
@@ -188,28 +188,28 @@ test('says that the data cannot be reached, and recovers', async (t) => {
   await until(async () => await get() === 503);
 });
 
-test('replaces the store, and never runs two', async (t) => {
+test('replaces the central app, and never runs two', async (t) => {
   const { host, apps } = await start(t);
   await host.enter();
   const get = (query = '') => host.browser.send(host.url(`/notes/orders${query}`), own);
   const pending = get('?slow');
   await wait(700);
-  host.publish([apps[0], await host.app(undefined, 'store', store('two'))]);
+  host.publish([apps[0], await host.app(undefined, 'central', central('two'))]);
   await host.update();
   const next = get();
   assert.equal((await pending).headers['x-version'], 'one');
   assert.equal((await next).headers['x-version'], 'two');
   assert.equal(starts(host), 'one two ');
   // One that cannot be installed does not end the one that runs.
-  const broken = await host.app(undefined, 'store', store('three'));
+  const broken = await host.app(undefined, 'central', central('three'));
   host.publish([apps[0], broken]);
   host.page.files.set(broken.listed.file, 'damaged');
-  assert.match(await host.update(), /store could not be updated/);
+  assert.match(await host.update(), /central could not be updated/);
   assert.equal((await get()).headers['x-version'], 'two');
-  // Another package becomes the store. It has folders of its own, like every app.
+  // Another package is the central app. It has folders of its own, like every app.
   const last = get('?slow');
   await wait(300);
-  host.publish([apps[0], await host.app(store('four')['src/app.ts'], 'another', store('four'))]);
+  host.publish([apps[0], await host.app(central('four')['src/app.ts'], 'another', central('four'))]);
   await host.update();
   const first = get();
   assert.equal((await last).headers['x-version'], 'two');
@@ -217,11 +217,11 @@ test('replaces the store, and never runs two', async (t) => {
   assert.equal(starts(host), 'one two ');
   assert.equal(starts(host, 'another'), 'four ');
   host.publish([apps[0]]);
-  assert.match(await host.update(), /No app takes the requests for data yet/);
+  assert.match(await host.update(), /There is no central app yet/);
   assert.equal((await get()).status, 503);
   // The data stays when the launcher is removed or started again.
-  assert.deepEqual(readdirSync(`${host.home}-data`).sort(), ['another', 'host.json', 'store']);
-  assert.ok(existsSync(join(`${host.home}-data`, 'store/backup/starts.txt')));
+  assert.deepEqual(readdirSync(`${host.home}-data`).sort(), ['another', 'central', 'host.json']);
+  assert.ok(existsSync(join(`${host.home}-data`, 'central/backup/starts.txt')));
 });
 
 test('two computers with different users share the data', async (t) => {
@@ -234,9 +234,9 @@ test('two computers with different users share the data', async (t) => {
   for (const listed of list.apps) listed.pathUrl = listed.pathUrl.replace(`:${host.port}`, `:${user.port}`);
   list.launcher = { file: '/launcher-user.mjs', sha256: createHash('sha256').update(user.launcher).digest('hex') };
   host.page.files = new Map([...host.page.files, ['/apps.json', JSON.stringify(list)], ['/launcher-user.mjs', user.launcher]]);
-  // Only one computer runs the store.
+  // Only the host runs the central app.
   const shown = await user.open();
-  assert.ok(shown.includes('app=demo') && !shown.includes('app=store'), shown);
+  assert.ok(shown.includes('app=demo') && !shown.includes('app=central'), shown);
   await user.enter();
   const added = await user.browser.send(user.url('/notes/orders'), { method: 'POST', body: '{"product":"tea"}', ...own });
   assert.deepEqual(JSON.parse(added.text), { id: '1', user: 'u1', product: 'tea', state: description });
@@ -249,12 +249,12 @@ test('two computers with different users share the data', async (t) => {
   await user.open();
   await user.enter();
   assert.deepEqual(JSON.parse((await user.browser.send(user.url('/notes/saved'), own)).text), [['1', 'u1', 'tea']]);
-  // Both may ask, but the app only lets the one who added the item through to the store.
+  // Both may ask, but the app only lets the one who added the item through to the relay.
   const refused = await host.browser.send(host.url('/notes/rule?id=1'), { method: 'DELETE', ...own });
   assert.deepEqual([refused.status, refused.text], [403, 'only your own']);
   assert.equal((await user.browser.send(user.url('/notes/rule?id=1'), { method: 'DELETE', ...own })).status, 204);
   assert.ok(!existsSync(`${user.home}-data`));
-  // The computer with the store goes away.
+  // The host goes away.
   await host.stop();
   const before = Date.now();
   assert.equal((await user.browser.send(user.url('/notes/orders'), own)).status, 503);

@@ -9,9 +9,8 @@ Subject to the zero-cost north star in [AGENTS.md](../AGENTS.md).
 | [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) | The contract: the interfaces, and the rules a package must follow. Published as `@gunesis-game/pnpm-plugin-cf-infra`. |
 | cf-infra (here) | Every Cloudflare responsibility and decision: Workers, domains, Access, storage, logs, quotas and cost; the launcher that implements the interfaces, provisioning, checking and delivery |
 | Apps | Their own code, against the interfaces only, including what each user may do in the app |
-| The state store, also an app | The same as every app. What it does is keep data: its files, checks and backups |
 
-**Authentication is here, authorization is not.** cf-infra finds out who is signed in, and passes that on as the contract's `Identity`. Every app, including the store, gets that identity and decides for itself what that person may do. The relay, the Workers and Access have no rules about that. The list of people who can sign in comes from the owner, and is the same for everything.
+**Authentication is here, authorization is not.** cf-infra finds out who is signed in, and passes that on as the contract's `Identity`. Every app gets that identity and decides for itself what that person may do. The relay, the Workers and Access have no rules about that. The list of people who can sign in comes from the owner, and is the same for everything.
 
 Nothing of the contract is repeated here, neither its interfaces nor its checks nor tests of its rules. The one exception is `.npmrc` and `pnpm-workspace.yaml`, which pnpm needs before it can install the contract package. Its version is pinned in `package.json`; a problem in the contract itself is reported as an issue on cf-infra-app, never worked around by redefining it here. Cloudflare decisions are never raised there: they are made and recorded here.
 
@@ -20,8 +19,8 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 1. **Scan** (`src/registry.ts`): list the npm packages of the organisation that owns this repository, and take the `latest` version of each.
 2. **Skip what is unchanged** (`src/delivery.ts`): the Worker has a variable with a hash of every release and of this repository's sources, and with the version of each app on the page. If nothing changed, only Access and the addresses are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
-4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create, what its constructor takes, and whether the package is the state store. There can be only one: if two packages take a `StateStore`, the run fails, names both and publishes nothing.
-5. **Pack** (`src/app-packer.ts`): strip types with Node, let V8 find the imports, and put the modules of the app and its dependencies in one file. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app that needs data kept, described by interfaces that extend `Stateful`, is refused after this step if there is no state store.
+4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create, what its constructor takes, and whether it is the [central app](data-relay.md#state-and-hydration). There can be only one: if there are two, the run fails, names both and publishes nothing.
+5. **Pack** (`src/app-packer.ts`): strip types with Node, let V8 find the imports, and put the modules of the app and its dependencies in one file. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app that needs data kept, described by interfaces that extend `Stateful`, is refused after this step if there is no central app.
 6. **Make the page** (`src/site-builder.ts`): the list of apps, their files, the launcher, the bootstrap scripts and the page itself.
 7. **Publish** (`src/page-platform.ts`), only when started by hand: see [below](#publishing).
 
@@ -64,9 +63,9 @@ The launcher implements the interfaces on the computer of the user, see [Running
 | Contract | Implementation |
 | --- | --- |
 | `Bootstrap` | Created on the first request, in a process of its own. Its constructor gets what it takes: `Mount`, and the objects below for its own interfaces. |
-| `Stateful` | Passes the request through the [relay](data-relay.md#the-relay) to the [store](data-relay.md#the-store) of an author, on one computer. Needs a store, see [steps](#steps). |
-| `Hydration` | Asks the store in the same way for all items that the user may see, and returns them to the app |
-| `StateStore` | Says which data a request is for, and where the [folders](data-relay.md#the-folders-of-an-app) of the app are |
+| `Stateful` | Passes the request to the [relay](data-relay.md#state-and-hydration), and the answer back |
+| `Hydration` | Asks the relay in the same way for all items that the user may see, and returns them to the app |
+| `StateStore` | For the central app: says which data a request is for, and where the [folders](data-relay.md#the-folders-of-an-app) of the app are |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
 | `Context` | `request`, `identity` and `logger`, made for each request |
 | `Identity` | What the Worker says about the user who signed in to the launcher |
@@ -100,7 +99,7 @@ Assessed for version 0.7.1.
 
 **For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract does not check module formats, or anything in an app's dependencies, so an app can comply and still be refused by the build here. Its author then only learns that after publishing.
 
-**For apps that keep data: yes.** One app keeps the data of all apps, because it takes a `StateStore`. `Hydration` brings saved data back to the code of an app. It only brings back what the app saved; keeping that consistent is up to its author. The store is an app too, and the contract leaves it to this repository where that runs. See [the store](data-relay.md#the-store).
+**For apps that keep data: yes.** `Stateful` and `Hydration` go through the [relay](data-relay.md#state-and-hydration). `Hydration` brings saved data back to the code of an app. It only brings back what the app saved; keeping that consistent is up to its author.
 
 **For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, or files too large to keep in memory ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the launcher here.
 

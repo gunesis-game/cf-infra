@@ -10,9 +10,9 @@ import type { PageFiles } from './page-files.ts';
 import type { StateAnswer } from './state-answer.ts';
 
 /**
- * The one computer that the relay sends the requests for data to. This takes them to the app that asks for them with
- * `StateStore`, which is otherwise an app like any other. On every other computer, this only leaves that app out,
- * because the contract allows one instance of it.
+ * The one computer that the relay sends the requests for data to. This takes them to the central app, which is
+ * otherwise an app like any other. On every other computer, this only leaves that app out, because the contract allows
+ * one instance of it.
  */
 export class RelayHost {
   readonly #key: HostKey;
@@ -39,21 +39,21 @@ export class RelayHost {
     if (!this.#key.exists) return undefined;
     const where = 'This computer is the host of the relay.';
     switch (this.#connection.status) {
-      case 'connected': return `${where} It is connected.${this.#target ? '' : ' No app takes the requests for data yet.'}`;
+      case 'connected': return `${where} It is connected.${this.#central ? '' : ' There is no central app yet.'}`;
       case 'connecting': return `${where} It is not connected now, so the apps cannot reach their data.`;
       case 'not recognised': return `${where} It is not recognised, because HOST_KEY is not ${this.#key.public()}`;
       case 'replaced': return `${where} Another computer with the same key took over, so this one stopped.`;
     }
   }
 
-  /** The app that takes the requests for data. */
-  get #target(): AppProcess | undefined {
-    return this.#runner.processes.values().find(({ app }) => app.wiring.stateStore !== undefined);
+  /** The central app. */
+  get #central(): AppProcess | undefined {
+    return this.#runner.processes.values().find(({ app }) => app.wiring.central !== undefined);
   }
 
   /** Takes the list, and returns the apps that this computer runs. */
   choose(apps: readonly ListedApp[]): readonly ListedApp[] {
-    if (!this.#key.exists) return apps.filter(({ wiring }) => wiring.stateStore === undefined);
+    if (!this.#key.exists) return apps.filter(({ wiring }) => wiring.central === undefined);
     return this.#apps = apps;
   }
 
@@ -66,11 +66,11 @@ export class RelayHost {
     const { app, name, method, url, headers, identity } = question;
     const fields = await this.#fields(question);
     if (fields === undefined) throw new Error(`the list has no data "${name}" of ${app}`);
-    const target = this.#target;
-    if (target === undefined) throw new Error('no app takes the requests for data');
+    const central = this.#central;
+    if (central === undefined) throw new Error('there is no central app');
     const collected = new CollectedAnswer(this.#sizeLimit);
     const given = method === 'GET' || method === 'HEAD' ? undefined : body;
-    await target.handle({ method, url, headers, identity, body: given, state: { app, name, fields } }, collected);
+    await central.handle({ method, url, headers, identity, body: given, state: { app, name, fields } }, collected);
     const answer = collected.answer();
     if (answer === undefined) throw new Error('its answer is not complete, or too large');
     return answer;

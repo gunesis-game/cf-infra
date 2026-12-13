@@ -60,13 +60,13 @@ export class Delivery {
       }
     }
     const input = this.#hash(JSON.stringify([this.#buildId, releases]));
-    if (this.#platform && unread.length === 0 && published?.input === input) return [await this.#unchanged(this.#platform, published), ...this.#stateStore(published.stores)];
+    if (this.#platform && unread.length === 0 && published?.input === input) return [await this.#unchanged(this.#platform, published), ...this.#centralApp(published.central)];
 
     const apps: PackedApp[] = [];
-    const stores: string[] = [];
+    const central: string[] = [];
     const failed = [...unread];
     for (const release of releases) {
-      const outcome = await this.#take(release, apps, stores);
+      const outcome = await this.#take(release, apps, central);
       outcomes.push(outcome);
       if (outcome.status === 'failed' || outcome.status === 'not compliant') failed.push(release.name);
     }
@@ -77,18 +77,18 @@ export class Delivery {
       if (version === undefined) return;
       // The same version would only fail again.
       const same = releases.some((release) => release.name === name && release.version === version);
-      if (same || !await this.#keep(name, version, apps, stores, outcomes)) lost.push(`${name}@${version}`);
+      if (same || !await this.#keep(name, version, apps, central, outcomes)) lost.push(`${name}@${version}`);
     };
     for (const name of failed) await keepPublished(name);
-    if (stores.length === 0) {
-      // Only now, because the store can also be the version that users have.
+    if (central.length === 0) {
+      // Only now, because the central app can also be the version that users have.
       for (const name of this.#refuseData(apps, outcomes)) {
         failed.push(name);
         await keepPublished(name);
       }
-      if (stores.length === 0) lost.push(...this.#refuseData(apps, outcomes));
+      if (central.length === 0) lost.push(...this.#refuseData(apps, outcomes));
     }
-    return [...outcomes, ...this.#stateStore(stores), ...await this.#publish(apps, { input: failed.length === 0 ? input : '', stores }, published, lost)];
+    return [...outcomes, ...this.#centralApp(central), ...await this.#publish(apps, { input: failed.length === 0 ? input : '', central }, published, lost)];
   }
 
   async #unchanged(platform: PagePlatform, { apps }: PublishedPage): Promise<Outcome> {
@@ -101,15 +101,15 @@ export class Delivery {
     }
   }
 
-  /** Adds the release to `apps` if it complies, and to `stores` if it is a state store, also when the rest fails. */
-  async #take(release: Release, apps: PackedApp[], stores: string[]): Promise<Outcome> {
+  /** Adds the release to `apps` if it complies, and to `central` if it is the central app, also when the rest fails. */
+  async #take(release: Release, apps: PackedApp[], central: string[]): Promise<Outcome> {
     const subject = `${release.name}@${release.version}`;
     try {
       return await this.#installer.use(release, async (root) => {
         const { app, problems, compliant } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
         if (!app) return { subject, status: 'not an app', details: [] };
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
-        if (compliant.wiring.stateStore !== undefined) stores.push(subject);
+        if (compliant.wiring.central !== undefined) central.push(subject);
         const packed = this.#packer.pack(root, release, compliant);
         apps.push(packed);
         return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
@@ -119,21 +119,21 @@ export class Delivery {
     }
   }
 
-  /** Takes out the apps that keep data, for when there is no store. Returns the names of their packages. */
+  /** Takes out the apps that keep data, for when there is no central app. Returns the names of their packages. */
   #refuseData(apps: PackedApp[], outcomes: Outcome[]): string[] {
     const refused = apps.filter(({ listed }) => listed.wiring.stateful.length > 0);
     for (const app of refused) {
       const { package: name, version, wiring } = app.listed;
       apps.splice(apps.indexOf(app), 1);
       const subject = `${name}@${version}`;
-      const details = [`the app keeps data, in ${wiring.stateful.map((data) => data.name).join(', ')}, but no package is the state store`];
+      const details = [`the app keeps data, in ${wiring.stateful.map((data) => data.name).join(', ')}, but there is no central app`];
       outcomes[outcomes.findLastIndex((outcome) => outcome.subject === subject)] = { subject, status: 'failed', details };
     }
     return refused.map(({ listed }) => listed.package);
   }
 
   /** Takes the version that users have now instead of the latest one. Returns whether that worked. */
-  async #keep(name: string, version: string, apps: PackedApp[], stores: string[], outcomes: Outcome[]): Promise<boolean> {
+  async #keep(name: string, version: string, apps: PackedApp[], central: string[], outcomes: Outcome[]): Promise<boolean> {
     const found: string[] = [];
     let outcome: Outcome;
     try {
@@ -144,14 +144,14 @@ export class Delivery {
     const kept = outcome.status === 'compliant';
     outcomes.push(kept ? { ...outcome, details: ['users keep this version'] } : outcome);
     if (kept) {
-      // Not the latest version, which may be a store too.
-      const others = stores.filter((store) => !store.startsWith(`${name}@`));
-      stores.splice(0, stores.length, ...others, ...found);
+      // Not the latest version, which may be a central app too.
+      const others = central.filter((one) => !one.startsWith(`${name}@`));
+      central.splice(0, central.length, ...others, ...found);
     }
     return kept;
   }
 
-  async #publish(apps: PackedApp[], { input, stores }: Omit<PublishedPage, 'apps'>, published: PublishedPage | undefined, lost: string[]): Promise<Outcome[]> {
+  async #publish(apps: PackedApp[], { input, central }: Omit<PublishedPage, 'apps'>, published: PublishedPage | undefined, lost: string[]): Promise<Outcome[]> {
     // A fixed order, so that the same apps always give the same page.
     const sorted = apps.toSorted((a, b) => a.listed.name < b.listed.name ? -1 : 1);
     const versions = Object.fromEntries(sorted.map(({ listed }) => [listed.name, listed.version]));
@@ -160,10 +160,10 @@ export class Delivery {
     if (!this.#platform) return [{ subject: 'the page', status: 'built', details: [...details, 'nothing was uploaded'] }];
     const subject = this.#platform.address;
     if (lost.length > 0) return [{ subject, status: 'failed', details: ['nothing was published, because these apps would disappear:', ...lost] }];
-    // The store that users have stays in use, because another one does not have their data.
-    if (stores.length > 1) return [{ subject, status: 'failed', details: ['nothing was published, because there is more than one state store'] }];
+    // The central app that users have stays, because another one does not have their data.
+    if (central.length > 1) return [{ subject, status: 'failed', details: ['nothing was published, because there is more than one central app'] }];
     try {
-      const changed = await this.#platform.publish(files, { input, apps: versions, stores });
+      const changed = await this.#platform.publish(files, { input, apps: versions, central });
       const removed = Object.keys(published?.apps ?? {}).filter((name) => versions[name] === undefined);
       return [
         ...removed.map((name): Outcome => ({ subject: name, status: 'removed', details: ['there is no such app in the registry any more'] })),
@@ -174,11 +174,11 @@ export class Delivery {
     }
   }
 
-  /** The contract allows one store for all apps. Which one it should be is for a person to decide. */
-  #stateStore(stores: readonly string[]): Outcome[] {
-    if (stores.length === 0) return [];
-    if (stores.length === 1) return [{ subject: stores[0], status: 'state store', details: ['keeps the data of all apps'] }];
-    return [{ subject: 'state store', status: 'failed', details: ['only one package may take a StateStore, but these all do, so nothing is published until one is left:', ...stores] }];
+  /** The contract allows one central app. Which one it should be is for a person to decide. */
+  #centralApp(central: readonly string[]): Outcome[] {
+    if (central.length === 0) return [];
+    if (central.length === 1) return [{ subject: central[0], status: 'central app', details: ['saves state and returns it'] }];
+    return [{ subject: 'central app', status: 'failed', details: ['there can be only one, but these all are, so nothing is published until one is left:', ...central] }];
   }
 
   #short(packageName: string): string {

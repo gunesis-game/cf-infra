@@ -68,8 +68,8 @@ export class DeliveryRun {
     if (this.broken.has(install)) throw new Error('pnpm install failed');
     const { root, packageDir } = name.endsWith('stateful')
       ? await this.#fixtures.installedStateful(name)
-      : name.includes('store')
-        ? await this.#fixtures.installedStore(name)
+      : name.includes('central')
+        ? await this.#fixtures.installedCentral(name)
         : await this.#fixtures.installed(undefined, name);
     if (name.endsWith('lib-x')) this.#fixtures.manifest(packageDir, (manifest) => { delete manifest.cfInfra; });
     if (version.endsWith('-bad')) this.#fixtures.manifest(packageDir, (manifest) => { manifest.bin = 'x'; });

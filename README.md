@@ -21,7 +21,7 @@ With `publish`, **Deliver** uploads what differs:
 
 - the Worker `cf-infra`, with the page, the launcher, the apps and the scripts that install them as static files;
 - that Worker at `apps.gunesis.net`, and nowhere else;
-- the Worker `cf-infra-relay`, with the [relay](docs/data-relay.md#the-relay) and without an address. The repository variable `HOST_KEY` says [which computer keeps the data](docs/data-relay.md#which-computer-is-the-host). Without it, the relay accepts none.
+- the Worker `cf-infra-relay`, with the [relay](docs/data-relay.md#the-relay) and without an address. The repository variable `HOST_KEY` says [which computer is its host](docs/data-relay.md#which-computer-is-the-host). Without it, the relay accepts none.
 
 It never changes anything of Access, and never deletes a Worker. If one package fails or does not comply, the others are still handled, users keep the version that they have, and the run ends as failed. Details: [docs/delivery.md](docs/delivery.md). How apps run: [docs/data-relay.md](docs/data-relay.md).
 

@@ -51,8 +51,8 @@ import type { Greetings } from './greetings.ts';
 export interface SavedGreetings extends Hydration<Greetings> {}
 `;
 
-  /** The app that keeps the data of all apps. */
-  readonly storeApp = `import type { Bootstrap } from '../config/bootstrap.ts';
+  /** The central app. */
+  readonly centralApp = `import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Files } from './files.ts';
 
 export class App implements Bootstrap {
@@ -60,7 +60,7 @@ export class App implements Bootstrap {
   async handle(): Promise<Response> { return new Response(); }
 }
 `;
-  readonly storeInterface = `import type { Folder } from '../config/folder.ts';
+  readonly centralInterface = `import type { Folder } from '../config/folder.ts';
 import type { StateStore } from '../config/state-store.ts';
 
 export interface Files extends StateStore<{ data: Folder; backup: Folder }> {}
@@ -107,9 +107,9 @@ export interface Files extends StateStore<{ data: Folder; backup: Folder }> {}
     return this.installed(this.statefulApp, name, { 'src/greetings.ts': this.statefulInterface, 'src/saved-greetings.ts': this.hydrationInterface });
   }
 
-  /** An installation folder with the package that keeps the data of all apps. */
-  async installedStore(name?: string): Promise<{ root: string; packageDir: string }> {
-    return this.installed(this.storeApp, name, { 'src/files.ts': this.storeInterface });
+  /** An installation folder with the central app. */
+  async installedCentral(name?: string): Promise<{ root: string; packageDir: string }> {
+    return this.installed(this.centralApp, name, { 'src/files.ts': this.centralInterface });
   }
 
   manifest(dir: string, change: (manifest: Record<string, any>) => void): void {
