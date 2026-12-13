@@ -19,7 +19,7 @@ export class Host {
     const logger = new RequestLogger();
     try {
       const identity = await this.#identity(context);
-      if (identity === undefined) return new Response('Forbidden', { status: 403 });
+      if (identity === undefined) return new Response('Unauthorized', { status: 401 });
       if (!new URL(request.url).pathname.startsWith(this.#path)) return new Response('Not Found', { status: 404 });
       // One instance per isolate, created on the first request so that a failing constructor is logged.
       this.#app ??= this.#create();

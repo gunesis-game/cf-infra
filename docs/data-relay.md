@@ -9,7 +9,7 @@
 | **The page** | Cloudflare, static files | Starts the download of the bootstrap script, and holds the list of apps and their files |
 | **The launcher** | The computer of each user | Our program. Signs the user in, downloads the apps and runs them in Node.js |
 | **The relay** | Cloudflare | Passes messages on. Keeps no data and runs no app code |
-| **The store** | One computer of the owner | The [package of an author](#the-store). Keeps the data of every app |
+| **The store** | One computer | The [package of an author](#the-store). Keeps the data of every app |
 
 When Ann adds an order:
 
@@ -17,9 +17,11 @@ When Ann adds an order:
 2. The launcher passes it to the app, which calls `orders.handle(context)`.
 3. The launcher sends that request to the relay.
 4. The relay adds who sent it, and passes it to the store.
-5. The store checks the item, saves it and answers. The answer goes back the same way.
+5. The store decides whether Ann may do this, checks the item, saves it and answers. The answer goes back the same way.
 
 If the store is not connected, the relay says so at once and `handle` answers `503`. That is accepted: apps do not keep data while the store is off.
+
+cf-infra says who Ann is, and never what she may do, see [who owns what](delivery.md#who-owns-what).
 
 Authors of apps see none of this. Where code runs is decided here. The contract only says what the [store](#the-store) must do.
 
@@ -80,7 +82,7 @@ Ann keeps the script, and runs it again whenever she wants to start the apps. An
 
 Access has **Managed OAuth** for programs that are not browsers. The launcher uses its standard authorization code flow, with the answer sent to `127.0.0.1`.
 
-- The access token lasts 15 minutes and is renewed without asking. Access checks the policy again each time, so a removed user loses access within 15 minutes.
+- The access token lasts 15 minutes and is renewed without asking. Access checks the policy again each time, so someone who is removed from the list is signed out within 15 minutes.
 - The user signs in again after two weeks.
 - The token tells the launcher nothing about the user. Our Worker reads the signed `Cf-Access-Jwt-Assertion` header that Access adds, checks its signature, audience and expiry, and tells the launcher the user ID and email.
 - The launcher keeps the renewal token in a file that only this user of the computer can read. Apps never get it.
@@ -142,7 +144,7 @@ a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──�
 - **Not server-sent events (SSE).** They only go from Cloudflare to the device, so every action would need a request of its own. A Worker cannot pass that on through the connection of another request, so each action would be a whole Durable Object request instead of a twentieth per message: about 34% of our ceiling instead of 4%, and at most about 15,000 actions a day.
 - The Durable Object uses the WebSocket Hibernation API, no timers and no storage.
 - The launcher connects when an app first uses data, and closes the connection after 10 minutes without use.
-- The relay takes the user only from what our Worker verified, never from a message. The name of the app does come from the launcher. A changed launcher could name another app, but every user may open every app, so that gives nothing extra. This has to change if apps ever get users of their own.
+- The relay takes the user only from what our Worker verified, never from a message. The name of the app does come from the launcher. A changed launcher could name another app, so the author of the store can rely on the user, but not on the name of the app.
 - It refuses messages over 1 MiB from users and over 16 MiB from the host, half of what Cloudflare accepts.
 - It closes a connection older than one hour at its next message, so that Access checks the user again.
 
@@ -156,17 +158,16 @@ If cf-infra is ever replaced, the next platform installs the same package and gi
 
 | cf-infra | The store package |
 | --- | --- |
-| Finds, checks and publishes the package | Checks items against their description, and adds `id` and `user` |
-| Runs its `StateStore` class on the owner's computer | Keeps the items of each app apart |
-| Carries each request there and the answer back | Decides the file format |
-| Says which app, which interface and which user a request is for | Writes backups and restores them |
-| Answers `503` if the store cannot be reached | |
+| Finds, checks and publishes the package | **Decides who may read or change which item** |
+| Runs its `StateStore` class on one computer | Checks items against their description, and adds `id` and `user` |
+| Carries each request there and the answer back | Keeps the items of each app apart |
+| Says which user a request is from, and which app and interface it is for | Decides the file format |
+| Answers `503` if the store cannot be reached | Writes backups and restores them |
 
 - **There is only one store.** If the scan finds two packages with a `StateStore`, delivery fails and names both, and the store that was already published stays in use. Without a store, apps that keep data are refused.
-- The launcher runs the class on the owner's computer, in a process of its own and only once, because two would write to the same files. The relay also accepts one host at a time and refuses a second one.
+- The launcher runs the class on one computer, in a process of its own and only once, because two would write to the same files. The relay also accepts one host at a time and refuses a second one.
 - The `Bootstrap` class of the package runs on users' computers, as for every app.
-- The owner chooses two folders when the store is first started, one for its files and one for backups. The process may read and write those, read its own package, and nothing else: no other programs and no network. The launcher has the connection and the token.
-- If the folder for its files is missing or empty later, the launcher asks the owner before it starts the store. Otherwise starting it on another computer would make all data look lost.
+- The launcher gives the class the two folders of the contract, chosen when the store is first started on that computer, and the same ones every time after that. What is in them is up to the store. The process can read and write those, read its own package, and nothing else: no other programs and no network. The launcher has the connection and the token.
 - The launcher takes the description of the items from the list on the page, never from a message, and the user from the relay.
 
 ## Cost and quotas
@@ -207,8 +208,8 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 ## Risks
 
 - **Authors are trusted more than before.** Their code runs on users' computers, where a malicious app that gets around Node's permissions can do what the user can. The contract's `check` does not look for malicious code.
-- **The store can read the data of every app**, and it is written by an author. While there is no store, anyone who can publish a package of the organisation can become it, and an update of the store reaches the owner's computer like any other update.
-- **Everything is on one computer.** While the owner's computer is off or asleep, no app can read or save data. If it is lost, everything since the last backup is lost.
+- **The store can read the data of every app**, and it is written by an author. While there is no store, anyone who can publish a package of the organisation can become it, and an update of the store is delivered like any other update.
+- **Everything is on one computer.** While the computer with the store is off or asleep, no app can read or save data. What happens when it is lost depends on the backups of the store.
 - **Users have to install something**, with a script that Windows does not trust by itself.
 - **Support.** Firewalls, antivirus programs and company rules can stop the launcher on a computer that we cannot see.
 
@@ -217,11 +218,9 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 Made on 2026-12-13:
 
 1. **Apps run in Node.js on each user's computer**, downloaded from our own page. Phones and tablets are not supported.
-2. **A user can get around an app's own rules, and that is accepted.** Someone with technical skills can skip a rule such as "only Ann may delete orders", although the contract tells authors that an app can refuse a request. They cannot pretend to be someone else in stored data, and only people whom the owner approved can sign in.
-3. **Only a computer of the owner may be the host**, because it can read the data of every app. This is a rule of the relay and not of the store, so the store gets no address, Access policy or secret of its own. Everyone who may use the apps can sign in at the same address, so Access does not enforce this rule. **How the relay recognises the owner's computer has to be decided before it is built.**
-4. **The store backs up to a folder that the owner chose.** The folder should be synchronised to another computer. How often it does that and how many copies it keeps is up to the store package.
-5. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. The store may also use its two folders.
-6. **cf-infra does not store data.** It provides the infrastructure, such as the relay. The store is found by its interfaces, like everything else about a package, and there is only one.
+2. **Authorization belongs to the authors' packages.** cf-infra only authenticates. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. A rule in the store cannot be skipped that way, because the store does not run there. Nobody can pretend to be someone else, because the user comes from the sign-in.
+3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. The store may also use its two folders.
+4. **cf-infra does not store data.** It provides the infrastructure, such as the relay. The store is found by its interfaces, like everything else about a package, and there is only one.
 
 ## To find out first
 
@@ -231,6 +230,7 @@ The documentation that was read does not settle these, and the design depends on
 - whether Managed OAuth is free. Other sources call it a beta; the Cloudflare documentation names no plan;
 - whether the line that runs the script works with Smart App Control on;
 - which browsers open `<app>.localhost` addresses without extra setup;
+- how a launcher can be sure that the computer that answers it is really the one with the store. Everyone signs in at the same address, so without this, someone with a changed launcher could take the place of the store and receive the data that others send. The store cannot prevent that, because those requests never reach it. This is about proving which computer it is, not about what a user may do;
 - whether the host's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
 
 The first two need a Worker at `apps.gunesis.net` to test, so they need the owner's permission, and **Setup Cloudflare** has to run first.
@@ -242,7 +242,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 1. Run **Setup Cloudflare**, see [README.md](../README.md#setup).
 2. Answer the questions above.
 3. Build the launcher, the bootstrap scripts and the build for Node.js, for apps without data.
-4. Decide how the relay recognises the owner's computer, build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
+4. Build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
 5. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
 
 All but the setup and the first two questions can be built and tested without uploading anything.

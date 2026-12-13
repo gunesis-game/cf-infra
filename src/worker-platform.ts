@@ -9,7 +9,7 @@ import type { DeployedWorker } from './deployed-worker.ts';
  */
 export class WorkerPlatform {
   readonly #api: Pick<CloudflareApi, 'call' | 'list'>;
-  /** Created with the Setup Cloudflare workflow, because the owner decides who may sign in. */
+  /** Created with the Setup Cloudflare workflow, from the list of people that the owner supplies. */
   readonly #policyName: string;
   readonly #compatibilityDate = '2026-12-01';
   /** The free plan's limit, so that an app cannot come to depend on the paid plan. */

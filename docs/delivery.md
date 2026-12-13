@@ -8,7 +8,10 @@ Subject to the zero-cost north star in [AGENTS.md](../AGENTS.md).
 | --- | --- |
 | [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) | The contract: the interfaces, and the rules a package must follow. Published as `@gunesis-game/pnpm-plugin-cf-infra`. |
 | cf-infra (here) | Every Cloudflare responsibility and decision: Workers, domains, Access, storage, logs, quotas and cost; the host that implements the interfaces, provisioning, checking and delivery |
-| Apps | Their own code, against the interfaces only |
+| Apps | Their own code, against the interfaces only, including what each user may do in the app |
+| The state store, one author's package | Keeping the data of all apps: its files, checks and backups, and who may read or change which item |
+
+**Authentication is here, authorization is not.** cf-infra finds out who is signed in, and passes that on as the contract's `Identity`. What that person may do is decided by the app or the store that receives it. The relay, the Workers and Access have no rules about that. The list of people who can sign in comes from the owner, and is the same for everything.
 
 Nothing of the contract is repeated here, neither its interfaces nor its checks nor tests of its rules. The one exception is `.npmrc` and `pnpm-workspace.yaml`, which pnpm needs before it can install the contract package. Its version is pinned in `package.json`; a problem in the contract itself is reported as an issue on cf-infra-app, never worked around by redefining it here. Cloudflare decisions are never raised there: they are made and recorded here.
 
@@ -43,7 +46,7 @@ Delivery uses only the existing Google provider and the reusable policy `cf-infr
 | `Stateful` | Not supported yet, see [Mount](#mount) |
 | `Mount` | Built into the Worker at delivery, and locked: every attempt to change it throws an error. |
 | `Context` | `request`, `identity` and `logger`, made for each request |
-| `Identity` | `user` is the Access user ID, `email` the verified address. A request without both gets `403` before the app runs, including requests with a service token. |
+| `Identity` | `user` is the Access user ID, `email` the verified address. A request without both is not signed in, and gets `401` before the app runs, including requests with a service token. |
 | `Logger` | Workers Logs; at most 50 messages of 2,000 characters per level and request, after which `enqueue` returns `false` |
 
 The app never sees the Access token: its header and cookies are removed. If the app throws, the client gets a generic `500` and the error is logged.
@@ -54,7 +57,7 @@ An app declares a path, and describes the data it needs kept in interfaces that 
 
 - **Domain:** the owner decided on 2026-12-13 that everything lives under `gunesis.net`. The code described here still builds `workers.dev` addresses. It cannot upload anything, and the [approved design](data-relay.md) replaces it, so it is not changed first.
 - **Address:** each app has a Worker and a host of its own, `https://cf-infra-<app>.<subdomain>.workers.dev`, followed by the declared path exactly as it is. The host that the author wrote is never used. Because no two apps share a host, their paths cannot conflict. If apps are ever put on one host, delivery must refuse a path that overlaps with another app's.
-- **Requests outside the path** get `404` before the app runs, including the path without its final `/`. Access still comes first, so someone who is not signed in gets `403` whatever the path.
+- **Requests outside the path** get `404` before the app runs, including the path without its final `/`. Access still comes first, so someone who is not signed in gets `401` whatever the path.
 - **A new address**, for example after the account's `workers.dev` subdomain changes, makes the next delivery build the Worker again.
 - **Apps that keep data are refused.** The contract makes the root implement `Stateful` and let every instance of an app reach the same data, and this host has nowhere to keep it yet. A design that runs apps on users' computers is [approved](data-relay.md), but not built yet. In it the data is kept by the package of an author, not by cf-infra. The scan already recognises that package, but nothing runs its `StateStore` class yet.
 
@@ -90,5 +93,5 @@ Assessed for version 0.6.1.
 What this repository has to decide when such an interface exists:
 
 - **Work after the response:** Workers may cancel a promise that is not awaited once the response is sent, so the host must register it with the request's context.
-- **Service callers:** whether Access accepts service tokens for an app. Today the host answers them with `403`.
+- **Service callers:** whether Access accepts service tokens for an app. Today the host answers them with `401`.
 - **Scheduled work, configuration and secrets, large files:** which Cloudflare product provides them, within the limits of [AGENTS.md](../AGENTS.md).

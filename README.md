@@ -2,7 +2,7 @@
 
 Provisioning, continuous integration and delivery to Cloudflare for the organisation's applications.
 
-Applications are npm packages that follow the contract of [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) and contain no Cloudflare code. This repository finds them in GitHub Packages, checks them against that contract and builds each one as its own Worker. How it works, and what the contract does not cover yet: [docs/delivery.md](docs/delivery.md).
+Applications are npm packages that follow the contract of [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) and contain no Cloudflare code. This repository finds them in GitHub Packages, checks them against that contract and builds each one as its own Worker. How it works, and what the contract does not cover yet: [docs/delivery.md](docs/delivery.md). cf-infra only finds out who is signed in. What a user may do, and how data is kept, is decided in the packages of authors: [who owns what](docs/delivery.md#who-owns-what).
 
 > **Nothing is uploaded to Cloudflare yet.** Every live write of a Worker is refused until account-wide usage ceilings can be enforced. There is no flag to override this. See [docs/cost-admission.md](docs/cost-admission.md).
 

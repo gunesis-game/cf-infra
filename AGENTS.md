@@ -62,6 +62,7 @@ None.
 - **Every Cloudflare responsibility and decision belongs to this repository:** Workers and how they are built, domains and URLs, Access, storage products, logs, quotas, cost and deployment. cf-infra-app never decides or overrides one. If it states or enforces something about Cloudflare, that does not bind this repository: decide here, and record the decision in `docs/delivery.md`.
 - **Only raise an issue on cf-infra-app about the contract itself:** its interfaces, its rules for packages, its `check`, or its own package. Describe what an app or the root needs without Cloudflare products, limits or behaviour, and never ask it to make, document or enforce a Cloudflare decision. If the problem can be solved here without redefining the contract, solve it here and raise no issue.
 - **Where the code is:** `src/host/` implements the contract's interfaces on Workers, the rest of `src/` checks, builds and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
+- **Authentication is here, authorization is not.** cf-infra establishes who is signed in and passes that on as the contract's `Identity`. What a user may do is decided by the app or the store that receives it, in the author's code. Never put such a rule in the relay, a Worker, Access, a workflow or a secret. The responsibilities are listed in `docs/delivery.md`.
 - **cf-infra never stores app data.** It provides infrastructure, such as the relay, and only passes requests for data on. The data is kept by the one package that implements the contract's `StateStore`, which is found, checked and delivered like any other. Never write a store, a file format, item checks or backups here, and never give the store an address, a policy, a secret or any other Cloudflare setup of its own.
 - **Apps are untrusted input.** Never run their code or package scripts in a workflow, and never give their installation the Cloudflare token.
 - **Everything lives under the domain `gunesis.net`.** Every public address is a subdomain of it, one level deep so that the free certificate covers it. Never publish on `workers.dev` or another domain. The address is in `README.md`.
@@ -74,9 +75,9 @@ Read packages from the organisation-specific endpoint `https://npm.pkg.github.co
 ## Zero Trust (mandatory)
 
 - Preserve the existing Google identity provider (type `google`). Discover it by name and type using the Access API; fail if missing or ambiguous. Never create, replace, disable, or modify it.
-- Human Access applications must allow only this provider. Reusable Allow policies must require its login method and explicitly include authorized email identities. Never use Everyone or bypass policies.
+- Human Access applications must allow only this provider. Reusable Allow policies must require its login method and explicitly include the email addresses that can sign in. They say nothing about what someone may do. Never use Everyone or bypass policies.
 - This repository and its workflow logs are public. Email addresses are supplied only as the repository secret `ACCESS_USER_EMAILS`, never as workflow inputs, and are never printed.
-- Do not infer authorized email addresses from repository ownership or account metadata. Require explicit membership supplied by the owner. Machine access requires a separately approved service-token policy.
+- Do not infer email addresses from repository ownership or account metadata. Require explicit membership supplied by the owner. Machine access requires a separately approved service-token policy.
 - Access policy and application setup must be idempotent, default-deny, and use only reusable policy references. Do not overwrite unmanaged existing policies or applications.
 
 ## Authentication and secrets

@@ -1,4 +1,4 @@
-/** The rules for who may sign in, shared by the setup of the account and by delivery. */
+/** How people sign in. It says nothing about what they may do. Used by the setup of the account and by delivery. */
 import { isDeepStrictEqual } from 'node:util';
 
 export type Rule = { email: { email: string } } | { login_method: { id: string } };

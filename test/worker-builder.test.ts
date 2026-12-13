@@ -43,7 +43,7 @@ test('a built Worker runs the app with the contract\'s capabilities', async (t) 
 test('refuses requests without an Access user before the app runs', async (t) => {
   const { worker, env } = await start(t);
   for (const access of [undefined, { getIdentity: async () => undefined }, { getIdentity: async () => ({ common_name: 'service' }) }]) {
-    assert.equal((await worker.fetch(new Request('https://demo.test/notes/fail'), env, { access })).status, 403);
+    assert.equal((await worker.fetch(new Request('https://demo.test/notes/fail'), env, { access })).status, 401);
   }
 });
 
