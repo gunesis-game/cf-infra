@@ -2,6 +2,11 @@ name: Deliver
 # Scans the organisation's npm packages and checks and builds the ones that comply with the contract.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload the page to apps.gunesis.net
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -50,8 +55,8 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm run deliver --dry-run
   deliver:
-    # Fail closed until aggregate account cost admission is implemented. deliver.ts and its API client refuse as well.
-    if: ${{ false }}
+    # Only by hand: the owner approved the page, but not automatic uploads. The API client refuses every other write.
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -64,7 +69,7 @@ jobs:
           version: 12.29.0
           runtime: node@26
           install: false
-      - name: Deliver compliant packages
+      - name: Publish the page
         env:
           GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}

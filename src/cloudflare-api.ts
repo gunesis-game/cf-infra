@@ -14,7 +14,7 @@ export class CloudflareApi {
 
   /** The path is relative to the account. Objects are sent as JSON. The files of a page need a token of their own. */
   async call(method: 'GET' | 'POST' | 'PUT', path: string, body?: object, token = this.#token): Promise<any> {
-    if (method !== 'GET') assertLiveAdmission('worker-upload');
+    if (method !== 'GET') assertLiveAdmission(method, path, body);
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     const form = body instanceof FormData;
     if (body && !form) headers['content-type'] = 'application/json';

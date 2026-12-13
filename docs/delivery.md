@@ -23,13 +23,13 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create and what its constructor takes, and whether the package is the state store. There can be only one: if two packages implement `StateStore`, the run fails and names both.
 5. **Pack** (`src/app-packer.ts`): strip types with Node, let V8 find the imports, and put the modules of the app and its dependencies in one file. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app that needs data kept, described by interfaces that extend `Stateful`, is refused here too, because there is no [relay](data-relay.md#the-relay) yet.
 6. **Make the page** (`src/site-builder.ts`): the list of apps, their files, the launcher, the bootstrap scripts and the page itself.
-7. **Publish** (`src/page-platform.ts`), **blocked by [cost admission](cost-admission.md)**: see [below](#publishing).
+7. **Publish** (`src/page-platform.ts`), only when started by hand: see [below](#publishing).
 
 App code is never run in a workflow: it is only read, parsed and uploaded.
 
-Steps 1 and 3 to 6 run today, with `deliver --dry-run` in a job without Cloudflare credentials. Without a Cloudflare account to compare with, step 2 is skipped and every package is checked each time.
+Steps 1 and 3 to 6 run every day, with `deliver --dry-run` in a job without Cloudflare credentials. Without a Cloudflare account to compare with, step 2 is skipped and every package is checked each time.
 
-Step 7 is refused in three places: the workflow job is disabled, `deliver.ts` stops before it reads any credentials, and `src/cloudflare-api.ts` refuses every write. All use `scripts/cost-admission.ts`, which has no override. Tests cover step 7 with an in-memory account.
+Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost-admission.md) still refuses every write to Cloudflare, except the few that the owner approved for this page: `scripts/cost-admission.ts` lists them, `src/cloudflare-api.ts` checks each one, and nothing can override it. Tests cover step 7 with an in-memory account.
 
 ## When something is wrong
 
@@ -86,9 +86,9 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 | Variables | 5 KB each | at most 2,500 bytes, enough to remember about 100 apps |
 | Logs | 0.5 GB per day | only when the keys of Access cannot be read |
 
-- The estimate is not a limit: someone who is signed in could ask `/identity` without end. That is why cost admission stays closed.
+- The estimate is not a limit: someone who is signed in could ask `/identity` without end. The owner accepted that for this page only.
 - If the account returns to the free plan, remove `limits` from the upload metadata.
-- Today's runs make no Cloudflare calls at all. Once live, a daily run of an unchanged registry makes only read calls.
+- The daily runs make no Cloudflare calls at all. Publishing an unchanged page makes only read calls.
 
 ## Is the contract enough?
 

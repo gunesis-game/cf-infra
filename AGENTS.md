@@ -38,7 +38,11 @@ Do not proceed until authorization is given. Record approved exceptions in this 
 
 ### Approved exceptions
 
-None.
+1. **The page, approved by the owner on 2026-12-13.** The Worker `cf-infra`, with the static files of the page, may be uploaded and connected to `apps.gunesis.net`, to test the real sign-in. It may stay online afterwards.
+   - Expected cost: $0. Expected usage for the test: under 100 Worker requests, against our ceiling of 50,000 a day. Static files are free.
+   - Accepted risk: the plan has no hard stop, so this is an estimate, not a limit. Only people on the sign-in list can reach the page.
+   - It covers nothing else: no other Worker or address, no relay, no Durable Objects, no storage and no schedules. `scripts/cost-admission.ts` allows exactly these calls.
+   - The upload is started by hand, with the **Deliver** workflow. Uploading automatically needs a new approval.
 
 ## Language and runtime (strict)
 

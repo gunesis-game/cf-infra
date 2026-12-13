@@ -1,6 +1,30 @@
-import {test} from "node:test";
-import assert from "node:assert/strict";
-import {assertLiveAdmission} from "../cost-admission.ts";
-test("live operations are always refused",()=>{
- assert.throws(()=>assertLiveAdmission("worker-upload"),/Cost admission blocked/);
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { assertLiveAdmission } from '../cost-admission.ts';
+
+const closed = { enabled: false, previews_enabled: false };
+const address = { hostname: 'apps.gunesis.net', service: 'cf-infra', enabled: true, previews_enabled: false };
+
+test('allows only the page that the owner approved', () => {
+  assertLiveAdmission('PUT', '/workers/scripts/cf-infra', new FormData());
+  assertLiveAdmission('POST', '/workers/scripts/cf-infra/assets-upload-session', {});
+  assertLiveAdmission('POST', '/workers/assets/upload?base64=true', new FormData());
+  assertLiveAdmission('POST', '/workers/scripts/cf-infra/subdomain', closed);
+  assertLiveAdmission('PUT', '/workers/domains', address);
+});
+
+test('refuses everything else', () => {
+  for (const [method, path, body] of [
+    ['PUT', '/workers/scripts/other'],
+    ['PUT', '/workers/scripts/cf-infra-relay'],
+    ['PUT', '/workers/scripts/cf-infra/schedules', []],
+    ['DELETE', '/workers/scripts/cf-infra'],
+    ['POST', '/workers/scripts/cf-infra/subdomain'],
+    ['POST', '/workers/scripts/cf-infra/subdomain', { ...closed, enabled: true }],
+    ['PUT', '/workers/domains', { ...address, hostname: 'other.gunesis.net' }],
+    ['PUT', '/workers/domains', { ...address, service: 'other' }],
+    ['PUT', '/workers/domains', { ...address, previews_enabled: true }],
+    ['POST', '/storage/kv/namespaces', {}],
+    ['POST', 'toString'],
+  ] as [string, string, object?][]) assert.throws(() => assertLiveAdmission(method, path, body), /Cost admission blocked/, `${method} ${path}`);
 });

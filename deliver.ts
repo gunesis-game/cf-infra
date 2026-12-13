@@ -22,7 +22,7 @@ import { SiteBuilder } from './src/site-builder.ts';
 import { WorkerPacker } from './src/worker-packer.ts';
 
 const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean', default: false } } });
-if (!values['dry-run']) assertLiveAdmission('worker-upload');
+if (!values['dry-run']) assertLiveAdmission('PUT', '/workers/scripts/cf-infra');
 const required = (name: string): string => {
   const value = process.env[name];
   if (!value) throw new Error(`the environment variable ${name} is not set`);

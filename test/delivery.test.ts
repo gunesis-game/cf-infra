@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
 import { test } from 'node:test';
+import { assertLiveAdmission } from '../scripts/cost-admission.ts';
 import { CloudflareApi } from '../src/cloudflare-api.ts';
 import { Report } from '../src/report.ts';
 import { DeliveryRun } from './delivery-run.ts';
@@ -206,7 +205,7 @@ test('finishes a delivery that stopped halfway', async (t) => {
   }
 });
 
-test('the real client never writes while cost admission is blocked', async () => {
+test('the real client never writes what cost admission blocks', async () => {
   const cloudflare = new FakeCloudflare();
   const api = new CloudflareApi('acc', 'token', cloudflare.fetch);
   assert.deepEqual(await api.call('GET', '/workers/scripts'), []);
@@ -214,12 +213,17 @@ test('the real client never writes while cost admission is blocked', async () =>
   assert.deepEqual(cloudflare.changes, []);
 });
 
-test('a live run stops at cost admission before it needs any credentials', () => {
-  const { status, stderr } = spawnSync(process.execPath, ['--experimental-vm-modules', '--experimental-import-meta-resolve', join(import.meta.dirname, '../deliver.ts')], {
-    encoding: 'utf8', env: { ...process.env, CF_INFRA_TOKEN: 'test-only-fake', CONFIRM: 'true', COST_APPROVED: 'true' },
-  });
-  assert.equal(status, 1);
-  assert.match(stderr, /Cost admission blocked/);
+test('the real client allows every write that the page needs', async (t) => {
+  const delivery = new DeliveryRun(t);
+  const { call } = delivery.cloudflare;
+  delivery.cloudflare.call = (method, path, body, token) => {
+    if (method !== 'GET') assertLiveAdmission(method, path, body);
+    return call.call(delivery.cloudflare, method, path, body, token);
+  };
+  assert.equal((await delivery.statuses()).at(-1), 'page: published');
+  // Nothing that costs money by itself: no storage, no Durable Objects, no schedules.
+  assert.deepEqual([...new Set(delivery.cloudflare.latest.metadata.bindings.map(({ type }) => type))], ['plain_text']);
+  assert.equal(delivery.cloudflare.latest.metadata.limits.cpu_ms, 10);
 });
 
 test('API failures name the error but never the token', async () => {

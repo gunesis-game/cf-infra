@@ -4,20 +4,20 @@ Provisioning, continuous integration and delivery to Cloudflare for the organisa
 
 Applications are npm packages that follow the contract of [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) and contain no Cloudflare code. This repository finds them in GitHub Packages, checks them against that contract, and packs them for a page from which users get them. They run on the users' own computers. How it works, and what the contract does not cover yet: [docs/delivery.md](docs/delivery.md). cf-infra only finds out who is signed in. What a user may do, and how data is kept, is decided in the packages of authors: [who owns what](docs/delivery.md#who-owns-what).
 
-> **Nothing is uploaded to Cloudflare yet.** Every live write of a Worker is refused until account-wide usage ceilings can be enforced. There is no flag to override this. See [docs/cost-admission.md](docs/cost-admission.md).
+> **Only the page may be uploaded to Cloudflare.** The owner approved that one Worker. Every other write that can lead to usage is refused until account-wide ceilings can be enforced. There is no flag to override this. See [docs/cost-admission.md](docs/cost-admission.md).
 
 ## Workflows
 
 | Workflow | Runs | What it does |
 | --- | --- | --- |
 | **CI** (`ci.yml`) | pull requests, pushes to `main`, weekly | Checks the toolchain, runs the tests and audits dependencies. Runs the bootstrap scripts on Windows and Linux, with the real download of Node.js. Has no Cloudflare credentials. |
-| **Deliver** (`deliver.yml`) | daily, on pushes to `main` that change the delivery code, and by hand | Scans the registry, checks and packs every app, and makes the page. The job that uploads is disabled by cost admission. |
+| **Deliver** (`deliver.yml`) | daily, on pushes to `main` that change the delivery code, and by hand | Scans the registry, checks and packs every app, and makes the page. Uploads it only when started by hand with the input `publish`. |
 | **Cloudflare cost preflight** (`cost-preflight.yml`) | by hand | Read-only report of resources, usage and billing. Never changes anything, and never opens cost admission. |
 | **Setup Cloudflare** (`setup-cloudflare.yml`) | by hand | Prepares the domain, who may sign in, and Cloudflare Access in front of the address. Has no inputs, see [Setup](#setup). Uploads no Worker, and only changes what differs. |
 
 Everything is, or will be, under the domain `gunesis.net`. There is one address, `apps.gunesis.net`, for the page, the apps and the relay. Everyone in `ACCESS_USER_EMAILS` may sign in.
 
-Nothing answers there yet. Once cost admission exists, **Deliver** would publish, if it differs:
+With `publish`, **Deliver** uploads what differs:
 
 - the Worker `cf-infra`, with the page, the launcher, the apps and the scripts that install them as static files;
 - that Worker at `apps.gunesis.net`, and nowhere else.
