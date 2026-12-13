@@ -39,7 +39,10 @@ function Install-OwnNode {
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/v$version/$system/node.exe" -OutFile $unfinished
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $unfinished).Hash -ne $expected) { throw 'The download of Node.js is damaged. Run this again.' }
+    # Not with Get-FileHash, which Windows PowerShell does not find when it is started from PowerShell 7.
+    $content = [IO.File]::OpenRead($unfinished)
+    try { $actual = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($content)).Replace('-', '') } finally { $content.Dispose() }
+    if ($actual -ne $expected) { throw 'The download of Node.js is damaged. Run this again.' }
     $program = Join-Path $target 'node.exe'
     Move-Item -Force -LiteralPath $unfinished -Destination $program
   } finally {
