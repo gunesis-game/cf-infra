@@ -23,7 +23,10 @@ export class PagePlatform {
   readonly #compatibilityDate = '2026-12-01';
   /** The free plan's limit, so that the Worker cannot come to depend on the paid plan. */
   readonly #cpuMs = 10;
-  readonly #headers = `/*
+  /** `no-transform` is for the scripts that Cloudflare would add to the page, such as visitor statistics. The page does not allow them anyway. */
+  readonly #headers = `/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/*
   Content-Security-Policy: default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff

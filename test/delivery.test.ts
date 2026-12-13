@@ -33,6 +33,7 @@ test('publishes the page with a compliant app, and does nothing the second time'
   const { launcher, apps } = JSON.parse(page.get('/apps.json')!.content);
   assert.equal(page.get(launcher.file)!.content, 'the launcher');
   assert.ok(page.has(apps[0].file));
+  assert.match(metadata.assets.config._headers, /^\/\n  Cache-Control: .*no-transform\n/);
   assert.match(page.get('/index.html')!.type, /^text\/html/);
   assert.match(page.get('/page.js')!.type, /^text\/javascript/);
   assert.doesNotMatch(page.get('/bootstrap.ps1')!.content + page.get('/bootstrap.sh')!.content, /@@\w+@@/);
