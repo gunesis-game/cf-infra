@@ -60,7 +60,7 @@ One script does both: `bootstrap.ps1` for Windows, `bootstrap.sh` for Linux.
    | Save the launcher, which is inside the script, in the same folder | our folder has a launcher. It updates itself, so it is never older than the one in the script |
    | Start the launcher | it is already running |
 
-5. The launcher runs in the background. It opens a page of its own in Ann's browser, at `127.0.0.1`, which goes to the sign-in unless the launcher still has a valid token. It then downloads new versions of the apps, and the page lists them. The page also has buttons to look for updates and to stop.
+5. The launcher runs in the background. It opens a page of its own in Ann's browser, at `127.0.0.1`, which goes to the sign-in unless the launcher still has a valid token. Access then asks once whether the launcher may act for her, and she clicks **Allow**. It then downloads new versions of the apps, and the page lists them. The page also has buttons to look for updates and to stop.
 
 Ann keeps the script, and runs it again whenever she wants to start the apps. An old copy keeps working, because the launcher updates itself, Node.js and the apps from the list on the page.
 
@@ -244,8 +244,8 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 
 1. Run **Setup Cloudflare**, see [README.md](../README.md#setup). Done on 2026-12-13.
 2. Answer the questions above.
-3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access. The real sign-in is not tested.
-4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. A complete sign-in is not tested yet.
+3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access.
+4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. The owner then tried it on Windows with Chrome: an account that is not on the list was refused, the script installed and started the launcher, and after **Allow** the launcher showed who was signed in. After **Deny** it said so, and a second try worked.
 5. Build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
 6. Let delivery accept apps that keep data.
 
