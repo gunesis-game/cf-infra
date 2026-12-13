@@ -55,6 +55,7 @@ export class ModuleCollector {
 
   /** Points every import at the name of the module it resolves to. */
   #link(path: string, name: string, source: string): string {
+    this.#refuseDynamicImports(source, path);
     let code = source;
     const expected = new Set<string>();
     for (const { specifier, attributes } of this.#parse(source, path).moduleRequests) {
@@ -66,6 +67,28 @@ export class ModuleCollector {
     const actual = new Set(this.#parse(code, path).moduleRequests.map(({ specifier }) => specifier));
     if (actual.symmetricDifference(expected).size > 0) throw new Error(`the imports of ${this.#label(path)} could not be rewritten`);
     return code;
+  }
+
+  /** V8 only reports static imports, so a dynamic one would reach the Worker unchecked and with the wrong name. */
+  #refuseDynamicImports(source: string, path: string): void {
+    this.#parse(source, path);
+    const calls = /(?<![\w$#]|(?<!\.)\.)import(?=(?:\s|\/\*[\s\S]*?\*\/|\/\/.*)*\()/g;
+    for (const { index } of source.matchAll(calls)) {
+      const end = index + 'import'.length;
+      // A stray character is harmless in a string or comment, and a syntax error in code.
+      if (!this.#parses(`${source.slice(0, end)}@${source.slice(end)}`)) {
+        throw new Error(`${this.#label(path)} uses import(), which is not supported; only use static imports`);
+      }
+    }
+  }
+
+  #parses(code: string): boolean {
+    try {
+      new SourceTextModule(code);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   #target(specifier: string, path: string, name: string): string {

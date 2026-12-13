@@ -52,7 +52,7 @@ test('hides errors from the client and logs them', async (t) => {
   assert.match(String(error.mock.calls[0].arguments[0]), /secret detail/);
 });
 
-test('rejects dependencies that cannot run as Worker modules, which the contract does not check', async (t) => {
+test('rejects dependencies that cannot run as Worker modules', async (t) => {
   const fixtures = new Fixtures(t);
   for (const [line, expected] of [
     ["import { env } from 'cloudflare:workers';", /must not contain Cloudflare code/],
@@ -60,12 +60,40 @@ test('rejects dependencies that cannot run as Worker modules, which the contract
     ["import 'not-installed';", /imports "not-installed", which cannot be resolved/],
     ["import data from './data.json' with { type: 'json' };", /with attributes/],
     ["import './old.cjs';", /not an ES module/],
+    ["await import('./data.json', { with: { type: 'json' } });", /uses import\(\)/],
+    ["await import('cloudflare:workers');", /uses import\(\)/],
+    ["// Loaded later.\nimport /* why */ ('./suffix.js');", /uses import\(\)/],
+    ["const all = [...import('./suffix.js')];", /uses import\(\)/],
+    ["const text = `${import('./suffix.js')}`;", /uses import\(\)/],
     ['const = 1;', /./],
   ] as [string, RegExp][]) {
     const { root, packageDir } = await fixtures.installed();
     fixtures.write(join(root, 'node_modules/@gunesis-game/lib'), { 'suffix.js': `${line}\nexport const suffix = '!';\n`, 'old.cjs': '', 'data.json': '{}' });
     assert.throws(() => new WorkerBuilder(fixtures.hostDir).build(root, entry(packageDir)), expected, line);
   }
+});
+
+test('rejects module formats in an app itself, which the contract leaves to this repository', async (t) => {
+  const fixtures = new Fixtures(t);
+  for (const [line, expected] of [
+    ["import './old.cjs';", /not an ES module/],
+    ["import data from './data.json' with { type: 'json' };", /with attributes/],
+    ["await import('./data.json', { with: { type: 'json' } });", /uses import\(\)/],
+  ] as [string, RegExp][]) {
+    const { root, packageDir } = await fixtures.installed(`${line}\n${fixtures.app}`);
+    fixtures.write(packageDir, { 'src/old.cjs': '', 'src/data.json': '{}' });
+    assert.throws(() => new WorkerBuilder(fixtures.hostDir).build(root, entry(packageDir)), expected, line);
+  }
+});
+
+test('accepts text that only looks like a dynamic import', async (t) => {
+  const { modules } = await start(t, `// import('a')
+/* import('b') */
+import type { Bootstrap } from '../config/bootstrap.ts';
+const loader = { text: "import('c')", pattern: /import('d')/, template: \`import('e')\`, url: import.meta.url };
+export class App implements Bootstrap { async handle() { return new Response(loader.text); } }
+`);
+  assert.ok(modules.size > 1);
 });
 
 test('handles circular imports and leaves equal text in strings alone', async (t) => {

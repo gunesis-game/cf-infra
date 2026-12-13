@@ -18,7 +18,7 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 2. **Skip what is unchanged** (`src/delivery.ts`): a Worker carries a tag with the hash of the package's integrity, this repository's sources and its lockfile. If it matches, only the Access application and the URL are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
 4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke.
-5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler. The contract checks an app's own code but not its dependencies, so this step refuses the ones that cannot run: CommonJS, `cloudflare:` imports, import attributes and computed dynamic imports.
+5. **Build** (`src/worker-builder.ts`): strip types with Node, let V8 find the imports, and collect each file as a Worker module. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code.
 6. **Deliver** (`src/worker-platform.ts`), **blocked by [cost admission](cost-admission.md)**: KV namespace, upload, Access application, and only then the URL.
 
 App code is never run in a workflow: it is only read, parsed and uploaded.
@@ -65,11 +65,11 @@ Limits read from the Cloudflare docs on 2026-12-12. Nothing here needs a paid fe
 
 ## Is the contract enough?
 
-Assessed for version 0.2.0.
+Assessed for version 0.2.1.
 
 **For an HTTP app with sign-in, key-value storage and logs: yes.** Every interface maps onto a free Cloudflare product.
 
-**For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. One limit remains: the contract checks an app's own `src/`, not its dependencies. A dependency with CommonJS, import attributes or `cloudflare:` imports is only refused when building here.
+**For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract does not check module formats, or anything in an app's dependencies, so an app can comply and still be refused by the build here. Its author then only learns that after publishing.
 
 **For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, listing or expiring keys, or databases and files ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the host here.
 
