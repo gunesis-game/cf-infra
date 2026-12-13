@@ -8,6 +8,6 @@ export interface AppWiring {
   readonly stateful: readonly { readonly name: string; readonly fields: readonly StateField[] }[];
   /** What brings saved data back to the app, each with the name of the one in `stateful`. */
   readonly hydration: readonly { readonly name: string; readonly stateful: string }[];
-  /** Only there if this app is the store, which keeps the data of all apps. Each of its needs is a folder. */
+  /** Only there if this app takes the requests for data of all apps. Each of its needs is a folder. */
   readonly stateStore?: { readonly name: string; readonly needs: readonly { readonly name: string }[] };
 }

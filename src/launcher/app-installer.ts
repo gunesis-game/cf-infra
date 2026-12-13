@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { AppFolders } from './app-folders.ts';
 import type { HomeFolder } from './home-folder.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { ListedApp } from './listed-app.ts';
@@ -10,15 +11,16 @@ import type { PageFiles } from './page-files.ts';
 export class AppInstaller {
   readonly #home: HomeFolder;
   readonly #files: PageFiles;
+  readonly #folders: AppFolders;
   readonly #entryFile = 'entry.txt';
 
-  constructor(home: HomeFolder, files: PageFiles) {
+  constructor(home: HomeFolder, files: PageFiles, folders: AppFolders) {
     this.#home = home;
     this.#files = files;
+    this.#folders = folders;
   }
 
-  /** Takes the app, and the folders that it needs, which this does not touch. */
-  async install(app: ListedApp, folders: InstalledApp['folders']): Promise<InstalledApp> {
+  async install(app: ListedApp): Promise<InstalledApp> {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(app.name)) throw new Error(`"${app.name}" cannot be the name of an app`);
     const name = join('apps', app.name, this.#build(app));
     const folder = this.#home.in(name);
@@ -34,7 +36,7 @@ export class AppInstaller {
         }
       });
     }
-    return { ...app, folder, entry: join(folder, readFileSync(join(folder, this.#entryFile), 'utf8')), folders };
+    return { ...app, folder, entry: join(folder, readFileSync(join(folder, this.#entryFile), 'utf8')), folders: this.#folders.of(app) };
   }
 
   /** Removes apps and builds that are not in the list. Only call this while no app runs. */

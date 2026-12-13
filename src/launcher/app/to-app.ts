@@ -14,7 +14,7 @@ export type ToApp =
     readonly headers: [string, string][];
     readonly body: Uint8Array | undefined;
     readonly identity: Identity;
-    /** Which data the request is for. Only the store gets such requests. */
+    /** Which data the request is for, if it came through the relay. */
     readonly state?: StateDescription;
   }
   /** The answer to the `ask` with this `id`. */

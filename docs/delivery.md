@@ -66,7 +66,7 @@ The launcher implements the interfaces on the computer of the user, see [Running
 | `Bootstrap` | Created on the first request, in a process of its own. Its constructor gets what it takes: `Mount`, and the objects below for its own interfaces. |
 | `Stateful` | Passes the request through the [relay](data-relay.md#the-relay) to the [store](data-relay.md#the-store) of an author, on one computer. Needs a store, see [steps](#steps). |
 | `Hydration` | Asks the store in the same way for all items that the user may see, and returns them to the app |
-| `StateStore` | Only for the store: says which data a request is for, and where [its folders](data-relay.md#the-folders-of-the-store) are |
+| `StateStore` | Says which data a request is for, and where the [folders](data-relay.md#the-folders-of-an-app) of the app are |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
 | `Context` | `request`, `identity` and `logger`, made for each request |
 | `Identity` | What the Worker says about the user who signed in to the launcher |

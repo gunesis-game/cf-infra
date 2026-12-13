@@ -1,4 +1,4 @@
-/** The answer of the store to a request of an app. */
+/** The answer to a request of an app for its data. */
 export interface StateAnswer {
   readonly status: number;
   readonly headers: [string, string][];

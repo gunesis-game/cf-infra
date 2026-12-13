@@ -2,7 +2,7 @@ import { Writable } from 'node:stream';
 import type { AnswerTarget } from './answer-target.ts';
 import type { StateAnswer } from './state-answer.ts';
 
-/** Keeps the whole answer of the store, because the relay takes it in one message. */
+/** Keeps the whole answer of an app, because the relay takes it in one message. */
 export class CollectedAnswer extends Writable implements AnswerTarget {
   headersSent = false;
   readonly #limit: number;
@@ -35,7 +35,7 @@ export class CollectedAnswer extends Writable implements AnswerTarget {
     done();
   }
 
-  /** Undefined if the store stopped before its answer was complete. 502 is the launcher's own status for that. */
+  /** Undefined if the app stopped before its answer was complete. 502 is the launcher's own status for that. */
   answer(): StateAnswer | undefined {
     if (!this.writableFinished || this.#status === 502) return undefined;
     return { status: this.#status, headers: this.#headers, body: Buffer.concat(this.#parts) };

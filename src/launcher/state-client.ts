@@ -46,7 +46,7 @@ export class StateClient {
       this.#wait();
       const answer = await link.ask(id, frame, this.#timeLimit);
       if (answer !== undefined && answer.status !== 503) return answer;
-      this.#log.line(`${question.app} cannot reach its data: ${answer === undefined ? 'no answer came' : 'there is no store now'}`);
+      this.#log.line(`${question.app} cannot reach its data: ${answer === undefined ? 'no answer came' : 'the host is not there now'}`);
     } catch (error) {
       this.#log.line(`${question.app} cannot reach its data: ${(error as Error).message}`);
     }

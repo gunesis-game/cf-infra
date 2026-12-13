@@ -4,8 +4,8 @@
 #   sh ~/Downloads/bootstrap.sh
 #
 # Run it again to start the apps after the computer was off. Add --remove to remove everything.
-# On the one computer that keeps the data of all apps, add --store-here once. --store-here --folder name=path puts one
-# of the folders of the app that keeps it somewhere else, such as on another disk.
+# --folder app/name=path puts a folder that an app asks for somewhere else, such as on another disk.
+# --relay-host makes this the one computer that the relay sends the requests for data to.
 set -eu
 umask 077
 
@@ -61,11 +61,16 @@ if [ "${1:-}" = --remove ]; then
   if [ -d "$folder-data" ]; then echo "Everything is removed, except the data of the apps in $folder-data"; else echo 'Everything is removed.'; fi
   exit 0
 fi
-case "${1:-}" in
-  '' | --store-here) ;;
-  *) fail "\"$1\" is not an option. There are only --remove and --store-here." ;;
-esac
-if [ -n "${2:-}" ] && { [ "$2" != --folder ] || [ -z "${3:-}" ]; }; then fail 'after --store-here, there can only be --folder name=path.'; fi
+expected=option
+for option in "$@"; do
+  case "$expected $option" in
+    'option --relay-host') ;;
+    'option --folder') expected=folder ;;
+    'option '*) fail "\"$option\" is not an option. There are only --remove, --folder and --relay-host." ;;
+    *) expected=option ;;
+  esac
+done
+[ "$expected" = option ] || fail 'after --folder comes app/name=path.'
 
 [ -n "$node" ] || install_node
 # The launcher updates itself, so one that is there is never older than the one in this script.

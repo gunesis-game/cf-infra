@@ -40,7 +40,7 @@ export class HostConnection {
   }
 
   start(): void {
-    // After `replaced`, another computer has the store. Only a new start of the launcher tries again.
+    // After `replaced`, another computer is the host. Only a new start of the launcher tries again.
     if (this.#heart !== undefined || this.status === 'replaced') return;
     this.#heart = setInterval(() => this.#check(), this.#beat);
     this.#connect();
@@ -68,7 +68,7 @@ export class HostConnection {
       if (attempt !== this.#attempt) link.close();
     }, (error: Error) => {
       if (attempt !== this.#attempt) return;
-      this.#log.line(`the store is not connected: ${error.message}`);
+      this.#log.line(`the host is not connected: ${error.message}`);
       this.#retry();
     });
   }
@@ -87,7 +87,7 @@ export class HostConnection {
     this.#link = link;
     this.#alive = true;
     this.#pause = 1000;
-    if (this.status !== 'connected') this.#log.line('the store is connected');
+    if (this.status !== 'connected') this.#log.line('the host is connected');
     this.status = 'connected';
   }
 
@@ -95,7 +95,7 @@ export class HostConnection {
     if (link === this.#link) this.#link = undefined;
     // An earlier connection ends when the new one takes over.
     if (attempt !== this.#attempt) return;
-    this.#log.line(`the connection of the store ended (${code})`);
+    this.#log.line(`the connection of the host ended (${code})`);
     if (code === closeCodes.replaced) {
       this.stop();
       this.status = 'replaced';
@@ -116,7 +116,7 @@ export class HostConnection {
     const link = this.#link;
     if (link === undefined) return;
     if (!this.#alive) {
-      this.#log.line('the connection of the store does not answer');
+      this.#log.line('the connection of the host does not answer');
       link.close();
       this.#link = undefined;
       this.status = 'connecting';
@@ -135,7 +135,7 @@ export class HostConnection {
     try {
       answer = await this.#answer(question, frame.body);
     } catch (error) {
-      this.#log.line(`the store did not answer: ${(error as Error).message}`);
+      this.#log.line(`a request from the relay got no answer: ${(error as Error).message}`);
       answer = { status: 503, headers: [], body: new Uint8Array() };
     }
     const { status, headers, body } = answer;

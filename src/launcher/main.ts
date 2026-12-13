@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { AppFolders } from './app-folders.ts';
 import { AppInstaller } from './app-installer.ts';
 import { AppProcess } from './app-process.ts';
 import { AppRunner } from './app-runner.ts';
@@ -9,12 +10,13 @@ import { Browser } from './browser.ts';
 import { BrowserKeys } from './browser-keys.ts';
 import { HomeFolder } from './home-folder.ts';
 import { HostConnection } from './host-connection.ts';
-import { HostFolder } from './host-folder.ts';
+import { HostKey } from './host-key.ts';
 import { Launcher } from './launcher.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { NodeInstaller } from './node-installer.ts';
 import { PageFiles } from './page-files.ts';
+import { RelayHost } from './relay-host.ts';
 import { RelayLinks } from './relay-links.ts';
 import type { Settings } from './settings.ts';
 import { SignIn } from './sign-in.ts';
@@ -22,31 +24,35 @@ import { SingleInstance } from './single-instance.ts';
 import { StartPage } from './start-page.ts';
 import { Starter } from './starter.ts';
 import { StateClient } from './state-client.ts';
-import { StoreComputer } from './store-computer.ts';
 
 const file = resolve(process.argv[1]);
 const options = process.argv.slice(2);
 const home = new HomeFolder(dirname(file));
 const instance = new SingleInstance(home);
-const host = new HostFolder(home);
+// Next to the folder of the launcher, so that it stays when the launcher is removed.
+const kept = new HomeFolder(`${home.path}-data`);
+const key = new HostKey(kept);
+const folders = new AppFolders(kept, home);
 
 if (options.includes('--stop')) {
   await instance.send('stop');
 } else if (!options.includes('--background')) {
-  if (options.includes('--store-here')) {
-    host.create();
-    const folder = options.indexOf('--folder');
+  const folder = options.indexOf('--folder');
+  if (folder >= 0) {
     try {
-      if (folder >= 0) host.place(options[folder + 1] ?? '');
+      folders.place(options[folder + 1] ?? '');
     } catch (error) {
       console.error((error as Error).message);
       process.exit(1);
     }
-    const elsewhere = Object.entries(host.placed()).map(([name, path]) => ` The folder ${name} is ${path}.`).join('');
-    console.log(`This computer keeps the data of the apps, in ${host.path}.${elsewhere}\nThe relay recognises it by this key, which is not a secret: HOST_KEY=${host.publicKey()}`);
-    // For a launcher that runs already.
-    await instance.send('update');
+    for (const [name, path] of Object.entries(folders.placed())) console.log(`The folder ${name} is ${path}.`);
   }
+  if (options.includes('--relay-host')) {
+    key.create();
+    console.log(`This computer is the host of the relay, which recognises it by this key. It is not a secret: HOST_KEY=${key.public()}`);
+  }
+  // For a launcher that runs already.
+  if (options.length > 0) await instance.send('update');
   const { text, failed } = await new Starter(file).start();
   console.log(text);
   process.exitCode = failed ? 1 : 0;
@@ -74,16 +80,16 @@ if (options.includes('--stop')) {
   const links = new RelayLinks(page, signIn);
   const data = new StateClient(links, log);
   const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), data, after));
-  const connection = new HostConnection(links, (nonce) => host.prove(nonce), (question, body) => store.answer(question, body), log);
-  const store = new StoreComputer(host, connection, runner, files);
+  const connection = new HostConnection(links, (nonce) => key.prove(nonce), (question, body) => host.answer(question, body), log);
+  const host = new RelayHost(key, connection, runner, files);
   const launcher = new Launcher(
     home,
     signIn,
     files,
-    new AppInstaller(home, files),
+    new AppInstaller(home, files, folders),
     new NodeInstaller(home),
     runner,
-    store,
+    host,
     options.includes('--restarted') ? undefined : (program) => {
       end();
       spawn(program, ['--disable-sigusr1', file, '--background', '--restarted'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();

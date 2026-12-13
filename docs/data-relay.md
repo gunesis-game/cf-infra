@@ -120,7 +120,7 @@ Our workflow publishes, and only the launcher downloads:
 }
 ```
 
-`wiring` is what the function of that name in the contract package reports, without the names of files: what the constructor takes, the data that is kept for the app, and what brings it back. The store also has `stateStore`, with the folders that it needs.
+`wiring` is what the function of that name in the contract package reports, without the names of files: what the constructor takes, the data that is kept for the app, and what brings it back. The [store](#the-store) also has `stateStore`, with the folders that it asks for.
 
 4. The launcher requests the list when it starts, and once a day while it runs. It downloads what is new, checks the hash, and unpacks it into its own folder. It refuses module names that lead out of that folder.
 
@@ -135,8 +135,9 @@ Our workflow publishes, and only the launcher downloads:
 - **Address:** `http://<app>.localhost:<port>` followed by the declared path. The port is the same on every computer, because the contract says that `Mount` is decided at delivery and is the same for every instance. If another program uses that port, the launcher says so and stops.
 - The server listens on this computer only, at `127.0.0.1` and `::1`. Browsers can try the second one first, so nobody else may have it. It refuses requests with another `Host`, and requests without a secret cookie that the launcher gives the user's browser. Otherwise other websites, and other users of the same computer, could use the apps as Ann. The app does not see the cookie. Every app has a cookie of its own, which ends when the launcher stops. Browsers also say which site makes a request, and the launcher refuses those that another site makes, so one app cannot use another.
 - A request of more than 16 MiB gets `413`. An answer can have any size, and goes to the browser while the app makes it.
-- **Every app runs through the same code**, also the store: `src/launcher/app-runner.ts` has the processes, and `src/launcher/app/app-starter.ts` gives the constructor what it takes.
-- **Node's permission model** limits each app to reading its own folder. Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
+- **Every app runs through the same code.** `src/launcher/app-runner.ts` has the processes, and `src/launcher/app/app-starter.ts` gives the constructor what it takes. Nothing there depends on which app it is.
+- **At most one process of an app runs on a computer.** A new version starts after the earlier one has ended, which can finish its answers first, for at most a minute. Requests wait for that.
+- **Node's permission model** limits each app to reading its own folder, and using the [folders that it asked for](#the-folders-of-an-app). Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
 - If no answer comes from the store within 10 seconds, `handle` answers `503`. The item may have been saved anyway. The launcher does not try again, because that could add an item twice.
 - Log messages go to a file per app on the user's computer, of at most 5 MiB, and one older file. The owner does not see them.
 
@@ -147,7 +148,7 @@ a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──�
 ```
 
 - **One address**, `apps.gunesis.net`, with one Access application, for the page and every launcher.
-- **The relay knows nothing of a store.** It connects computers: it passes a message to the computer that is the **host**, and the answer back. The host is the one computer that runs whatever may exist only once. Today that is only the store.
+- **The host is the only difference between computers.** The relay passes the requests for data to the one computer that is the **host**, and the answers back. `src/launcher/relay-host.ts` takes them there to the app that has a `StateStore`. No other part of the launcher knows about that app.
 - **Two Workers** replace one Worker per app, which would be empty now that apps run on users' computers:
   - `cf-infra` has the static files and checks who signed in. It is the only one with addresses.
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
@@ -166,11 +167,11 @@ a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──�
 
 Everyone signs in at the same address, so without proof someone with a changed launcher could take the place of the store and receive the data of others.
 
-1. The owner runs the script on that computer once, with `-StoreHere` on Windows or `--store-here` on Linux. The launcher makes a key pair and prints the public key, as `HOST_KEY`.
+1. The owner runs the script on that computer once, with `-RelayHost` on Windows or `--relay-host` on Linux. The launcher makes a key pair and prints the public key, as `HOST_KEY`.
 2. The owner saves the public key as the repository variable `HOST_KEY`, and runs **Deliver** with `publish`. It is not a secret.
 3. For each connection, the relay sends a random text, and the host signs it with the private key. Only then does the relay send it requests. A signature is worth nothing for another connection.
 
-The private key is in `host.json`, next to the data: in `%LOCALAPPDATA%\cf-infra-data` or `~/.local/share/cf-infra-data`. That is outside the folder of the launcher, so removing the launcher keeps both, and moving that folder moves the store to another computer. Other users of the computer, the apps and the store itself cannot read it. The folders of the store can be [somewhere else](#the-folders-of-the-store). If two computers have the same key, the one that connected last is the host, and the other stops its store connection until its launcher is started again.
+The private key is in `host.json`, next to the data: in `%LOCALAPPDATA%\cf-infra-data` or `~/.local/share/cf-infra-data`. That is outside the folder of the launcher, so removing the launcher keeps both, and moving that folder moves the store to another computer. Other users of the computer, the apps and the store itself cannot read it. If two computers have the same key, the one that connected last is the host, and the other stops its connection as the host until its launcher is started again.
 
 Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews and the `workers.dev` address must stay off, and the Worker must get no other address. The **Setup Cloudflare** workflow creates the Access application before any Worker exists, and turns on WebSockets, which were off for `gunesis.net`. `cf-infra-relay` gets no address at all.
 
@@ -178,7 +179,7 @@ Access must protect the **host name** instead of the Worker, because Access on a
 
 **cf-infra does not store data.** The store is an app like any other: it implements `Bootstrap`, comes from GitHub Packages and passes the same checks. What makes it the store is that its constructor takes an interface that extends `StateStore`, which the scan sees in what `wiring` reports. The contract calls it the *state keeper*, and works this way [since version 0.7.0](https://github.com/gunesis-game/cf-infra-app/issues/17).
 
-It is treated differently in two things only: delivery allows just one, and the relay's configuration says which computer runs it.
+It is treated differently in two things only, and both are about where requests go: delivery allows just one, and the [host of the relay](#which-computer-is-the-host) runs it. In the launcher it starts, updates, gets its folders and shows its pages as every app does.
 
 If cf-infra is ever replaced, the next platform installs the same package and gives it the same files. Neither the apps nor the data change.
 
@@ -191,35 +192,35 @@ If cf-infra is ever replaced, the next platform installs the same package and gi
 | Answers `503` if the store cannot be reached | Writes backups and restores them |
 
 - **There is only one store.** If the scan finds two packages that take a `StateStore`, delivery fails, names both and publishes nothing, so the store that was already published stays in use. Without a store, apps that keep data are refused. If the store disappears while such apps are on the page, nothing is published either.
-- It runs on one computer, in one process, because two would write to the same files. A new version, or another package that becomes the store, starts only after the old one has ended. That one can finish its answers first, for at most a minute. The relay sends requests to [one host](#which-computer-is-the-host) at a time.
-- Its own pages come from that same process, so they can only be opened on that computer. The launchers of other computers leave the store out.
+- It runs on one computer, because the contract allows one instance. The relay sends requests to [one host](#which-computer-is-the-host) at a time.
+- Its own pages come from that same process, so they can only be opened on that computer. The launchers of other computers leave it out.
 - The launcher remembers for each request for data which app and interface it is for, and `describe` gives the store that. It answers only for the request that the launcher made, so an app cannot imitate one.
-- The process can read and write the [folders](#the-folders-of-the-store) that the store asked for, read its own package, and nothing else: no other programs and no network. The launcher has the connection and the token.
+- The process can read and write the [folders](#the-folders-of-an-app) that it asked for, read its own package, and nothing else: no other programs and no network. The launcher has the connection and the token.
 - The launcher takes the description of the items from the list on the page, never from a message, and the user from the relay. If a user has another version of the app than that list, it gets the list again, at most once a minute.
 
-### The folders of the store
+### The folders of an app
 
-The author of the store chooses which folders it needs and what they are called, such as `data` and `backup`. The launcher makes a folder for each name, next to `host.json`, and gives the store the same one after a restart and for every later version. It never looks at what is in them, and never moves or deletes one, also not when the store or the launcher is removed.
+An app can ask for folders through the contract, and its author chooses their names, such as `data` and `backup`. Today only a `StateStore` can ask for them. The launcher (`src/launcher/app-folders.ts`) makes `cf-infra-data/<app>/<name>`, and gives the app the same one after a restart and for every later version. No other app can reach it. The launcher never looks at what is in it, and never moves or deletes it, also not when the app or the launcher is removed.
 
-The owner can put one somewhere else, for example on another disk:
+The user can put one somewhere else, for example on another disk:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1" -StoreHere -Folder backup=D:\copies
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1" -Folder my-app/backup=D:\copies
 ```
 
 ```sh
-sh ~/Downloads/bootstrap.sh --store-here --folder backup=/mnt/copies
+sh ~/Downloads/bootstrap.sh --folder my-app/backup=/mnt/copies
 ```
 
-- Run it once for each folder. Only the folders that are named change.
+- Run it once for each folder. Only the folder that is named changes.
 - It moves nothing. To keep what is in the old folder, stop the launcher first and move the files.
-- It refuses a folder that has the files of the launcher or `host.json` in it, or is inside one of theirs, because the store could then read the key.
+- It refuses a folder that contains files of the launcher or `host.json`, or is inside one of theirs, because the app could then read the key.
 
 ### When the computer with the store is lost
 
 What can be saved depends on the store and its copies, so put the folder for the copies on another disk.
 
-1. On the new computer, run the script with `-StoreHere` and `-Folder`, with the folder that has the copies. The launcher makes a new key and prints it.
+1. On the new computer, run the script with `-RelayHost`, and with `-Folder` for the folder that has the copies. The launcher makes a new key and prints it.
 2. Save that as the repository variable `HOST_KEY`, and run **Deliver** with `publish`. From then on the relay refuses the lost computer.
 3. Restore the copies in the way that the store offers, such as on its own page.
 
@@ -299,7 +300,7 @@ Made on 2026-12-13:
 
 1. **Apps run in Node.js on each user's computer**, downloaded from our own page. Phones and tablets are not supported.
 2. **Authorization belongs to each app, and the store is an app like any other.** cf-infra only authenticates, and gives every app the identity. Each decides for itself what that user may do: an app before it hands a request over, and the store when it gets one. Neither has to know the rules of the other. A rule of an app can depend on stored data, because it can ask the store for the item first. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. Nobody can pretend to be someone else, because the user comes from the sign-in.
-3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. The store may also use the folders that it asks for.
+3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. An app may also use the folders that it asked for.
 4. **cf-infra does not store data.** It provides the infrastructure, such as the relay. The store is found by its interfaces, like everything else about a package, and there is only one.
 5. **The relay may store the count of the day**, and nothing else, so that its use has a strict limit.
 
@@ -324,7 +325,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 5. Build the relay, and let the launcher run the store. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated. The store package itself is written by an author, in a repository of its own.
 6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The computer that keeps the data connects also without a store, so that the connection can be tested. Online since the same day. Without its key in `HOST_KEY` the owner's computer was refused, and with it the launcher connected by itself. The relay [hibernates](#measured). Not tried yet with the real Cloudflare: an app that reads and saves data, and a second computer.
 7. Let delivery accept apps that keep data. Approved by the owner and done on 2026-12-13.
-8. Move to contract 0.7.1: the store became an app like any other, also in the launcher, and `Hydration` brings saved data back. Done on 2026-12-13, in code and tests.
+8. Move to contract 0.7.1: the store became an app like any other, also in the launcher, where only the host of the relay knows it, and `Hydration` brings saved data back. Done on 2026-12-13, in code and tests.
 9. Try the first store package and the first app that keeps data with the real relay, also from a second computer.
 
 ## Sources

@@ -8,6 +8,6 @@ export interface LauncherState {
   readonly busy: boolean;
   readonly apps: InstalledApp[];
   readonly problems: string[];
-  /** What to say about the data of the apps, if this computer keeps it. */
-  readonly store: string | undefined;
+  /** What to say about the connection to the relay, if this computer is its host. */
+  readonly host: string | undefined;
 }

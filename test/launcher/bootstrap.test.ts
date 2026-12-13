@@ -46,16 +46,16 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000 }, as
   assert.doesNotMatch(second.text, /Downloading/);
   assert.equal((await computer.browser.open(computer.address(second.text))).status, 200);
 
-  // The computer that keeps the data. The launcher that runs already takes notice.
+  // The host of the relay. The launcher that runs already takes notice.
   const backup = join(dirname(computer.home), 'my copies');
-  const keeps = await run(...(windows ? ['-StoreHere', '-Folder'] : ['--store-here', '--folder']), `backup=${backup}`);
+  const keeps = await run(...(windows ? ['-RelayHost', '-Folder'] : ['--relay-host', '--folder']), `demo/backup=${backup}`);
   assert.equal(keeps.failed, false, keeps.text);
   assert.ok(keeps.text.includes(backup), keeps.text);
   const [, key] = /HOST_KEY=([\w-]{43})\s/.exec(keeps.text)!;
-  assert.match(await computer.settled(), /This computer keeps the data of the apps/);
-  // The same key and folders the next time.
-  const again = await run(windows ? '-StoreHere' : '--store-here');
-  assert.ok(again.text.includes(`HOST_KEY=${key}`) && again.text.includes('my copies'), again.text);
+  assert.match(await computer.settled(), /This computer is the host of the relay/);
+  // The same key the next time.
+  const again = await run(windows ? '-RelayHost' : '--relay-host');
+  assert.ok(again.text.includes(`HOST_KEY=${key}`), again.text);
 
   const removed = await run(windows ? '-Remove' : '--remove');
   assert.equal(removed.failed, false, removed.text);

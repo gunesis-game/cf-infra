@@ -3,9 +3,9 @@
 #   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\bootstrap.ps1"
 #
 # Run it again to start the apps after the computer was off. Add -Remove to remove everything.
-# On the one computer that keeps the data of all apps, add -StoreHere once. -StoreHere -Folder name=path puts one
-# of the folders of the app that keeps it somewhere else, such as on another disk.
-param([switch]$Remove, [switch]$StoreHere, [string]$Folder)
+# -Folder app/name=path puts a folder that an app asks for somewhere else, such as on another disk.
+# -RelayHost makes this the one computer that the relay sends the requests for data to.
+param([switch]$Remove, [switch]$RelayHost, [string]$Folder)
 
 $ErrorActionPreference = 'Stop'
 # Showing the progress makes downloads much slower in Windows PowerShell.
@@ -74,11 +74,8 @@ try {
     Move-Item -Force -LiteralPath $unfinished -Destination $launcher
   }
   $options = @()
-  if ($StoreHere) { $options += '--store-here' }
-  if ($Folder) {
-    if (-not $StoreHere) { throw '-Folder only works together with -StoreHere.' }
-    $options += '--folder', $Folder
-  }
+  if ($RelayHost) { $options += '--relay-host' }
+  if ($Folder) { $options += '--folder', $Folder }
   & $node $launcher @options
   exit $LASTEXITCODE
 } catch {

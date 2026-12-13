@@ -91,7 +91,7 @@ export class FileStore implements Bootstrap {
     if (searchParams.has('large')) return new Response(new Uint8Array(Number(searchParams.get('large'))));
     if (searchParams.has('escape')) {
       try {
-        readFileSync(join(this.#file, '../../host.json'));
+        readFileSync(join(this.#file, '../../../host.json'));
         return new Response('read the key');
       } catch (error) {
         return new Response((error as NodeJS.ErrnoException).code);
@@ -114,7 +114,7 @@ async function start(t: TestContext): Promise<{ host: Computer; apps: PackedApp[
   const apps = [await host.app(app, 'demo', orders), await host.app(undefined, 'store', store('one'))];
   host.publish(apps);
   host.page.user = { user: 'owner', email: 'owner@example.test' };
-  const { text } = await host.run('--store-here');
+  const { text } = await host.run('--relay-host');
   const [, key] = /HOST_KEY=(\S+)/.exec(text)!;
   host.page.relay.hostKey = key;
   await host.settled((await host.browser.open(host.address(text))).text);
@@ -130,7 +130,7 @@ async function until(done: () => Promise<boolean> | boolean): Promise<void> {
 }
 
 const log = (computer: Computer, name = 'launcher'): string => readFileSync(join(computer.home, 'logs', `${name}.log`), 'utf8');
-const starts = (host: Computer): string => readFileSync(`${host.home}-data/backup/starts.txt`, 'utf8');
+const starts = (host: Computer, app = 'store'): string => readFileSync(`${host.home}-data/${app}/backup/starts.txt`, 'utf8');
 
 test('an app reads and writes data on the computer that keeps it', async (t) => {
   const { host } = await start(t);
@@ -206,7 +206,7 @@ test('replaces the store, and never runs two', async (t) => {
   host.page.files.set(broken.listed.file, 'damaged');
   assert.match(await host.update(), /store could not be updated/);
   assert.equal((await get()).headers['x-version'], 'two');
-  // Another package becomes the store. It starts after the last answer of this one too, and gets the same folders.
+  // Another package becomes the store. It has folders of its own, like every app.
   const last = get('?slow');
   await wait(300);
   host.publish([apps[0], await host.app(store('four')['src/app.ts'], 'another', store('four'))]);
@@ -214,13 +214,14 @@ test('replaces the store, and never runs two', async (t) => {
   const first = get();
   assert.equal((await last).headers['x-version'], 'two');
   assert.equal((await first).headers['x-version'], 'four');
-  assert.equal(starts(host), 'one two four ');
+  assert.equal(starts(host), 'one two ');
+  assert.equal(starts(host, 'another'), 'four ');
   host.publish([apps[0]]);
-  assert.match(await host.update(), /No package keeps data yet/);
+  assert.match(await host.update(), /No app takes the requests for data yet/);
   assert.equal((await get()).status, 503);
   // The data stays when the launcher is removed or started again.
-  assert.deepEqual(readdirSync(`${host.home}-data`).sort(), ['backup', 'data', 'host.json']);
-  assert.ok(existsSync(join(`${host.home}-data`, 'backup/starts.txt')));
+  assert.deepEqual(readdirSync(`${host.home}-data`).sort(), ['another', 'host.json', 'store']);
+  assert.ok(existsSync(join(`${host.home}-data`, 'store/backup/starts.txt')));
 });
 
 test('two computers with different users share the data', async (t) => {

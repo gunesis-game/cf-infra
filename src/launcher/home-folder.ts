@@ -2,13 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-/** The launcher's folder on the user's computer. Files appear in it complete or not at all. */
+/** A folder of the launcher on the user's computer, made when something is put in it. Files appear complete or not at all. */
 export class HomeFolder {
   readonly path: string;
 
   constructor(path: string) {
     this.path = path;
-    mkdirSync(path, { recursive: true, mode: 0o700 });
   }
 
   in(...names: string[]): string {
@@ -27,7 +26,7 @@ export class HomeFolder {
   /** Lets `make` create a file or folder under a temporary name, and then gives it its real one. */
   add(name: string, make: (unfinished: string) => void): void {
     const unfinished = this.in(`${name}.${randomUUID()}.unfinished`);
-    mkdirSync(dirname(unfinished), { recursive: true });
+    mkdirSync(dirname(unfinished), { recursive: true, mode: 0o700 });
     try {
       make(unfinished);
       renameSync(unfinished, this.in(name));

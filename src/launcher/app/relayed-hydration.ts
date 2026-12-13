@@ -5,7 +5,7 @@ import type { KnownContexts } from './known-contexts.ts';
 import type { StateRequests } from './state-requests.ts';
 import { StateUnavailable } from './state-unavailable.ts';
 
-/** Brings the items of one interface back to the app, as the store gave them. */
+/** Brings the items of one interface back to the app, as the relay delivered them. */
 export class RelayedHydration implements Hydration<Stateful<{}>> {
   readonly #stateful: string;
   readonly #requests: StateRequests;

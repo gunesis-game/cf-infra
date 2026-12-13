@@ -107,11 +107,11 @@ export class LocalServer {
     }
   }
 
-  async #start(response: ServerResponse, { busy, problems, store, processes }: LauncherActions): Promise<void> {
+  async #start(response: ServerResponse, { busy, problems, host, processes }: LauncherActions): Promise<void> {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
     const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);
-    this.#html(response, 200, this.#page.show({ email: identity.email, busy, apps, problems, store }));
+    this.#html(response, 200, this.#page.show({ email: identity.email, busy, apps, problems, host }));
   }
 
   /** Gives the browser the cookie of an app, and goes to the app. */

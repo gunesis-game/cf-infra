@@ -8,7 +8,7 @@ import type { RelayState } from './relay-state.ts';
 import type { SocketPair } from './socket-pair.ts';
 
 /**
- * Passes requests from users' computers to the host, the one computer that has the store, and the answers back.
+ * Passes requests from users' computers to the host, the one computer that runs the app for them, and the answers back.
  * Keeps nothing but the connections themselves and the count of the day, because Cloudflare removes the relay from
  * memory while nobody sends.
  */

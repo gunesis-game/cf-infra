@@ -6,7 +6,7 @@ import type { FromApp } from './from-app.ts';
 import { KnownContexts } from './known-contexts.ts';
 import { RelayedHydration } from './relayed-hydration.ts';
 import { RelayedState } from './relayed-state.ts';
-import { RelayedStore } from './relayed-store.ts';
+import { RelayedStateStore } from './relayed-state-store.ts';
 import { StateRequests } from './state-requests.ts';
 import type { ToApp } from './to-app.ts';
 
@@ -32,7 +32,7 @@ export class AppStarter {
   #value(name: string): unknown {
     const { pathUrl, folders, wiring } = this.#app;
     if (name === 'Mount') return new DeployedMount(pathUrl);
-    if (name === wiring.stateStore?.name) return new RelayedStore(folders, this.#contexts);
+    if (name === wiring.stateStore?.name) return new RelayedStateStore(folders, this.#contexts);
     const back = wiring.hydration.find((one) => one.name === name);
     return back ? new RelayedHydration(back.stateful, this.#requests, this.#contexts) : new RelayedState(name, this.#requests);
   }

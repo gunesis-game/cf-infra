@@ -1,4 +1,4 @@
-/** A request that an app handed over to a `Stateful` object, as it travels to the store. The body goes next to it. */
+/** A request that an app handed over to a `Stateful` object, as it travels through the relay. The body goes next to it. */
 export interface StateQuestion {
   /** Which request of this connection it is. */
   readonly id: number;
