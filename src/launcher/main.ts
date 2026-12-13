@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { AppFolders } from './app-folders.ts';
 import { AppInstaller } from './app-installer.ts';
 import { AppProcess } from './app-process.ts';
@@ -12,6 +13,7 @@ import { HomeFolder } from './home-folder.ts';
 import { HostConnection } from './host-connection.ts';
 import { HostKey } from './host-key.ts';
 import { Launcher } from './launcher.ts';
+import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { NodeInstaller } from './node-installer.ts';
@@ -20,7 +22,6 @@ import { RelayHost } from './relay-host.ts';
 import { RelayLinks } from './relay-links.ts';
 import type { Settings } from './settings.ts';
 import { SignIn } from './sign-in.ts';
-import { SingleInstance } from './single-instance.ts';
 import { StartPage } from './start-page.ts';
 import { Starter } from './starter.ts';
 import { StateClient } from './state-client.ts';
@@ -28,17 +29,17 @@ import { StateClient } from './state-client.ts';
 const file = resolve(process.argv[1]);
 const options = process.argv.slice(2);
 const home = new HomeFolder(dirname(file));
-const instance = new SingleInstance(home);
+const commands = new LauncherCommands(home);
 const key = new HostKey(home);
 
 if (options.includes('--stop')) {
-  await instance.send('stop');
+  await commands.send('stop');
 } else if (!options.includes('--background')) {
   if (options.includes('--relay-host')) {
     key.create();
     console.log(`This computer is the host of the relay, which recognises it by this key. It is not a secret: HOST_KEY=${key.public()}`);
     // For a launcher that runs already.
-    await instance.send('update');
+    await commands.send('update');
   }
   const { text, failed } = await new Starter(file).start();
   console.log(text);
@@ -58,7 +59,7 @@ if (options.includes('--stop')) {
   };
   const end = (): void => {
     server.close();
-    instance.release();
+    commands.close();
   };
 
   const signIn = new SignIn(page, `http://127.0.0.1:${port}/signed-in`, home);
@@ -101,21 +102,28 @@ if (options.includes('--stop')) {
     return address;
   };
   try {
-    if (await instance.claim(command)) {
-      home.keepOnly('launcher', [basename(codeDir)]);
-      await server.listen(launcher);
-      launcher.update();
-      setInterval(() => launcher.update(), 24 * 60 * 60 * 1000);
-      const address = server.entry();
-      open(address);
-      await tell(started(address));
-    } else {
-      await tell(started(await instance.send('open') ?? server.origin));
-      process.exit();
-    }
+    // Only one program can have the port, so only one launcher runs.
+    await server.listen(launcher);
+    await commands.receive(command);
+    home.keepOnly('launcher', [basename(codeDir)]);
+    launcher.update();
+    setInterval(() => launcher.update(), 24 * 60 * 60 * 1000);
+    const address = server.entry();
+    open(address);
+    await tell(started(address));
   } catch (error) {
     const { code, message } = error as NodeJS.ErrnoException;
-    await tell(code === 'EADDRINUSE' ? `Another program uses port ${port}, which the apps need. Stop it, and run this again.` : `The apps cannot start: ${message}`, true);
+    const taken = code === 'EADDRINUSE';
+    // A launcher that just got the port needs a moment before it takes commands.
+    for (let tries = 0; taken && tries < 10; tries++) {
+      const address = await commands.send('open');
+      if (address) {
+        await tell(started(address));
+        process.exit();
+      }
+      await wait(100);
+    }
+    await tell(taken ? `Another program uses port ${port}, which the apps need. Stop it, and run this again.` : `The apps cannot start: ${message}`, true);
     process.exit(1);
   }
 }

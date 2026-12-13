@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
@@ -275,4 +275,16 @@ test('runs once, and says why it cannot start', async (t) => {
   const blocked = await computer.run();
   assert.equal(blocked.failed, true);
   assert.match(blocked.text, /Another program uses port/);
+});
+
+test('runs once when it is started several times at the same moment, also after it was stopped by force', async (t) => {
+  const computer = await Computer.start(t);
+  computer.publish([]);
+  // What a launcher that was stopped by force leaves behind on Linux.
+  if (process.platform !== 'win32') writeFileSync(join(computer.home, 'launcher.sock'), '');
+  const starts = await Promise.all(Array.from({ length: 4 }, () => computer.run()));
+  for (const { text, failed } of starts) {
+    assert.equal(failed, false, text);
+    assert.equal((await computer.browser.open(computer.address(text))).status, 200, text);
+  }
 });
