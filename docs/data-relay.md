@@ -1,6 +1,6 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. Nothing is uploaded yet, and there is no relay, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and does not open [cost admission](cost-admission.md). Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. There is no relay yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page only. Changed the same day: the store is the package of an author, not part of cf-infra. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -236,7 +236,7 @@ The documentation that was read does not settle these, and the design depends on
 - how a launcher can be sure that the computer that answers it is really the one with the store. Everyone signs in at the same address, so without this, someone with a changed launcher could take the place of the store and receive the data that others send. The store cannot prevent that, because those requests never reach it. This is about proving which computer it is, not about what a user may do;
 - whether the host's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
 
-The first two need a Worker at `apps.gunesis.net` to test, so they need the owner's permission, and **Setup Cloudflare** has to run first.
+The first needs a Worker that accepts WebSockets, so it can only be tested with the relay.
 
 Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a process of its own, with permissions on and without the token, answered requests from a local server. Reading the user's files, writing files and starting a program were refused. Network access was not refused, because Node only does that since version 25. Node's built-in WebSocket client sent an `Authorization` header.
 
@@ -245,7 +245,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 1. Run **Setup Cloudflare**, see [README.md](../README.md#setup). Done on 2026-12-13.
 2. Answer the questions above.
 3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access. The real sign-in is not tested.
-4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and tested with an account in memory. Nothing is uploaded.
+4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. A complete sign-in is not tested yet.
 5. Build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
 6. Let delivery accept apps that keep data.
 
