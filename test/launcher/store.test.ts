@@ -121,7 +121,7 @@ test('an app reads and writes data on the computer that keeps it', async (t) => 
   const all = await send('orders?x=1');
   assert.equal(all.headers['x-version'], 'one');
   assert.equal(JSON.parse(all.text).length, 2);
-  // The app passes on that the store refuses.
+  // The store decides for itself too, like every app.
   assert.equal((await send('orders?id=1', 'DELETE')).status, 403);
   assert.equal((await send('orders', 'POST', 'x'.repeat(1024 * 1024))).status, 413);
   assert.equal((await send('orders?large=3000000')).text.length, 3_000_000);

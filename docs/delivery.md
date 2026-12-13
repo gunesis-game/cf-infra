@@ -9,9 +9,9 @@ Subject to the zero-cost north star in [AGENTS.md](../AGENTS.md).
 | [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) | The contract: the interfaces, and the rules a package must follow. Published as `@gunesis-game/pnpm-plugin-cf-infra`. |
 | cf-infra (here) | Every Cloudflare responsibility and decision: Workers, domains, Access, storage, logs, quotas and cost; the launcher that implements the interfaces, provisioning, checking and delivery |
 | Apps | Their own code, against the interfaces only, including what each user may do in the app |
-| The state store, one author's package | Keeping the data of all apps: its files, checks and backups. It does not have to know the rules of the apps |
+| The state store, also an app | The same as every app. What it does is keep data: its files, checks and backups |
 
-**Authentication is here, authorization is not.** cf-infra finds out who is signed in, and passes that on as the contract's `Identity`. What that person may do is decided by each app, which does not hand a request over to the store if its user is not allowed to make it. The relay, the Workers and Access have no rules about that. The list of people who can sign in comes from the owner, and is the same for everything.
+**Authentication is here, authorization is not.** cf-infra finds out who is signed in, and passes that on as the contract's `Identity`. Every app, including the store, gets that identity and decides for itself what that person may do. The relay, the Workers and Access have no rules about that. The list of people who can sign in comes from the owner, and is the same for everything.
 
 Nothing of the contract is repeated here, neither its interfaces nor its checks nor tests of its rules. The one exception is `.npmrc` and `pnpm-workspace.yaml`, which pnpm needs before it can install the contract package. Its version is pinned in `package.json`; a problem in the contract itself is reported as an issue on cf-infra-app, never worked around by redefining it here. Cloudflare decisions are never raised there: they are made and recorded here.
 
