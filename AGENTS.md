@@ -58,8 +58,10 @@ None.
 `cf-infra` is the **provisioning and CI/CD project for Cloudflare**. It scans GitHub Packages for the npm packages of the organisation that owns this repository, checks each one against the contract, and builds the compliant ones for delivery to Cloudflare. Read [docs/delivery.md](docs/delivery.md) before changing any of it.
 
 - **The contract lives in [cf-infra-app](https://github.com/gunesis-game/cf-infra-app)**, published as `@gunesis-game/pnpm-plugin-cf-infra`. Never define, copy or extend its interfaces or rules here: use the published package.
-- **Never change cf-infra-app from work on this repository.** If something in it blocks this project, create an issue there.
-- **This repository owns everything that is specific to Cloudflare:** `src/host/` implements the contract's interfaces on Workers, the rest of `src/` checks, builds and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
+- **Never change cf-infra-app from work on this repository.** If something in it blocks this project, create an issue there, within the limits below.
+- **Every Cloudflare responsibility and decision belongs to this repository:** Workers and how they are built, domains and URLs, Access, storage products, logs, quotas, cost and deployment. cf-infra-app never decides or overrides one. If it states or enforces something about Cloudflare, that does not bind this repository: decide here, and record the decision in `docs/delivery.md`.
+- **Only raise an issue on cf-infra-app about the contract itself:** its interfaces, its rules for packages, its `check`, or its own package. Describe what an app or the root needs without Cloudflare products, limits or behaviour, and never ask it to make, document or enforce a Cloudflare decision. If the problem can be solved here without redefining the contract, solve it here and raise no issue.
+- **Where the code is:** `src/host/` implements the contract's interfaces on Workers, the rest of `src/` checks, builds and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
 - **Apps are untrusted input.** Never run their code or package scripts in a workflow, and never give their installation the Cloudflare token.
 - **Access comes first.** A Worker gets a URL only after Cloudflare Access protects it, and the host refuses requests that Access did not authenticate.
 

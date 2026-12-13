@@ -7,10 +7,10 @@ Subject to the zero-cost north star in [AGENTS.md](../AGENTS.md).
 | | Owns |
 | --- | --- |
 | [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) | The contract: the interfaces, and the rules a package must follow. Published as `@gunesis-game/pnpm-plugin-cf-infra`. |
-| cf-infra (here) | Cloudflare: the host that implements the interfaces on Workers, provisioning, checking and delivery |
+| cf-infra (here) | Every Cloudflare responsibility and decision: Workers, domains, Access, storage, logs, quotas and cost; the host that implements the interfaces, provisioning, checking and delivery |
 | Apps | Their own code, against the interfaces only |
 
-Nothing of the contract is repeated here, neither its interfaces nor its checks nor tests of its rules. The one exception is `.npmrc` and `pnpm-workspace.yaml`, which pnpm needs before it can install the contract package. Its version is pinned in `package.json`; a problem in it is reported as an issue on cf-infra-app, never worked around by redefining it here.
+Nothing of the contract is repeated here, neither its interfaces nor its checks nor tests of its rules. The one exception is `.npmrc` and `pnpm-workspace.yaml`, which pnpm needs before it can install the contract package. Its version is pinned in `package.json`; a problem in the contract itself is reported as an issue on cf-infra-app, never worked around by redefining it here. Cloudflare decisions are never raised there: they are made and recorded here.
 
 ## Steps
 
@@ -72,3 +72,10 @@ Assessed for version 0.2.0.
 **For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. One limit remains: the contract checks an app's own `src/`, not its dependencies. A dependency with CommonJS, import attributes or `cloudflare:` imports is only refused when building here.
 
 **For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, listing or expiring keys, or databases and files ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the host here.
+
+What this repository has to decide when such an interface exists:
+
+- **Work after the response:** Workers may cancel a promise that is not awaited once the response is sent, so the host must register it with the request's context.
+- **Service callers:** whether Access accepts service tokens for an app. Today the host answers them with `403`.
+- **Key-value store:** what the host does when a KV limit is reached. Expiry is preferable to explicit deletes, which have a daily limit of their own.
+- **Scheduled work, configuration and secrets, databases and files:** which Cloudflare product provides them, within the limits of [AGENTS.md](../AGENTS.md).
