@@ -14,10 +14,10 @@
 When Ann adds an order:
 
 1. Ann's browser sends the request to the launcher on her own computer.
-2. The launcher passes it to the app, which calls `orders.handle(context)`.
+2. The launcher passes it to the app, which decides whether Ann may do this, and then calls `orders.handle(context)`.
 3. The launcher sends that request to the relay.
 4. The relay adds who sent it, and passes it to the store.
-5. The store decides whether Ann may do this, checks the item, saves it and answers. The answer goes back the same way.
+5. The store checks the item, saves it and answers. The answer goes back the same way.
 
 If the store is not connected, the relay says so at once and `handle` answers `503`. That is accepted: apps do not keep data while the store is off.
 
@@ -176,8 +176,8 @@ If cf-infra is ever replaced, the next platform installs the same package and gi
 
 | cf-infra | The store package |
 | --- | --- |
-| Finds, checks and publishes the package | **Decides who may read or change which item** |
-| Runs its `StateStore` class on one computer | Checks items against their description, and adds `id` and `user` |
+| Finds, checks and publishes the package | Checks items against their description, and adds `id` and `user` |
+| Runs its `StateStore` class on one computer | Can refuse a user with `403`, but does not have to know the rules of the apps |
 | Carries each request there and the answer back | Keeps the items of each app apart |
 | Says which user a request is from, and which app and interface it is for | Decides the file format |
 | Answers `503` if the store cannot be reached | Writes backups and restores them |
@@ -261,7 +261,7 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 Made on 2026-12-13:
 
 1. **Apps run in Node.js on each user's computer**, downloaded from our own page. Phones and tablets are not supported.
-2. **Authorization belongs to the authors' packages.** cf-infra only authenticates. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. A rule in the store cannot be skipped that way, because the store does not run there. Nobody can pretend to be someone else, because the user comes from the sign-in.
+2. **Authorization belongs to each app.** cf-infra only authenticates. An app does not send a request to the store if its user is not allowed to make it. A rule can depend on stored data, because the app can ask the store for the item first. The contract also lets the store refuse a user, with `403`, but an app does not rely on that for its own rules, and the store needs no way to learn them. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. Nobody can pretend to be someone else, because the user comes from the sign-in.
 3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. The store may also use its two folders.
 4. **cf-infra does not store data.** It provides the infrastructure, such as the relay. The store is found by its interfaces, like everything else about a package, and there is only one.
 5. **The relay may store the count of the day**, and nothing else, so that its use has a strict limit.

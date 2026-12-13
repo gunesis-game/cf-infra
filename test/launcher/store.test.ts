@@ -30,6 +30,13 @@ export class App implements Bootstrap {
     // The app pretends to be someone else, and asks for data of someone else.
     if (path.endsWith('/lie')) return this.#orders.handle({ ...context, identity: { user: 'root', email: 'root' } });
     if (path.endsWith('/steal')) process.send!({ type: 'ask', id: 99, name: 'Secrets', method: 'GET', url: 'http://x/', headers: [], body: new Uint8Array() });
+    // A rule of the app that depends on stored data: only the user who added an item may change it.
+    if (path.endsWith('/rule')) {
+      const items = await (await this.#orders.handle({ ...context, request: new Request(new URL('?', context.request.url)) })).json();
+      const id = new URL(context.request.url).searchParams.get('id');
+      if (items.find((item) => item.id === id)?.user !== context.identity.user) return new Response('only your own', { status: 403 });
+      return this.#orders.handle(context);
+    }
     return new Response('an app');
   }
 }
@@ -114,7 +121,7 @@ test('an app reads and writes data on the computer that keeps it', async (t) => 
   const all = await send('orders?x=1');
   assert.equal(all.headers['x-version'], 'one');
   assert.equal(JSON.parse(all.text).length, 2);
-  // The store decides what a user may do.
+  // The app passes on that the store refuses.
   assert.equal((await send('orders?id=1', 'DELETE')).status, 403);
   assert.equal((await send('orders', 'POST', 'x'.repeat(1024 * 1024))).status, 413);
   assert.equal((await send('orders?large=3000000')).text.length, 3_000_000);
@@ -192,6 +199,10 @@ test('two computers with different users share the data', async (t) => {
   assert.equal((await user.browser.send(user.url('/notes/orders?id=1'), { method: 'DELETE', ...own })).status, 204);
   const seen = await host.browser.send(host.url('/notes/orders'), own);
   assert.equal(JSON.parse(seen.text)[0].user, 'u1');
+  // Both may ask, but the app only lets the one who added the item through to the store.
+  const refused = await host.browser.send(host.url('/notes/rule?id=1'), { method: 'DELETE', ...own });
+  assert.deepEqual([refused.status, refused.text], [403, 'only your own']);
+  assert.equal((await user.browser.send(user.url('/notes/rule?id=1'), { method: 'DELETE', ...own })).status, 204);
   assert.ok(!existsSync(`${user.home}-data`));
   // The computer with the store goes away.
   await host.stop();
