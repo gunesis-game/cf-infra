@@ -11,7 +11,7 @@ const checker = new ContractChecker(check, wiring);
 test('gives what is needed to build a compliant app', async (t) => {
   const { packageDir } = await new Fixtures(t).installed();
   assert.deepEqual(await checker.check(packageDir), {
-    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), takes: ['Mount'], stateful: [] },
+    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), takes: ['Mount'], stateful: [], stateStore: undefined },
   });
 });
 
@@ -19,6 +19,12 @@ test('names the interfaces that describe the data of an app', async (t) => {
   const { packageDir } = await new Fixtures(t).installedStateful();
   const { compliant } = await checker.check(packageDir);
   assert.deepEqual([compliant?.takes, compliant?.stateful], [['Greetings'], ['Greetings']]);
+});
+
+test('recognises the state store', async (t) => {
+  const { packageDir } = await new Fixtures(t).installedStore();
+  const { compliant } = await checker.check(packageDir);
+  assert.deepEqual([compliant?.entry, compliant?.stateStore], [join(packageDir, 'src', 'app.ts'), 'FileStore']);
 });
 
 test('passes on the problems of an app that does not comply', async (t) => {

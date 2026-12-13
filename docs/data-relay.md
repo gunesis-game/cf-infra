@@ -21,7 +21,7 @@ When Ann adds an order:
 
 If the store is not connected, the relay says so at once and `handle` answers `503`. That is accepted: apps do not keep data while the store is off.
 
-Authors of apps see none of this. Where code runs is decided here. The contract only has to [add an interface for the store](https://github.com/gunesis-game/cf-infra-app/issues/14).
+Authors of apps see none of this. Where code runs is decided here. The contract only says what the [store](#the-store) must do.
 
 ## Why not in the browser
 
@@ -149,7 +149,7 @@ Access must protect the **host name** instead of the Worker, because Access on a
 
 ## The store
 
-**cf-infra does not store data.** The store is the package of an author, like any app: it implements `Bootstrap`, comes from GitHub Packages and passes the same checks. What makes it the store is a class that implements `StateStore`, which the scan sees in what `wiring` reports. That interface is [proposed to the contract](https://github.com/gunesis-game/cf-infra-app/issues/14) and does not exist yet.
+**cf-infra does not store data.** The store is the package of an author, like any app: it implements `Bootstrap`, comes from GitHub Packages and passes the same checks. What makes it the store is a class that implements `StateStore`, which the scan sees in what `wiring` reports. The contract has that interface [since version 0.6.1](https://github.com/gunesis-game/cf-infra-app/issues/14), and the scan recognises the package.
 
 If cf-infra is ever replaced, the next platform installs the same package and gives it the same files. Neither the apps nor the data change.
 
@@ -241,7 +241,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 1. Run **Setup Cloudflare**, see [README.md](../README.md#setup).
 2. Answer the questions above.
 3. Build the launcher, the bootstrap scripts and the build for Node.js, for apps without data.
-4. Once the contract has `StateStore`, build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
+4. Build the relay, and let the launcher run the store. The store package itself is written by an author, in a repository of its own.
 5. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
 
 All but the setup and the first two questions can be built and tested without uploading anything.

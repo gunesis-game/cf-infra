@@ -8,4 +8,6 @@ export interface CompliantApp {
   readonly takes: string[];
   /** The names of the interfaces that describe the data that the app needs kept. Empty if it needs none. */
   readonly stateful: string[];
+  /** The name of the class that keeps the data of all apps. Undefined if this package is not the state store. */
+  readonly stateStore: string | undefined;
 }

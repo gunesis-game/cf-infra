@@ -25,7 +25,9 @@ function setup(t: TestContext, { dryRun = false } = {}) {
       installs.push(release.name);
       const { root, packageDir } = release.name.endsWith('stateful')
         ? await fixtures.installedStateful(release.name)
-        : await fixtures.installed(undefined, release.name);
+        : release.name.includes('store')
+          ? await fixtures.installedStore(release.name)
+          : await fixtures.installed(undefined, release.name);
       if (release.name.endsWith('lib-x')) fixtures.manifest(packageDir, (manifest) => { delete manifest.cfInfra; });
       if (release.name.endsWith('broken')) fixtures.manifest(packageDir, (manifest) => { manifest.bin = 'x'; });
       if (release.name.endsWith('slashes')) fixtures.manifest(packageDir, (manifest) => { manifest.cfInfra.pathUrl = 'https://app.invalid//other.example/'; });
@@ -89,6 +91,32 @@ test('refuses an app that keeps data, also in a dry run', async (t) => {
       subject: '@gunesis-game/stateful', status: 'failed', details: ['the app keeps data, in Greetings; apps that keep data cannot be delivered yet'],
     }]);
     assert.deepEqual(cloudflare.changes, []);
+  }
+});
+
+test('names the state store, also when its package is unchanged', async (t) => {
+  const { cloudflare, installs, run } = setup(t);
+  cloudflare.packages = { demo: '1.0.0', store: '1.0.0' };
+  for (const status of ['delivered', 'up to date']) {
+    const outcomes = await run();
+    assert.deepEqual(outcomes.map((outcome) => [outcome.subject, outcome.status]), [
+      ['@gunesis-game/demo@1.0.0', status], ['@gunesis-game/store@1.0.0', status], ['@gunesis-game/store@1.0.0', 'state store'],
+    ]);
+    assert.equal(new Report(outcomes).failed(), false);
+  }
+  assert.equal(installs.length, 2);
+});
+
+test('fails and names both packages if there are two state stores', async (t) => {
+  for (const dryRun of [false, true]) {
+    const { cloudflare, run } = setup(t, { dryRun });
+    cloudflare.packages = { 'store-a': '1.0.0' };
+    await run();
+    cloudflare.packages = { 'store-a': '1.0.0', 'store-b': '2.0.0' };
+    const outcomes = await run();
+    const { subject, status, details } = outcomes.at(-1)!;
+    assert.deepEqual([subject, status, details.slice(1)], ['state store', 'failed', ['@gunesis-game/store-a@1.0.0', '@gunesis-game/store-b@2.0.0']]);
+    assert.equal(new Report(outcomes).failed(), true);
   }
 });
 

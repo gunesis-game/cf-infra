@@ -46,6 +46,17 @@ export class App implements Bootstrap {
 export interface Greetings extends Stateful<{ text: string }> {}
 `;
 
+  readonly store = `import type { Context } from '../config/context.ts';
+import type { StateDescription } from '../config/state-description.ts';
+import type { StateFolders } from '../config/state-folders.ts';
+import type { StateStore } from '../config/state-store.ts';
+
+export class FileStore implements StateStore {
+  constructor(folders: StateFolders) {}
+  async handle(context: Context, state: StateDescription): Promise<Response> { return new Response(); }
+}
+`;
+
   constructor(test: TestContext) {
     this.#test = test;
   }
@@ -84,6 +95,11 @@ export interface Greetings extends Stateful<{ text: string }> {}
   /** An installation folder with the app that keeps data. */
   async installedStateful(name?: string): Promise<{ root: string; packageDir: string }> {
     return this.installed(this.statefulApp, name, { 'src/greetings.ts': this.statefulInterface });
+  }
+
+  /** An installation folder with the package that keeps the data of all apps. */
+  async installedStore(name?: string): Promise<{ root: string; packageDir: string }> {
+    return this.installed(undefined, name, { 'src/file-store.ts': this.store });
   }
 
   manifest(dir: string, change: (manifest: Record<string, any>) => void): void {
