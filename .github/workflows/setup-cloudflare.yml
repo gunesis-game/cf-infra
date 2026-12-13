@@ -1,0 +1,31 @@
+name: Setup Cloudflare
+# Prepares the domain, who may sign in, and Access in front of every address. Uploads no Worker. Safe to run again.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cf-infra-deploy
+  cancel-in-progress: false
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          version: 12.29.0
+          runtime: node@26
+          install: false
+      - name: Set up and verify
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
+          # Secrets, not inputs: the logs of this repository are public, and GitHub shows inputs in them.
+          ACCESS_USER_EMAILS: ${{ secrets.ACCESS_USER_EMAILS }}
+          ACCESS_STORE_OWNER_EMAIL: ${{ secrets.ACCESS_STORE_OWNER_EMAIL }}
+        run: pnpm exec node scripts/setup-cloudflare.ts

@@ -29,7 +29,9 @@ Step 6 is refused in three places: the workflow job is disabled, `deliver.ts` st
 
 ## Access
 
-Delivery uses only the existing Google provider and the reusable policy `cf-infra-apps`, which the owner creates with the **Setup Access policy** workflow. It never creates or changes either. An existing Access application that differs from what delivery would create stops the delivery of that app.
+The **Setup Cloudflare** workflow (`scripts/setup-cloudflare.ts`) prepares the domain, the policies and the Access applications, and is the only place that changes them. The owner supplies the email addresses as repository secrets. An application covers a host name, not a Worker, because Access on a Worker refuses WebSockets.
+
+Delivery uses only the existing Google provider and the reusable policy `cf-infra-apps`. It never creates or changes either. An existing Access application that differs from what delivery would create stops the delivery of that app.
 
 ## The host
 
@@ -50,6 +52,7 @@ The app never sees the Access token: its header and cookies are removed. If the 
 
 An app declares a path, and describes the data it needs kept in interfaces that extend `Stateful`. What happens with that is decided here:
 
+- **Domain:** the owner decided on 2026-12-13 that everything lives under `gunesis.net`. The code described here still builds `workers.dev` addresses. It cannot upload anything, and the [approved design](data-relay.md) replaces it, so it is not changed first.
 - **Address:** each app has a Worker and a host of its own, `https://cf-infra-<app>.<subdomain>.workers.dev`, followed by the declared path exactly as it is. The host that the author wrote is never used. Because no two apps share a host, their paths cannot conflict. If apps are ever put on one host, delivery must refuse a path that overlaps with another app's.
 - **Requests outside the path** get `404` before the app runs, including the path without its final `/`. Access still comes first, so someone who is not signed in gets `403` whatever the path.
 - **A new address**, for example after the account's `workers.dev` subdomain changes, makes the next delivery build the Worker again.

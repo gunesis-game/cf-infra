@@ -38,7 +38,7 @@ No browser runs Node.js itself, only imitations or parts of it:
 
 One script does both: `bootstrap.ps1` for Windows, `bootstrap.sh` for Linux.
 
-1. Ann opens our address and signs in with Google.
+1. Ann opens `https://apps.gunesis.net` and signs in with Google.
 2. The page starts the download of the script for her system at once. It also shows the line to run it, and a link for when the download does not start or the system was guessed wrong.
 3. Ann runs the script. It needs no administrator rights.
 
@@ -133,8 +133,9 @@ The list also has what `wiring` says about each app: its class, what its constru
 launcher ──WebSocket──► cf-infra (checks the sign-in) ──► cf-infra-relay ◄── cf-infra ◄──WebSocket── store
 ```
 
+- **Two addresses**, both of `cf-infra`: `apps.gunesis.net` for the page and the launchers, and `store.gunesis.net` for the store. Each has an Access application of its own, so they can allow different people.
 - **Two Workers** replace one Worker per app, which would be empty now that apps run on users' computers:
-  - `cf-infra` has the static files and checks who signed in. It is the only one with an address.
+  - `cf-infra` has the static files and checks who signed in. It is the only one with addresses.
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
 - **One WebSocket per device**, shared by all apps of that user. The store has one too.
 - **Not server-sent events (SSE).** They only go from Cloudflare to the device, so every action would need a request of its own. A Worker cannot pass that on through the connection of another request, so each action would be a whole Durable Object request instead of a twentieth per message: about 34% of our ceiling instead of 4%, and at most about 15,000 actions a day.
@@ -144,7 +145,7 @@ launcher ──WebSocket──► cf-infra (checks the sign-in) ──► cf-inf
 - It refuses messages over 1 MiB from users and over 16 MiB from the store, half of what Cloudflare accepts.
 - It closes a connection older than one hour at its next message, so that Access checks the user again.
 
-Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews must stay off and the Worker must get no other address. The path of the store gets an Access application of its own. `cf-infra-relay` gets no address at all.
+Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews and the `workers.dev` address must stay off, and the Worker must get no other address. The **Setup Cloudflare** workflow creates both Access applications before any Worker exists, and turns on WebSockets, which were off for `gunesis.net`. `cf-infra-relay` gets no address at all.
 
 ## The store
 
@@ -213,24 +214,25 @@ Made on 2026-12-13:
 
 The documentation that was read does not settle these, and the design depends on them:
 
-- whether Managed OAuth accepts its token when a WebSocket opens, and works for `workers.dev` host names;
+- whether Managed OAuth accepts its token when a WebSocket opens;
 - whether Managed OAuth is free. Other sources call it a beta; the Cloudflare documentation names no plan;
 - whether the line that runs the script works with Smart App Control on;
 - which browsers open `<app>.localhost` addresses without extra setup;
 - whether the store's heartbeat, answered by Cloudflare without waking the relay, counts as a message. The estimate assumes that it does.
 
-The first two need a change in the Cloudflare account to test, so they need the owner's permission.
+The first two need a Worker at `apps.gunesis.net` to test, so they need the owner's permission, and **Setup Cloudflare** has to run first.
 
 Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a process of its own, with permissions on and without the token, answered requests from a local server. Reading the user's files, writing files and starting a program were refused. Network access was not refused, because Node only does that since version 25. Node's built-in WebSocket client sent an `Authorization` header.
 
 ## Order of work
 
-1. Answer the questions above.
-2. Build the launcher, the bootstrap scripts and the build for Node.js, for apps without data.
-3. Build the relay and the store, with backup and restore.
-4. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
+1. Run **Setup Cloudflare**, see [README.md](../README.md#setup).
+2. Answer the questions above.
+3. Build the launcher, the bootstrap scripts and the build for Node.js, for apps without data.
+4. Build the relay and the store, with backup and restore.
+5. Let delivery publish to the page and accept apps that keep data. Remove the Worker host, and update [delivery.md](delivery.md).
 
-All but the first two questions can be built and tested without uploading anything.
+All but the setup and the first two questions can be built and tested without uploading anything.
 
 ## Sources
 

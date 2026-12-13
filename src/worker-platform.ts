@@ -9,7 +9,7 @@ import type { DeployedWorker } from './deployed-worker.ts';
  */
 export class WorkerPlatform {
   readonly #api: Pick<CloudflareApi, 'call' | 'list'>;
-  /** Created with the Setup Access policy workflow, because the owner decides who may sign in. */
+  /** Created with the Setup Cloudflare workflow, because the owner decides who may sign in. */
   readonly #policyName: string;
   readonly #compatibilityDate = '2026-12-01';
   /** The free plan's limit, so that an app cannot come to depend on the paid plan. */
@@ -93,7 +93,7 @@ export class WorkerPlatform {
     const google = googleProvider(await this.#api.list('/access/identity_providers', 100)).id;
     const policies = (await this.#api.list('/access/policies', 100)).filter(({ name }) => name === this.#policyName);
     if (policies.length !== 1 || !isManagedPolicy(policies[0], google)) {
-      throw new Error(`the account has no Google-only reusable Access policy named "${this.#policyName}"; create it with the Setup Access policy workflow`);
+      throw new Error(`the account has no Google-only reusable Access policy named "${this.#policyName}"; create it with the Setup Cloudflare workflow`);
     }
     return { google, policy: policies[0].id };
   }
