@@ -1,5 +1,6 @@
 {
   "name": "cf-infra",
+  "description": "Delivers the organisation's compliant npm packages to Cloudflare Workers",
   "private": true,
   "type": "module",
   "engines": {
@@ -7,8 +8,12 @@
     "pnpm": ">=12 <13"
   },
   "scripts": {
-    "test": "node --test packages/cf-kernel/test/*.test.ts packages/pnpm-plugin-cf-kernel/test/*.test.ts scripts/test/*.test.ts",
+    "test": "node --experimental-vm-modules --experimental-import-meta-resolve --conditions=workerd --conditions=worker --test \"test/*.test.ts\" \"scripts/test/*.test.ts\"",
+    "deliver": "node --experimental-vm-modules --experimental-import-meta-resolve --conditions=workerd --conditions=worker deliver.ts",
     "check:toolchain": "node scripts/check-toolchain.ts"
   },
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "pnpm@12.29.0",
+  "devDependencies": {
+    "@gunesis-game/pnpm-plugin-cf-infra": "0.1.0"
+  }
 }

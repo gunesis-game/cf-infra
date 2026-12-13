@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { WorkerBuilder } from '../src/worker-builder.ts';
+import { Fixtures } from './fixtures.ts';
+
+const entry = (packageDir: string) => join(packageDir, 'src/app.ts');
+
+/** Runs the modules of a Worker in Node, which resolves relative imports like Workers does. */
+async function start(t: TestContext, source?: string) {
+  const fixtures = new Fixtures(t);
+  const { root, packageDir } = await fixtures.installed(source);
+  const builder = new WorkerBuilder(fixtures.hostDir);
+  const modules = builder.build(root, entry(packageDir));
+  const dir = fixtures.dir({ 'package.json': '{"type":"module"}', ...Object.fromEntries(modules) });
+  const worker = (await import(pathToFileURL(join(dir, builder.mainModule)).href)).default;
+  const data = new Map<string, string>();
+  const env = { KV: { get: async (key: string) => data.get(key) ?? null, put: async (key: string, value: string) => void data.set(key, value), delete: async (key: string) => void data.delete(key) } };
+  const access = { getIdentity: async (): Promise<object | undefined> => ({ user_uuid: 'u1', email: 'a@example.test', name: 'A' }) };
+  return { worker, env, access, modules };
+}
+
+test('a built Worker runs the app with the contract\'s capabilities', async (t) => {
+  const info = t.mock.method(console, 'info', () => {});
+  const { worker, env, access, modules } = await start(t);
+  const request = new Request('https://demo.test/', {
+    method: 'POST', body: 'data', headers: { 'cf-access-jwt-assertion': 'token', cookie: 'a=1; CF_Authorization=token; b=2' },
+  });
+  const response = await worker.fetch(request, env, { access });
+  assert.deepEqual(await response.json(), {
+    text: `hello a@example.test!${(await import('node:path')).sep}`, seen: 'u1', headers: ['content-type', 'cookie'], cookie: 'a=1; b=2', body: 'data',
+  });
+  assert.match(String(info.mock.calls[0].arguments[0]), /from the app/);
+  assert.ok([...modules.keys()].every((name) => name.endsWith('.js')));
+});
+
+test('refuses requests without an Access user before the app runs', async (t) => {
+  const { worker, env } = await start(t);
+  for (const access of [undefined, { getIdentity: async () => undefined }, { getIdentity: async () => ({ common_name: 'service' }) }]) {
+    assert.equal((await worker.fetch(new Request('https://demo.test/fail'), env, { access })).status, 403);
+  }
+});
+
+test('hides errors from the client and logs them', async (t) => {
+  const error = t.mock.method(console, 'error', () => {});
+  const { worker, env, access } = await start(t);
+  const response = await worker.fetch(new Request('https://demo.test/fail'), env, { access });
+  assert.equal(response.status, 500);
+  assert.doesNotMatch(await response.text(), /secret/);
+  assert.match(String(error.mock.calls[0].arguments[0]), /secret detail/);
+});
+
+test('rejects code that cannot run as a Worker module', async (t) => {
+  const fixtures = new Fixtures(t);
+  for (const [line, expected] of [
+    ["import { env } from 'cloudflare:workers';", /must not contain Cloudflare code/],
+    ["import './missing.ts';", /cannot be resolved|ENOENT/],
+    ["import 'not-installed';", /imports "not-installed", which cannot be resolved/],
+    ["import data from './data.json' with { type: 'json' };", /with attributes/],
+    ["import './old.cjs';", /not an ES module/],
+    ['enum Level { A }', /enum/],
+    ['const = 1;', /./],
+  ] as [string, RegExp][]) {
+    const { root, packageDir } = await fixtures.installed(`${line}\n${fixtures.app}`);
+    fixtures.write(packageDir, { 'src/old.cjs': '', 'src/data.json': '{}' });
+    assert.throws(() => new WorkerBuilder(fixtures.hostDir).build(root, entry(packageDir)), expected, line);
+  }
+});
+
+test('handles circular imports and leaves equal text in strings alone', async (t) => {
+  const { worker, env, access } = await start(t, `import { a } from './a.ts';
+import type { Bootstrap } from '../config/bootstrap.ts';
+export class App implements Bootstrap { async handle() { return new Response("./a.ts" + a()); } }
+`.replace("import { a } from './a.ts';", "import { greet as a } from './greet.ts';"));
+  assert.equal(await (await worker.fetch(new Request('https://demo.test/'), env, { access })).text(), './a.tshello undefined');
+});
