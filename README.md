@@ -10,7 +10,7 @@ Applications are npm packages that follow the contract of [cf-infra-app](https:/
 
 | Workflow | Runs | What it does |
 | --- | --- | --- |
-| **CI** (`ci.yml`) | pull requests, pushes to `main`, weekly | Checks the toolchain, runs the tests and audits dependencies. Runs the bootstrap scripts on Windows and Linux, including fresh and repeat installs with standalone pnpm 12.29.0 and Node 26.15.0. Has no Cloudflare credentials. |
+| **CI** (`ci.yml`) | pull requests, pushes to `main`, weekly | Checks the toolchain, runs the tests and audits dependencies. Same-repository pull requests also dry-run delivery with read-only GitHub Packages access. Runs the bootstrap scripts on Windows and Linux, including fresh and repeat installs with standalone pnpm 12.29.0 and Node 26.15.0. Has no Cloudflare credentials. |
 | **Deliver** (`deliver.yml`) | daily, on pushes to `main` that change the delivery code, and by hand | Scans the registry, checks and packs every app, and makes the page. Uploads it only when started by hand with the input `publish`. |
 | **Cloudflare cost preflight** (`cost-preflight.yml`) | by hand | Read-only report of resources, usage and billing. Never changes anything, and never opens cost admission. |
 | **Setup Cloudflare** (`setup-cloudflare.yml`) | by hand | Prepares the domain, who may sign in, and Cloudflare Access in front of the address. Has no inputs, see [Setup](#setup). Uploads no Worker, and only changes what differs. |

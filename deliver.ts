@@ -55,6 +55,7 @@ const platform = (): PagePlatform => {
   return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay'), hostKey));
 };
 
+let verified = false;
 const delivery = new Delivery(
   new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch),
   new AppInstaller(dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')))),
@@ -73,6 +74,7 @@ const delivery = new Delivery(
       const assets = new RegistryAssetPlan();
       await assets.read(join(directory, 'assets'));
       await assets.verify(releases, archive.bytes);
+      verified = true;
       console.log('Validated registry snapshot: %d files, %d bytes; asset manifest %s', result.files, result.bytes, assets.digest);
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -85,3 +87,4 @@ const report = new Report(await delivery.run());
 console.log(report.text());
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report.markdown());
 if (report.failed()) process.exitCode = 1;
+if (values['dry-run'] && !verified && !report.failed()) throw new Error('No approved apps reached registry verification. Check GitHub Packages visibility.');
