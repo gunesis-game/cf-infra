@@ -36,6 +36,8 @@ if (-not (Test-Path -LiteralPath $program)) {
 if ((& $program --version) -ne $version -or $LASTEXITCODE -ne 0) { throw 'Invalid pnpm version' }
 New-Item -ItemType Directory -Force -Path $env:PNPM_HOME | Out-Null
 $node = Join-Path $env:PNPM_HOME 'bin/node.exe'
+$oldPath = $env:Path
+$env:Path = (Join-Path $env:PNPM_HOME "bin") + ";" + $oldPath
 Push-Location -LiteralPath $Base
 try {
   if (-not (Test-Path -LiteralPath $node) -or (& $node --version) -ne "v$nodeVersion") {
@@ -43,4 +45,4 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Node installation failed' }
   }
   if ((& $node --version) -ne "v$nodeVersion" -or $LASTEXITCODE -ne 0) { throw 'Invalid Node version' }
-} finally { Pop-Location }
+} finally { $env:Path = $oldPath; Pop-Location }

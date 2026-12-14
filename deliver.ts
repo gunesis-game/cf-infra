@@ -67,7 +67,7 @@ const delivery = new Delivery(
     const directory = await mkdtemp(join(tmpdir(), 'cf-infra-registry-'));
     try {
       const archive = await new LauncherArchive(join(sources, 'launcher')).pack();
-      const bootstraps = await new NativeBootstrap(join(sources, 'bootstrap')).build(archive.bytes);
+      const bootstraps = await new NativeBootstrap(join(sources, 'bootstrap')).build(archive.bytes, archive.version);
       console.log('Built native bootstrap candidates: %d bytes', Object.values(bootstraps).reduce((sum, value) => sum + Buffer.byteLength(value), 0));
       const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles, archive, new RetainedReleases(retained), new RetainedLockfiles(historicalLocks));
       const assets = new RegistryAssetPlan();

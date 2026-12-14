@@ -117,8 +117,7 @@ if (packaged && options.includes('--verify-install')) {
       const current = /[a-f0-9]{64}(?=-[a-f0-9-]+[\\/])/.exec(new NativeSelection(home).entry() ?? file)?.[0];
       const archive = await new RegistryFiles(registrySignIn).launcher(current);
       if (!archive) return;
-      const entry = await new LauncherInstallation(home, pnpmProgram).install(archive);
-      home.write('native-launcher.json', JSON.stringify({ hash: archive.hash, entry }));
+      await new LauncherInstallation(home, pnpmProgram).activate(archive);
       log.line('Native launcher update installed for next startup');
     } : undefined,
   );

@@ -22,6 +22,11 @@ export class LauncherInstallation {
     if (!isAbsolute(program)) throw new Error('Expected absolute pnpm executable');
   }
 
+  async activate(archive: LauncherArchiveData): Promise<void> {
+    const entry = await this.install(archive);
+    this.#home.write('native-launcher.json', JSON.stringify({ hash: archive.hash, entry }));
+  }
+
   async install(archive: LauncherArchiveData): Promise<string> {
     if (!/^\d+\.\d+\.\d+$/.test(archive.version) || !/^[a-f0-9]{64}$/.test(archive.hash) ||
         archive.bytes.length === 0 || archive.bytes.length > 5 * 1024 * 1024 ||
@@ -33,7 +38,7 @@ export class LauncherInstallation {
     await mkdir(directory, { mode: 0o700 });
     try {
       await writeFile(join(directory, 'launcher.tgz'), archive.bytes);
-      await writeFile(join(directory, 'package.json'), JSON.stringify({ private: true, packageManager: 'pnpm@12.29.0', dependencies: { '@gunesis-game/cf-infra-launcher': 'file:launcher.tgz' } }));
+      await writeFile(join(directory, 'package.json'), JSON.stringify({ private: true, engines: { pnpm: '12.29.0' }, dependencies: { '@gunesis-game/cf-infra-launcher': 'file:launcher.tgz' } }));
       await writeFile(join(directory, 'pnpm-workspace.yaml'), 'allowBuilds: {}\nstrictDepBuilds: true\n');
       const env: NodeJS.ProcessEnv = {};
       for (const key of ['PATH','Path','SystemRoot','WINDIR','HOME','USERPROFILE','TEMP','TMP','TMPDIR','LOCALAPPDATA','APPDATA']) if (process.env[key]) env[key] = process.env[key];

@@ -79,7 +79,7 @@ export class PnpmInstaller {
     await mkdir(staged, { mode: 0o700 });
     try {
       await writeFile(join(staged, 'pnpm-lock.yaml'), lockfile);
-      await writeFile(join(staged, 'package.json'), JSON.stringify({ private: true, type: 'module', packageManager: 'pnpm@12.29.0', dependencies: { [name]: version } }));
+      await writeFile(join(staged, 'package.json'), JSON.stringify({ private: true, type: 'module', engines: { pnpm: '12.29.0' }, dependencies: { [name]: version } }));
       await writeFile(join(staged, '.npmrc'), 'registry=https://registry.npmjs.org/\n@gunesis-game:registry=https://packages.gunesis.net/\n');
       // A private installation directory keeps real dependency paths inside the app's read boundary.
       // No user-level credentials are copied into the app.

@@ -80,3 +80,7 @@ The registry reader validates the launcher descriptor, exact origin, SHA-256 pat
 ## Native launcher update staging
 
 The authenticated descriptor is checked against the installed content hash before downloading. A new archive is installed offline in its own directory, verified by launching the package's no-network --verify-install mode, and recorded atomically for the next startup. Running processes are not interrupted. The startup script still needs to consume the pointer. Archive source line endings are normalized before pnpm pack, fixing ERR_PNPM_BIN_CRLF on Windows.
+
+## Bootstrap CI and activation
+
+The CI bootstrap matrix sets `CF_INFRA_TEST_NATIVE=1`. It builds the real archive and runs the generated script twice in a private path containing spaces. Verification loads the installed launcher without opening a listener or contacting either Access application. Linux testing reproduced pnpm's global bin PATH check and a package manager metadata lookup in offline projects. The toolchain prepends its bin directory for setup only. Temporary projects pin the already provisioned executable with engines.pnpm so packing and launcher installation can run offline. The initial bootstrap embeds the same installation, verification, atomic pointer and selection code used by registry updates.

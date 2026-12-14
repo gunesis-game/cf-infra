@@ -30,6 +30,7 @@ fi
 [ "$("$program" --version)" = "$version" ]
 mkdir -p "$PNPM_HOME"
 cd "$base"
+export PATH="$PNPM_HOME/bin:$PATH"
 node="$PNPM_HOME/bin/node"
 if [ ! -x "$node" ] || [ "$("$node" --version)" != "v$node_version" ]; then
   "$program" runtime set node "$node_version" -g

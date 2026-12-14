@@ -28,12 +28,12 @@ export class LauncherArchive {
         const path = join(project, name);
         if ((await stat(path)).isFile()) await writeFile(path, (await readFile(path, 'utf8')).replaceAll('\r\n', '\n'));
       }
-      await writeFile(join(project, 'package.json'), JSON.stringify({ ...manifest, files: ['launcher/**/*.ts', 'launcher/**/*.mjs', 'relay/**/*.ts'], bin: { 'cf-infra-launcher': 'launcher/bin.mjs' } }));
+      await writeFile(join(project, 'package.json'), JSON.stringify({ ...manifest, packageManager: undefined, engines: { ...manifest.engines, pnpm: '12.29.0' }, files: ['launcher/**/*.ts', 'launcher/**/*.mjs', 'relay/**/*.ts'], bin: { 'cf-infra-launcher': 'launcher/bin.mjs' } }));
       const pnpm = process.env.npm_execpath;
       if (!pnpm) throw new Error('Run delivery through pnpm');
       const program = /\.(?:c?js|mjs)$/i.test(pnpm) ? process.execPath : pnpm;
       const prefix = program === process.execPath ? [pnpm] : [];
-      await promisify(execFile)(program, [...prefix, 'pack', '--ignore-scripts', '--pack-destination', output], {
+      await promisify(execFile)(program, [...prefix, 'pack', '--offline', '--ignore-scripts', '--pack-destination', output], {
         cwd: project, env: { PATH, Path, SystemRoot, WINDIR, HOME, USERPROFILE, TEMP, TMP, TMPDIR, PNPM_HOME, LOCALAPPDATA, APPDATA }, timeout: 60_000,
       });
       const names = await readdir(output);
