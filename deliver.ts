@@ -21,6 +21,7 @@ import node from './src/node-release.json' with { type: 'json' };
 import { PagePlatform } from './src/page-platform.ts';
 import { PageSources } from './src/page-sources.ts';
 import { Registry } from './src/registry.ts';
+import { RegistryAssetPlan } from './src/registry-asset-plan.ts';
 import { RelayPlatform } from './src/relay-platform.ts';
 import { Report } from './src/report.ts';
 import { SupportingLibraries } from './src/supporting-libraries.ts';
@@ -61,7 +62,9 @@ const delivery = new Delivery(
     const directory = await mkdtemp(join(tmpdir(), 'cf-infra-registry-'));
     try {
       const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles, await new LauncherArchive(join(sources, 'launcher')).pack());
-      console.log('Validated registry snapshot: %d files, %d bytes', result.files, result.bytes);
+      const assets = new RegistryAssetPlan();
+      await assets.read(join(directory, 'assets'));
+      console.log('Validated registry snapshot: %d files, %d bytes; asset manifest %s', result.files, result.bytes, assets.digest);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
