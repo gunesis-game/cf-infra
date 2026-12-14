@@ -25,8 +25,8 @@ test('standalone bootstrap installs once and reuses its verified launcher', {
   await writeFile(file, scripts[name]);
   const home = new HomeFolder(join(root, 'cf-infra'));
   const env = { ...process.env, LOCALAPPDATA: root, XDG_DATA_HOME: root, CF_INFRA_VERIFY_INSTALL: '1' };
-  const run = () => promisify(execFile)(windows ? 'powershell.exe' : 'sh',
-    windows ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file] : [file],
+  const run = (...args: string[]) => promisify(execFile)(windows ? 'powershell.exe' : 'sh',
+    windows ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, ...args] : [file, ...args],
     { cwd: root, env, timeout: 140_000 });
   await run();
   const pointer = home.read('native-launcher.json')!;
@@ -38,4 +38,12 @@ test('standalone bootstrap installs once and reuses its verified launcher', {
   assert.equal((await readdir(home.in('native-launchers'))).length, 1);
   assert.ok(!(await readdir(home.path)).some(name => name.startsWith('.bootstrap-')));
   assert.ok(!(await readdir(home.in('toolchain'))).some(name => name.startsWith('.pnpm-')));
+  home.write('registry-sign-in.json', '{}');
+  home.write('sign-in.json', '{}');
+  home.write('folders/demo/data', 'keep');
+  const remove = windows ? '-Remove' : '--remove';
+  await run(remove);
+  await run(remove);
+  assert.equal(home.read('folders/demo/data'), 'keep');
+  assert.deepEqual(await readdir(home.path), ['folders']);
 });
