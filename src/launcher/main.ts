@@ -13,6 +13,7 @@ import { ComputerKey } from './computer-key.ts';
 import { HomeFolder } from './home-folder.ts';
 import { Launcher } from './launcher.ts';
 import { LauncherInstallation } from './launcher-installation.ts';
+import { NativeSelection } from './native-selection.ts';
 import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
@@ -43,7 +44,9 @@ if (packaged && options.includes('--verify-install')) {
 } else if (options.includes('--stop')) {
   await commands.send('stop');
 } else if (!options.includes('--background')) {
-  const { text, failed } = await new Starter(file).start();
+  const selected = new NativeSelection(home).entry();
+  if (selected) process.env.CF_INFRA_HOME = home.path;
+  const { text, failed } = await new Starter(selected ?? file).start();
   console.log(text);
   process.exitCode = failed ? 1 : 0;
 } else {
@@ -111,7 +114,7 @@ if (packaged && options.includes('--verify-install')) {
     log,
     packaged && registrySignIn ? async () => {
       if (!await registrySignIn.signedIn()) return;
-      const current = /[a-f0-9]{64}(?=-[a-f0-9-]+[\\/])/.exec(file)?.[0];
+      const current = /[a-f0-9]{64}(?=-[a-f0-9-]+[\\/])/.exec(new NativeSelection(home).entry() ?? file)?.[0];
       const archive = await new RegistryFiles(registrySignIn).launcher(current);
       if (!archive) return;
       const entry = await new LauncherInstallation(home, pnpmProgram).install(archive);
