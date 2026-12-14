@@ -30,8 +30,8 @@ export class Relay {
   readonly #subscribedLimit = 150_000;
   /** The length of the channels of a connection, as JSON. Cloudflare keeps 16 KB with a connection, at two bytes for some characters. */
   readonly #channelsLimit = 6000;
-  /** Per user. Enough for two computers that are renewing their connection. */
-  readonly #connectionLimit = 5;
+  /** Per user. Every HTTP request to a channel has one too, as long as it waits for an answer. */
+  readonly #connectionLimit = 20;
 
   /** Takes what makes a connection, and what limits the use. */
   constructor(state: RelayState, open: () => SocketPair, count: DailyCount) {
@@ -40,13 +40,18 @@ export class Relay {
     this.#count = count;
   }
 
-  /** Only our own Worker can send this, after it verified the user. The status is 429 if the relay is closed for the day. */
+  /** Only our own Worker can send this, after it verified the user. The status is 429 if the relay is closed for the day, or for what may only use a share of it. */
   async fetch(request: Request): Promise<Response> {
     const identity = JSON.parse(decodeURIComponent(request.headers.get('x-identity') ?? 'null'));
     if (identity === null) return new Response(null, { status: 401 });
-    const use = this.#count.open(this.#connectionCost);
-    if (use === undefined) return this.#closeAll();
-    const others = this.#find((member) => member.identity.user === identity.user);
+    const share = Number(request.headers.get('x-share') ?? 1);
+    const use = this.#count.open(this.#connectionCost, share);
+    // The others can go on when only a share is used up.
+    if (use === undefined) return share < 1 ? new Response(null, { status: 429 }) : this.#closeAll();
+    const subscribed = this.#subscribed();
+    // Those with a subscribed app stay the longest, because nobody else can answer instead.
+    const others = this.#find((member) => member.identity.user === identity.user)
+      .sort((a, b) => Number(subscribed.includes(b)) - Number(subscribed.includes(a)));
     for (const old of others.slice(this.#connectionLimit - 1)) this.#close(old, closeCodes.old, 'too many connections');
     const { socket, response } = this.#open();
     this.#state.acceptWebSocket(socket);

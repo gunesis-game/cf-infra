@@ -5,7 +5,7 @@
  * The logs of this repository are public, so nothing here prints an email address, not even in an error.
  */
 import { pathToFileURL } from 'node:url';
-import { applicationBody, applicationDifferences, covers, domain, emails, googleProvider, host, isManagedPolicy, name, policyBody, sameRules } from './access.ts';
+import { applicationBodies, applicationDifferences, covers, domain, emails, googleProvider, host, isManagedPolicy, name, policyBody, returnAddresses, sameRules } from './access.ts';
 import type { App, Policy, Provider } from './access.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
@@ -29,16 +29,20 @@ export class CloudflareSetup {
     this.#log = log;
   }
 
-  /** @param users who may sign in, separated by commas. */
-  async run(users: string): Promise<void> {
+  /**
+   * @param users who may sign in, separated by commas.
+   * @param addresses where programs on the internet may send them back to, separated by commas. Can be empty.
+   */
+  async run(users: string, addresses: string): Promise<void> {
     const allowlist = this.#emails(users);
+    const allowed = this.#returnAddresses(addresses);
     if (allowlist.length > maxUsers) throw new Error(`ACCESS_USER_EMAILS has more than ${maxUsers} addresses, half of what is free`);
 
     for (this.#verifying of [false, true]) {
       const zone = await this.#zone();
       const google = googleProvider(await this.#list<Provider>('identity_providers')).id;
       await this.#settings(zone);
-      await this.#application(google, await this.#policy(allowlist, google));
+      await this.#applications(google, await this.#policy(allowlist, google), allowed);
     }
     this.#log('Checked: everything in Cloudflare is as it should be.');
   }
@@ -49,6 +53,14 @@ export class CloudflareSetup {
       return emails(value);
     } catch (error) {
       throw new Error(`ACCESS_USER_EMAILS: ${(error as Error).message}`);
+    }
+  }
+
+  #returnAddresses(value: string): string[] {
+    try {
+      return returnAddresses(value);
+    } catch (error) {
+      throw new Error(`ACCESS_RETURN_ADDRESSES: ${(error as Error).message}`);
     }
   }
 
@@ -84,20 +96,21 @@ export class CloudflareSetup {
     return found[0].id;
   }
 
-  async #application(google: string, policy: string): Promise<void> {
-    const body = applicationBody(google, policy);
-    const found = (await this.#list<App>('apps')).filter((app) => app.name === name || covers(app));
-    if (found.length === 0) {
-      await this.#change('POST', this.#access('apps'), body, `${host}: protected`);
-      return;
+  async #applications(google: string, policy: string, allowed: string[]): Promise<void> {
+    const bodies = applicationBodies(google, policy, allowed);
+    const found = (await this.#list<App>('apps')).filter((app) => bodies.some(({ name }) => name === app.name) || covers(app));
+    const own = bodies.map((body) => found.filter((app) => app.name === body.name && app.domain === body.domain && app.type === body.type));
+    // Before anything changes.
+    if (own.some(({ length }) => length > 1) || own.flat().length < found.length) {
+      throw new Error(`another Access application uses a name of ours or covers ${host}; review it by hand`);
     }
-    const [app] = found;
-    if (found.length > 1 || app.name !== name || app.domain !== host || app.type !== 'self_hosted') {
-      throw new Error(`another Access application uses the name ${name} or covers ${host}; review it by hand`);
+    for (const [index, body] of bodies.entries()) {
+      const [app] = own[index];
+      const wrong = app === undefined ? [] : applicationDifferences(app, body);
+      if (app === undefined) await this.#change('POST', this.#access('apps'), body, `${body.domain}: protected`);
+      else if (wrong.length === 0) this.#unchanged(`${body.domain}: protected`);
+      else await this.#change('PUT', this.#access(`apps/${app.id}`), body, `${body.domain}: corrected ${wrong.join(', ')}`);
     }
-    const wrong = applicationDifferences(app, body);
-    if (wrong.length === 0) this.#unchanged(`${host}: protected`);
-    else await this.#change('PUT', this.#access(`apps/${app.id}`), body, `${host}: corrected ${wrong.join(', ')}`);
   }
 
   /** Once everything has been set up, a change that is still needed means that Cloudflare did not do what was asked. */
@@ -145,7 +158,7 @@ function cloudflare(token: string): Call {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { CF_ACCOUNT_ID = '', CF_INFRA_TOKEN = '', ACCESS_USER_EMAILS = '' } = process.env;
+  const { CF_ACCOUNT_ID = '', CF_INFRA_TOKEN = '', ACCESS_USER_EMAILS = '', ACCESS_RETURN_ADDRESSES = '' } = process.env;
   if (!/^[a-f0-9]{32}$/.test(CF_ACCOUNT_ID) || !CF_INFRA_TOKEN) throw new Error('CF_ACCOUNT_ID and CF_INFRA_TOKEN are required');
-  await new CloudflareSetup(CF_ACCOUNT_ID, cloudflare(CF_INFRA_TOKEN), console.log).run(ACCESS_USER_EMAILS);
+  await new CloudflareSetup(CF_ACCOUNT_ID, cloudflare(CF_INFRA_TOKEN), console.log).run(ACCESS_USER_EMAILS, ACCESS_RETURN_ADDRESSES);
 }

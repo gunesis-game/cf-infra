@@ -42,13 +42,15 @@ Needed before anything can be delivered, in this order:
    | Workers Scripts: Edit | account | delivery only, not the setup |
 
 2. **Who may sign in.** The repository secret `ACCESS_USER_EMAILS`: the email addresses, separated by commas, at most 25. Never put them anywhere else, because this repository and its logs are public.
-3. **Run Setup Cloudflare.** It stops with an error if something is missing, or if the account has something in the way that it did not create. Otherwise it:
+3. **Which programs on the internet may have users sign in**, if any, to [send to a channel](docs/channel-entrance.md). The repository secret `ACCESS_RETURN_ADDRESSES`: the exact `https` addresses where each program wants users back after the sign-in, separated by commas. Its documentation says which. Programs on the user's own computer need none.
+4. **Run Setup Cloudflare.** It stops with an error if something is missing, or if the account has something in the way that it did not create. Otherwise it:
    - turns on WebSockets and HTTPS for the domain, and refuses connections older than TLS 1.2;
    - creates the Google-only policy `cf-infra-apps`;
    - protects `apps.gunesis.net` with Access, with Managed OAuth so that the launcher can sign in;
+   - protects `apps.gunesis.net/channels/*` in the same way, for [programs that send to a channel](docs/channel-entrance.md);
    - reads everything back to check it.
 
-To add or remove people, change the secret and run the workflow again.
+To add or remove people or programs, change the secret and run the workflow again.
 
 ## Develop
 

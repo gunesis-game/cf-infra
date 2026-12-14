@@ -4,7 +4,9 @@ import type { KeyObject } from 'node:crypto';
 /** Signs tokens as Cloudflare Access does, and publishes the keys. */
 export class AccessSigner {
   readonly issuer = 'https://team.cloudflareaccess.com';
-  readonly audience = 'tag-of-the-application';
+  /** The tags of the applications of the page and the channels. */
+  readonly audience = 'page';
+  readonly channels = 'channels';
   readonly #keys = new Map<string, { publicKey: KeyObject; privateKey: KeyObject }>();
   /** How often the keys were asked for. */
   asked = 0;

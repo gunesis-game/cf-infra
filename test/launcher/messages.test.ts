@@ -188,6 +188,9 @@ test('an app sends text and bytes to the hub of a channel, and gets its answer',
   });
   for (const text of ['tea ☕', '', 'cake']) assert.equal((await send(computer, text)).text, 'saved');
   assert.equal((await send(computer, 'read')).text, 'owner: tea ☕\nowner: \nowner: cake\n');
+  // A program on the internet, where someone else signed in.
+  const outside = await (await computer.page.post('notes', 'context', { user: 'ben', email: 'ben@example.test' })).json() as object;
+  assert.deepEqual(outside, { identity: { user: 'ben', email: 'ben@example.test' }, method: 'POST', url: computer.url('/notes/', 'notebook'), headers: [], body: '' });
   assert.equal((await send(computer, 'abc', 'bytes')).text, 'abc');
   assert.equal((await send(computer, '', 'bytes')).text, '');
   assert.equal((await send(computer, 'version')).headers['x-version'], 'one');

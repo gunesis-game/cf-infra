@@ -1,6 +1,6 @@
 import type { Identity } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/identity.ts';
 import type { InstalledApp } from '../installed-app.ts';
-import type { MessageAnswer } from '../message-answer.ts';
+import type { MessageAnswer } from '../../relay/message-answer.ts';
 
 /** What the launcher sends to the process of an app. `id` says which request it is about. */
 export type ToApp =
@@ -15,7 +15,7 @@ export type ToApp =
     readonly body: Uint8Array | undefined;
     readonly identity: Identity;
     /** What was sent and by which app, if this is a message from the channel of the app. */
-    readonly message?: { readonly senderApp: string; readonly state: string | Uint8Array };
+    readonly message?: { readonly senderApp: string | undefined; readonly state: string | Uint8Array };
   }
   /** What happened to the `produce` with this `id`. Without an answer and an error, nobody is subscribed. */
   | { readonly type: 'produced'; readonly id: number; readonly answer?: MessageAnswer; readonly error?: string }

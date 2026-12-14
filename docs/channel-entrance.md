@@ -1,0 +1,166 @@
+# Sending to a channel over HTTP
+
+**Status: approved by the owner on 2026-12-14, and built, in code and tests. Not online yet.** The approval is one of the exceptions in [AGENTS.md](../AGENTS.md#approved-exceptions), and what it covers is [below](#what-the-owner-decided).
+
+## The problem
+
+Only apps can send to a [channel](data-relay.md#messages-and-channels), through the WebSocket of the launcher on their computer. A program elsewhere on the internet has no launcher, but nearly every program can send an HTTP request. [Keys](data-relay.md#programs-that-use-an-app) do not help, because they work only on the same computer.
+
+## The idea
+
+Every channel gets an address: `https://apps.gunesis.net/channels/<name>`. The body of a request to it becomes a message on that channel, and the answer to the message is the answer to the request.
+
+```
+any program ──HTTPS──► Access ──► cf-infra ──WebSocket──► cf-infra-relay ◄──WebSocket──► a launcher ──► the app
+```
+
+1. A program sends a request to the address of a channel.
+2. Without a token, Access answers `401` and says where to sign in. That is standard OAuth. The user signs in with Google in a browser, and the program gets a token.
+3. The program sends the request again, with the token. Our Worker checks who signed in, opens a WebSocket to the relay, and sends the body as a message to the channel.
+4. The relay passes it on as it does now, with the identity of that user, and an app that is subscribed answers.
+5. The Worker returns that answer to the program, and closes the WebSocket.
+
+**The relay gets no second way in.** To the relay, the Worker is one more connection that sends a message. Delivery, identity, hubs and groups stay as they are, and so does how apps receive messages.
+
+**It is for HTTP, and not for a certain program or protocol.** The Worker never looks at the body. What it means is between the program and the author of the app.
+
+## Requests and answers
+
+| Request | Becomes |
+| --- | --- |
+| `POST`, with `application/json` or `text/*` | A message with text |
+| `POST`, with any other type, or none | A message with bytes |
+| Other methods | `405`, and no message |
+| With an `Origin` header | `403`. Browsers send it, and another website could use the cookies of the user |
+| More than 1 MiB | `413` |
+
+| What happened | Answer |
+| --- | --- |
+| An app answered | Its status, its body and its `content-type`. No other header, so an app cannot set cookies for our address |
+| Nobody is subscribed | `503`, at once |
+| Every subscriber failed | `502` |
+| No answer within 10 seconds, as for every message | `504`. The app may have handled it |
+| The limit of the day is reached | `429` |
+
+- Our own errors are JSON: `{ "error": "…" }`.
+- **Only the body goes along.** A message has no method, query or headers, so the app does not get those of the request. What it has to know must be in the body.
+- An answer comes whole, not in parts.
+
+## Who can use it
+
+- **The same people as now:** those on the sign-in list, with Google. There are no keys and no anonymous access.
+- **A program acts as the user who signed in.** The app gets that identity and decides what is allowed, as always. The program then holds the sign-in for up to two weeks. Access checks the list again every 15 minutes.
+- **The program must support OAuth**, with a browser for the user to sign in. One that runs without any user cannot use this.
+- **Every channel has an address.** cf-infra does not know which are meant for this, and has no setting for it. Apps already have to check what they get.
+- **The program is not an app**, so there is no `senderApp`.
+
+### An Access application of its own
+
+A token works for a whole Access application. With the present one, the token of such a program would also open the list of apps, the registry and `/relay`, where it could subscribe to a channel and get the messages of others.
+
+So `apps.gunesis.net/channels/*` gets a second application, with the same policy and provider:
+
+- Access uses the more specific application for a path.
+- The Worker accepts the token of the second one only for `/channels/`, and that of the first one only for everything else.
+- After the sign-in, Access sends the user back to an address of the program. The second application has a list of those addresses, and refuses others. Each program on the internet needs its address there. The list comes from the repository secret `ACCESS_RETURN_ADDRESSES`, as the people come from `ACCESS_USER_EMAILS`, and **Setup Cloudflare** copies it. Without that secret, it is empty. Programs on the user's own computer use a loopback address, such as `http://127.0.0.1:<port>`, which is always allowed. `http://localhost:<port>` is not.
+
+It is free: two of 50 applications. No new public host name is needed.
+
+## Cost
+
+Limits read from the Cloudflare docs on 2026-12-14. Nothing new is added: the same two Workers and the same Durable Object.
+
+One request to a hub is one Worker request, and 1.1 Durable Object requests: one for the connection, and a tenth for the message and the answer. That is **11 times as much as a message from an app**, because each HTTP request needs a connection of its own. A Worker cannot share one between requests.
+
+| Resource | Our ceiling per day | 100 HTTP requests a day | 2,000 HTTP requests a day |
+| --- | --- | --- | --- |
+| Durable Object requests | 16,100 | 110, under 1% | 2,200, 14% |
+| Worker requests | 50,000 | 100, under 1% | 2,000, 4% |
+| Durable Object duration | 6,450 GB-s | under 1 GB-s | about 20 GB-s, under 1% |
+
+100 is one person who tries it. 2,000 is ten people with 200 each.
+
+- **Waiting is free.** The relay can hibernate while an app works on its answer. If the Worker sent the relay a normal request instead, that would keep it awake, at up to 1.25 GB-s each time.
+- **The limit of the day still holds**, because the relay counts these connections and messages like all others.
+- **Programs may not use up the day of the apps.** A program can send without end. So once half of the limit of the day is used, by anyone, the relay accepts nothing more from this entrance, and apps go on. With nothing else in use, that is about 6,500 HTTP requests.
+- **Calls to the storage:** none as long as any computer is connected. If none is, nobody can answer, and such a request reads the count once and saves it twice.
+- Worker requests still have no strict limit, as for the page. Only people on the list get past Access.
+
+## Where it is
+
+| Where | What |
+| --- | --- |
+| `src/worker/channel-entrance.ts` | Makes a message of a request, and a response of the answer |
+| `src/worker/page-worker.ts` | Checks the token, for the application that the path belongs to |
+| `src/worker/relay-connector.ts` | Connects to the relay, for launchers and for requests, and says which share of the day they may use |
+| `src/relay/first-answer.ts` | Waits for the first answer, for the launcher and the Worker |
+| `src/relay/relay.ts` | Takes 20 connections per user, because every request has one while it waits. When there are more, those without a subscribed app are closed first |
+| `scripts/access.ts`, `scripts/setup-cloudflare.ts`, `src/page-platform.ts` | The second Access application. Delivery publishes nothing until it exists |
+
+`scripts/cost-admission.ts` stays the same: the Workers are uploaded with the calls that it allows already.
+
+**In the contract**, no interface changes. Since 0.9.2 it says that the root can pass on messages from other programs, and that `Context.senderApp` is then undefined, as it is for an ordinary request ([cf-infra-app#23](https://github.com/gunesis-game/cf-infra-app/issues/23)). `consume` tells the two apart. An app can't tell which program sent a message, only which user.
+
+**In apps:** nothing. An app that is on a channel gets these messages like any other.
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| Give the program a launcher | Not possible for a program that runs on computers of someone else |
+| A tunnel to each computer | Makes the computer reachable instead of the channel, and needs another program there |
+| A request to the relay instead of a WebSocket | Costs about the same, keeps the relay awake while it waits, and is a second way in |
+| A host name of its own | Works too, but needs another address, and the static files would be there as well |
+| Service tokens | They belong to nobody, and the contract needs a user |
+
+## Limits of this design
+
+- The app has to run on a computer that is on. Otherwise the answer is `503`.
+- Ten seconds, and no answers in parts. A longer limit would be a separate decision, for all messages.
+- A protocol that needs something from the headers works only if the body has it too.
+- How to take back the sign-in of one program is not documented. Removing the person from the list always works.
+
+## To find out first
+
+Checked on 2026-12-14 with the address that is online, without signing in: a `POST` below `/channels/` gets `401`, and points to a description of the sign-in for exactly that address, as the OAuth standard asks.
+
+Not documented, so this has to be tried right after the first upload:
+
+1. whether the second application has that description too, and its token is refused for the rest of `apps.gunesis.net`;
+2. whether Cloudflare lets requests through that come from a data centre instead of a person's computer.
+
+If the first fails, the host name of its own is the way out, with a new approval.
+
+## What the owner decided
+
+1. **The use:** up to 100 HTTP requests a day for the test, which is about 110 Durable Object requests and 100 Worker requests, at $0. The accepted risk is the same as for the page: Worker requests have no strict limit.
+2. **A program acts as the user who signed in to it**, and can send to every channel as that user.
+3. **This entrance closes at half of the limit of the day**, so that apps can go on.
+
+## Order of work
+
+1. Create the issue on cf-infra-app. Done on 2026-12-14.
+2. Build it, with tests that imitate Access and Cloudflare. Done on 2026-12-14.
+3. Set `ACCESS_RETURN_ADDRESSES`, if a program on the internet should be tried. Run **Setup Cloudflare**, and then **Deliver** with `publish`, each with the approval of the owner.
+4. Answer the questions above, look at the real use, and record both in [data-relay.md](data-relay.md).
+
+## Example: an AI assistant that uses MCP
+
+This is only an example of a program and a protocol. Nothing in the design is made for it.
+
+Ann wants Claude on the web to use an app on the channel `notes`. MCP is a protocol in which such assistants send JSON over HTTP.
+
+1. `https://claude.ai/api/mcp/auth_callback`, where Claude takes users back to after a sign-in, is added to the secret `ACCESS_RETURN_ADDRESSES`, and **Setup Cloudflare** is run.
+2. Ann adds `https://apps.gunesis.net/channels/notes` to Claude as a connector, and signs in with Google.
+3. Claude sends its MCP requests there. The app gets each as text, with Ann's identity, and answers with JSON.
+
+MCP also has headers, which the app does not get. The body has the same values, so the app can work without them. It cannot compare the two, which MCP asks of a server.
+
+## Sources
+
+- https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/
+- https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/
+- https://developers.cloudflare.com/durable-objects/platform/pricing/
+- https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/
+- https://developers.cloudflare.com/workers/platform/limits/
+- For the example: https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http and https://claude.com/docs/connectors/building/authentication

@@ -1,4 +1,4 @@
-import { applicationBody } from '../scripts/access.ts';
+import { applicationBodies } from '../scripts/access.ts';
 
 type File = { content: string; type: string };
 type Version = { metadata: Record<string, any>; modules: Map<string, string>; files: Map<string, File> };
@@ -13,7 +13,7 @@ export class FakeCloudflare {
   /** What the Worker of the relay was at each upload. */
   readonly relays: Omit<Version, 'files'>[] = [];
   domains: { hostname: string; service: string; enabled: boolean; previews_enabled: boolean }[] = [];
-  access: any[] = [{ id: 'a1', aud: 'tag', ...applicationBody('google', 'p1') }];
+  access: any[] = applicationBodies('google', 'p1', ['https://program.test/back']).map((body, index) => ({ id: `a${index + 1}`, aud: `tag${index + 1}`, ...body }));
   policies: object[] = [{
     id: 'p1', name: 'cf-infra-apps', decision: 'allow', include: [{ email: { email: 'a@example.test' } }], require: [{ login_method: { id: 'google' } }], exclude: [],
   }];

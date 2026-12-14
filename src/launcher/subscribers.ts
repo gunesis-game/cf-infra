@@ -4,7 +4,7 @@ import type { AppRunner } from './app-runner.ts';
 import { CollectedAnswer } from './collected-answer.ts';
 import type { ListedApp } from './listed-app.ts';
 import type { LogFile } from './log-file.ts';
-import type { MessageAnswer } from './message-answer.ts';
+import type { MessageAnswer } from '../relay/message-answer.ts';
 import type { RelayConnection } from './relay-connection.ts';
 
 /** The apps here that are subscribed to their channel, from when a user opens one until the launcher stops or the app is gone. */

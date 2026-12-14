@@ -168,18 +168,20 @@ test('ends connections that are too old, too many or send too much', async (t) =
   }
 
   const many: Peer[] = [];
-  for (let count = 0; count < 6; count++) {
+  for (let count = 0; count < 21; count++) {
     t.mock.timers.tick(1);
     many.push(await Peer.connect(relay, 'many'));
+    // The oldest, which is the only one where an app is subscribed.
+    if (count === 0) await many[0].subscribe('l9', { ...hub, name: 'other' });
   }
-  assert.deepEqual(many.map(({ socket }) => socket.code), [closeCodes.old, ...Array(5).fill(undefined)]);
+  assert.deepEqual(many.map(({ socket }) => socket.code), [undefined, closeCodes.old, ...Array(19).fill(undefined)]);
 
   t.mock.timers.tick(60 * 60 * 1000);
-  await many[5].send('notes');
-  assert.equal(many[5].socket.code, undefined);
+  await many[20].send('notes');
+  assert.equal(many[20].socket.code, undefined);
   t.mock.timers.tick(1);
-  await many[5].send('notes');
-  assert.equal(many[5].socket.code, closeCodes.old);
+  await many[20].send('notes');
+  assert.equal(many[20].socket.code, closeCodes.old);
   // One that only listens gets nothing more, and excludes nobody.
   notebook.socket.sent.length = 0;
   const late = await Peer.connect(relay);
@@ -193,5 +195,6 @@ test('the Worker of the relay can be packed, without a Cloudflare module', () =>
   const { main, modules } = new WorkerPacker(join(import.meta.dirname, '../src')).pack('relay');
   assert.equal(main, 'main.js');
   assert.ok(modules.has('relay.js'));
-  assert.ok(![...modules.keys()].some((name) => name.includes('page-worker')));
+  // Nothing of the launcher or the other Worker, and no files with only types.
+  assert.ok(![...modules.keys()].some((name) => /page-worker|first-answer|sent-message/.test(name)));
 });

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { AnswerHead } from '../relay/answer-head.ts';
+import { FirstAnswer } from '../relay/first-answer.ts';
+import type { MessageAnswer } from '../relay/message-answer.ts';
 import type { ReceivedMessage } from '../relay/received-message.ts';
 import { RelayFrames } from '../relay/relay-frames.ts';
 import type { SentMessage } from '../relay/sent-message.ts';
 import type { LogFile } from './log-file.ts';
-import type { MessageAnswer } from './message-answer.ts';
 import type { SignIn } from './sign-in.ts';
 import type { Subscribers } from './subscribers.ts';
 
@@ -40,8 +41,8 @@ export class RelayConnection {
   /** No attempt to connect comes before `next`. Every attempt can cost a request, so the pause doubles if they come soon after each other. */
   #attempt = { next: -Infinity, pause: 0 };
 
-  /** The messages of apps here that have no answer yet, and how many computers can still give one, as soon as the relay said so. */
-  readonly #waiting = new Map<number, PromiseWithResolvers<MessageAnswer | undefined> & { left?: number }>();
+  /** The messages of apps here that have no answer yet. */
+  readonly #waiting = new Map<number, FirstAnswer>();
   #count = 0;
   /** Whether the relay thinks that something is subscribed here. */
   #told = false;
@@ -65,7 +66,7 @@ export class RelayConnection {
    */
   async send(channel: string, senderApp: string, state: string | Uint8Array): Promise<MessageAnswer | undefined> {
     const id = ++this.#count;
-    const answer = Promise.withResolvers<MessageAnswer | undefined>();
+    const answer = new FirstAnswer();
     let late: NodeJS.Timeout | undefined;
     try {
       const body = typeof state === 'string' ? new TextEncoder().encode(state) : state;
@@ -74,7 +75,7 @@ export class RelayConnection {
       this.#sent = Date.now();
       const socket = await this.#open();
       this.#waiting.set(id, answer);
-      late = setTimeout(() => answer.reject(new Error('it took too long')), this.#answerLimit);
+      late = setTimeout(() => answer.fail(new Error('it took too long')), this.#answerLimit);
       const message: SentMessage = { id, channel, senderApp, text: typeof state === 'string' };
       this.#expect(socket, this.#frames.encode(message, body));
       return await answer.promise;
@@ -101,7 +102,7 @@ export class RelayConnection {
     if (socket === undefined) return;
     // Otherwise the relay may not notice, and others wait for an answer.
     socket.close();
-    for (const answer of this.#waiting.values()) answer.reject(new Error('the connection ended'));
+    for (const answer of this.#waiting.values()) answer.fail(new Error('the connection ended'));
     void this.#check();
   }
 
@@ -186,15 +187,7 @@ export class RelayConnection {
     const { head, body } = this.#frames.decode(message)!;
     if (head.refused !== undefined) return this.#subscribers?.refuse(head.refused as string[]);
     if (head.channel !== undefined) return void this.#answer(head as unknown as ReceivedMessage, body);
-    const waiting = this.#waiting.get(head.id as number);
-    if (waiting === undefined) return;
-    const { answer } = head as unknown as AnswerHead;
-    // The first answer wins. The relay says how many computers got the message before any of them can answer.
-    if (answer) return waiting.resolve({ ...answer, body });
-    waiting.left = answer === null ? waiting.left! - 1 : head.subscribers as number;
-    if (waiting.left > 0) return;
-    if (answer === null) waiting.reject(new Error('every subscriber failed or stopped'));
-    else waiting.resolve(undefined);
+    this.#waiting.get(head.id as number)?.receive(head, body);
   }
 
   async #answer(message: ReceivedMessage, body: Uint8Array): Promise<void> {

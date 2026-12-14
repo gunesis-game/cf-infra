@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
-import { applicationBody, applicationDifferences, covers, googleProvider, host, isManagedPolicy, name as accessName } from '../scripts/access.ts';
+import { applicationBodies, applicationDifferences, channelsName, covers, googleProvider, host, isManagedPolicy, isReturnAddress, name as accessName } from '../scripts/access.ts';
 import type { App } from '../scripts/access.ts';
 import type { CloudflareApi } from './cloudflare-api.ts';
 import type { PublishedPage } from './published-page.ts';
@@ -107,25 +107,29 @@ export class PagePlatform {
     return (await this.#variables())[this.#memory];
   }
 
-  /** Whether the Worker checks tokens for the right application. */
-  async #knows({ ISSUER, AUDIENCE }: Record<string, string>): Promise<boolean> {
+  /** Whether the Worker checks tokens for the right applications. */
+  async #knows(access: Record<string, string>): Promise<boolean> {
     const current = await this.#variables();
-    return current.ISSUER === ISSUER && current.AUDIENCE === AUDIENCE;
+    return Object.entries(access).every(([name, value]) => current[name] === value);
   }
 
   /** What the Worker needs to check a token. Fails unless Access protects the address as the Setup Cloudflare workflow left it. */
-  async #access(): Promise<{ ISSUER: string; AUDIENCE: string }> {
+  async #access(): Promise<Record<string, string>> {
     const google = googleProvider(await this.#api.list('/access/identity_providers', 100)).id;
     const policies = (await this.#api.list('/access/policies', 100)).filter(({ name }) => name === accessName);
-    const apps = (await this.#api.list('/access/apps', 100) as App[]).filter((app) => app.name === accessName || covers(app));
-    const [policy, app] = [policies[0], apps[0]];
+    const policy = policies[0];
+    const apps = (await this.#api.list('/access/apps', 100) as App[]).filter((app) => [accessName, channelsName].includes(app.name) || covers(app));
+    // Like the email addresses, only the setup knows which ones there should be.
+    const addresses: string[] = (apps.find(({ name }) => name === channelsName) as any)?.oauth_configuration?.dynamic_client_registration?.allowed_uris ?? [];
+    const bodies = applicationBodies(google, policy?.id, addresses);
+    const [page, channels] = bodies.map((body) => apps.find((app) => app.name === body.name && applicationDifferences(app, body).length === 0));
     const { auth_domain: team } = await this.#api.call('GET', '/access/organizations');
     const right = policies.length === 1 && isManagedPolicy(policy, google)
-      && apps.length === 1 && applicationDifferences(app, applicationBody(google, policy.id)).length === 0;
-    if (!right || !app.aud || !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(team)) {
+      && apps.length === bodies.length && addresses.every(isReturnAddress);
+    if (!right || !page?.aud || !channels?.aud || !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(team)) {
       throw new Error(`Access does not protect ${host} as it should; run the Setup Cloudflare workflow`);
     }
-    return { ISSUER: `https://${team}`, AUDIENCE: app.aud };
+    return { ISSUER: `https://${team}`, AUDIENCE: page.aud, CHANNELS_AUDIENCE: channels.aud };
   }
 
   /** Returns the token with which the files are attached to the Worker. Cloudflare only asks for files that it does not have. */

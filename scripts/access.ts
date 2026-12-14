@@ -9,17 +9,18 @@ export type App = { id: string; name: string; aud?: string; domain?: string; sel
 
 /** Everything has an address under this domain. */
 export const domain = 'gunesis.net';
-/** For the page and the relay. */
+/** For the page, the relay and the channels. */
 export const host = `apps.${domain}`;
-/** The name of both the policy and the application. */
+/** The name of both the policy and the application of the page. */
 export const name = 'cf-infra-apps';
+export const channelsName = 'cf-infra-channels';
 
-/** Lets the launcher sign in from a user's computer. Access checks the policy again every 15 minutes, and Google after two weeks. */
-const oauth = {
+/** Lets programs sign in that are not browsers. Access checks the policy again every 15 minutes, and Google after two weeks. */
+const oauth = (allowed: string[]) => ({
   enabled: true,
-  dynamic_client_registration: { enabled: true, allow_any_on_localhost: false, allow_any_on_loopback: true, allowed_uris: [] },
+  dynamic_client_registration: { enabled: true, allow_any_on_localhost: false, allow_any_on_loopback: true, allowed_uris: allowed },
   grant: { access_token_lifetime: '15m', session_duration: '336h' },
-};
+});
 
 /** Never says which address is wrong: the logs of this repository are public. */
 export function emails(input: string): string[] {
@@ -28,6 +29,21 @@ export function emails(input: string): string[] {
     throw new Error('expected one or more complete email addresses, separated by commas');
   }
   return list;
+}
+
+/**
+ * Where Access may send a user back to after signing in to a program on the internet. The list can be empty, because
+ * programs on the user's own computer need no address. Never says which one is wrong, like `emails`.
+ */
+export function returnAddresses(input: string): string[] {
+  const list = input.trim() ? [...new Set(input.split(',').map((address) => address.trim()))].sort() : [];
+  if (!list.every(isReturnAddress)) throw new Error('expected complete https addresses without wildcards, separated by commas');
+  return list;
+}
+
+/** Only one exact address, because Access takes a star for everything below it. */
+export function isReturnAddress(address: string): boolean {
+  return /^https:\/\/[^\s*@#,\\]+$/.test(address) && URL.canParse(address);
 }
 
 export function googleProvider(providers: Provider[]): Provider {
@@ -61,18 +77,22 @@ export function isManagedPolicy(policy: Policy, googleId: string): boolean {
     && Array.isArray(policy.exclude) && policy.exclude.length === 0;
 }
 
-/** The application in front of our address. */
-export function applicationBody(googleId: string, policyId: string) {
-  return {
+/**
+ * The applications in front of our address, for the same people. Access uses the second one for the channels, because
+ * its path is more specific. A program that signs in there cannot use its token for anything else.
+ */
+export function applicationBodies(googleId: string, policyId: string, returnAddresses: string[]) {
+  const application = (name: string, address: string, allowed: string[]) => ({
     name,
     type: 'self_hosted',
-    domain: host,
-    destinations: [{ type: 'public', uri: host }],
+    domain: address,
+    destinations: [{ type: 'public', uri: address }],
     allowed_idps: [googleId],
     auto_redirect_to_identity: true,
     policies: [{ id: policyId, precedence: 1 }],
-    oauth_configuration: oauth,
-  };
+    oauth_configuration: oauth(allowed),
+  });
+  return [application(name, host, []), application(channelsName, `${host}/channels/*`, returnAddresses)] as const;
 }
 
 /** Whether an application covers any part of our address, also through a path or a wildcard. */
@@ -87,7 +107,7 @@ export function covers(app: App): boolean {
 }
 
 /** What is different from how the application should be. */
-export function applicationDifferences(app: App, { policies, destinations, ...plain }: ReturnType<typeof applicationBody>): string[] {
+export function applicationDifferences(app: App, { policies, destinations, ...plain }: ReturnType<typeof applicationBodies>[number]): string[] {
   const wrong = Object.entries(plain).filter(([key, value]) => !contains(app[key], value)).map(([key]) => key);
   if (!isDeepStrictEqual((app.policies as { id: string }[] | undefined)?.map(({ id }) => id), policies.map(({ id }) => id))) wrong.push('policies');
   // Overrides could make a path public.

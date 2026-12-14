@@ -2,9 +2,14 @@ import { DailyCount } from '../src/relay/daily-count.ts';
 import { Relay } from '../src/relay/relay.ts';
 import type { RelaySocket } from '../src/relay/relay-socket.ts';
 import type { RelayState } from '../src/relay/relay-state.ts';
+import type { AccessTokens } from '../src/worker/access-tokens.ts';
+import { ChannelEntrance } from '../src/worker/channel-entrance.ts';
+import { PageWorker } from '../src/worker/page-worker.ts';
+import { RelayConnector } from '../src/worker/relay-connector.ts';
 import type { RelayNamespace } from '../src/worker/relay-namespace.ts';
 import { FakeSocket } from './fake-socket.ts';
 import { FakeStorage } from './fake-storage.ts';
+import { FakeWebSocket } from './fake-web-socket.ts';
 
 /** Runs the relay as Cloudflare does when it sleeps after every message: each event gets a new object, and only the connections stay. */
 export class FakeRelay implements RelayNamespace, RelayState {
@@ -14,6 +19,11 @@ export class FakeRelay implements RelayNamespace, RelayState {
   limit = Infinity;
   readonly storage = { kv: new FakeStorage() };
   readonly #sockets: RelaySocket[] = [];
+
+  /** Our real Worker, in front of this relay. */
+  worker(tokens: AccessTokens): PageWorker {
+    return new PageWorker(tokens, { page: 'page', channels: 'channels' }, new RelayConnector(this, 1), new ChannelEntrance(new RelayConnector(this, 0.5)));
+  }
 
   acceptWebSocket(socket: RelaySocket): void {
     this.#sockets.push(socket);
@@ -51,7 +61,7 @@ export class FakeRelay implements RelayNamespace, RelayState {
     return new Relay(this, () => {
       const socket = new FakeSocket();
       // Node.js does not make a response with this status.
-      return { socket, response: { status: 101, socket } as unknown as Response };
+      return { socket, response: { status: 101, socket, webSocket: new FakeWebSocket(this, socket) } as unknown as Response };
     }, new DailyCount(this, this.limit));
   }
 }

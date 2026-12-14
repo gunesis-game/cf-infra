@@ -6,7 +6,6 @@ import type { Identity } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/i
  */
 export class AccessTokens {
   readonly #issuer: string;
-  readonly #audience: string;
   readonly #fetch: (url: string) => Promise<Response>;
   /** Access replaces its keys every few weeks, and a key can be withdrawn. */
   readonly #keepKeys = 60 * 60 * 1000;
@@ -15,14 +14,13 @@ export class AccessTokens {
   #keys = new Map<string, CryptoKey>();
   #asked = -Infinity;
 
-  constructor(issuer: string, audience: string, fetcher: (url: string) => Promise<Response>) {
+  constructor(issuer: string, fetcher: (url: string) => Promise<Response>) {
     this.#issuer = issuer;
-    this.#audience = audience;
     this.#fetch = fetcher;
   }
 
-  /** Undefined if the token does not prove who the user is. Throws an error if the keys cannot be read now. */
-  async identity(token: string): Promise<Identity | undefined> {
+  /** `audience` is the tag of the Access application that the token must be for. Undefined if the token does not prove who the user is. Throws an error if the keys cannot be read now. */
+  async identity(token: string, audience: string): Promise<Identity | undefined> {
     const [head, body, signature, ...rest] = token.split('.');
     const [header, claims] = [this.#json(head), this.#json(body)];
     const signed = this.#bytes(signature);
@@ -34,7 +32,7 @@ export class AccessTokens {
     if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signed, new TextEncoder().encode(`${head}.${body}`))) return undefined;
     const now = Date.now() / 1000;
     const { iss, aud, exp, nbf, type, sub: user, email } = claims;
-    if (iss !== this.#issuer || type !== 'app' || !Array.isArray(aud) || !aud.includes(this.#audience)) return undefined;
+    if (iss !== this.#issuer || type !== 'app' || !Array.isArray(aud) || !aud.includes(audience)) return undefined;
     if (typeof exp !== 'number' || exp <= now || (nbf !== undefined && !(typeof nbf === 'number' && nbf <= now))) return undefined;
     // A service token has no user or email, which the contract's Identity requires.
     if (typeof user !== 'string' || typeof email !== 'string' || !user || !email) return undefined;

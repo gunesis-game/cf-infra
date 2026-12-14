@@ -22,13 +22,13 @@ export class DailyCount {
 
   /**
    * Returns what a new connection starts with, or undefined if the day has no room for it. Also if the storage does
-   * not work, because then nobody knows.
+   * not work, because then nobody knows. `share` is the part of the day that this connection may use up.
    */
-  open(amount: number): DayUse | undefined {
+  open(amount: number, share = 1): DayUse | undefined {
     try {
       const alone = this.#open().length === 0;
       const before = alone ? this.#kept() : this.#total();
-      if (before + amount > this.#limit) return undefined;
+      if (before + amount > this.#limit * share) return undefined;
       // This stays in the storage, so a relay that restarts without closing its connections loses only what came later.
       if (alone) this.#keep(before + amount);
       return { day: this.#today(), used: alone ? before + amount : amount };

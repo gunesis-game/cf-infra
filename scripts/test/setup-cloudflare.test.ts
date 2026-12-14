@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emails, googleProvider } from '../access.ts';
+import { emails, googleProvider, returnAddresses } from '../access.ts';
 import { CloudflareSetup } from '../setup-cloudflare.ts';
 
 /** An in-memory account with the domain and the Google provider, and nothing else. */
@@ -30,9 +30,9 @@ class Account {
     return method === 'GET' ? structuredClone(items) : items.at(-1);
   }
 
-  run(users = 'ann@example.com, Bob@example.com'): Promise<void> {
+  run(users = 'ann@example.com, Bob@example.com', addresses = ''): Promise<void> {
     this.changes.length = 0;
-    return new CloudflareSetup('acc', this.call.bind(this), (line) => this.log.push(line)).run(users);
+    return new CloudflareSetup('acc', this.call.bind(this), (line) => this.log.push(line)).run(users, addresses);
   }
 }
 
@@ -52,6 +52,7 @@ test('sets up an empty account, and changes nothing the second time', async () =
   ]);
   assert.deepEqual(account.apps.map((app) => [app.name, app.domain, app.allowed_idps, app.policies, app.oauth_configuration.enabled]), [
     ['cf-infra-apps', 'apps.gunesis.net', ['g'], [{ id: 'policies1', precedence: 1 }], true],
+    ['cf-infra-channels', 'apps.gunesis.net/channels/*', ['g'], [{ id: 'policies1', precedence: 1 }], true],
   ]);
   await account.run();
   assert.deepEqual(account.changes, []);
@@ -65,6 +66,24 @@ test('adds and removes people when the list changes', async () => {
   assert.deepEqual(account.policies[0].include, [{ email: { email: 'carol@example.com' } }]);
 });
 
+test('takes the return addresses of programs only for the channels', async () => {
+  const account = new Account();
+  const allowed = () => account.apps.map((app) => app.oauth_configuration.dynamic_client_registration.allowed_uris);
+  await account.run();
+  assert.deepEqual(allowed(), [[], []]);
+  await account.run(undefined, 'https://b.test/back, https://a.test/back');
+  assert.deepEqual(account.changes, ['PUT /accounts/acc/access/apps/apps2']);
+  assert.deepEqual(allowed(), [[], ['https://a.test/back', 'https://b.test/back']]);
+  await account.run();
+  assert.deepEqual(allowed(), [[], []]);
+  assert.doesNotMatch(account.log.join('\n'), /\.test/);
+  for (const wrong of ['http://a.test/back', 'https://a.test/*', 'https://*.test/', 'https://u@a.test/', 'https://', 'a.test', 'https://a.test/back,', 'https://a.test/ b']) {
+    assert.throws(() => returnAddresses(wrong), undefined, wrong);
+    await assert.rejects(account.run(undefined, wrong), (error: Error) => /^ACCESS_RETURN_ADDRESSES/.test(error.message) && !error.message.includes(wrong));
+    assert.deepEqual(account.changes, []);
+  }
+});
+
 test('corrects its own application', async () => {
   for (const [change, field] of [
     [{ allowed_idps: [] }, 'allowed_idps'],
@@ -72,17 +91,19 @@ test('corrects its own application', async () => {
     [{ oauth_configuration: { enabled: false } }, 'oauth_configuration'],
     [{ destinations: [{ type: 'public', uri: 'apps.gunesis.net', overrides: [{ path: '/open' }] }] }, 'destinations'],
   ] as const) {
-    const account = new Account();
-    await account.run();
-    Object.assign(account.apps[0], change);
-    await account.run();
-    assert.deepEqual(account.changes, ['PUT /accounts/acc/access/apps/apps1'], field);
-    assert.ok(account.log.includes(`Changed  apps.gunesis.net: corrected ${field}`));
+    for (const [index, address] of ['apps.gunesis.net', 'apps.gunesis.net/channels/*'].entries()) {
+      const account = new Account();
+      await account.run();
+      Object.assign(account.apps[index], change);
+      await account.run();
+      assert.deepEqual(account.changes, [`PUT /accounts/acc/access/apps/apps${index + 1}`], field);
+      assert.ok(account.log.includes(`Changed  ${address}: corrected ${field}`));
+    }
   }
 });
 
 test('refuses what it did not create', async () => {
-  for (const address of ['apps.gunesis.net', 'apps.gunesis.net/open', '*.gunesis.net', '*.net']) {
+  for (const address of ['apps.gunesis.net', 'apps.gunesis.net/open', 'apps.gunesis.net/channels/*', '*.gunesis.net', '*.net']) {
     const account = new Account();
     account.apps.push({ id: 'x', name: 'other', type: 'self_hosted', domain: address });
     await assert.rejects(account.run(), /another Access application/, address);
@@ -122,6 +143,6 @@ test('never shows an email address', async () => {
   const account = new Account();
   await account.run();
   await account.run('carol@example.com');
-  assert.doesNotMatch(account.log.join('\n'), /@|carol|ann|bob/i);
+  assert.doesNotMatch(account.log.join('\n'), /@|\b(carol|ann|bob)\b/i);
   await assert.rejects(account.run('carol@example.com, wrong'), (error: Error) => !/carol|wrong/.test(error.message));
 });

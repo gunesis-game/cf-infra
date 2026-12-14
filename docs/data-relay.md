@@ -1,6 +1,6 @@
 # Running apps on users' computers, and the messages between them
 
-**Status: approved by the owner on 2026-12-13, built, and online, except for what [order of work](#order-of-work) says about channels.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. Nobody has published an app yet that sends messages or is on a channel, so with the real Cloudflare, no message of an app has gone through the relay. The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, built, and online.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. Nobody has published an app yet that sends messages or is on a channel, so with the real Cloudflare, no message of an app has gone through the relay. The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -133,7 +133,7 @@ Our workflow publishes a registry and a project, and pnpm installs that:
 - Each app runs in a process of its own, which starts with the first request and starts again if the app stops it. The launcher has the local web server and the token, and only passes requests and answers to the app.
 - **Address:** `http://<app>.localhost:<port>` followed by the declared path. The port is the same on every computer, because the contract says that `Mount` is decided at delivery and is the same for every instance. The port is also what makes sure that only one launcher runs: a second one cannot get it, asks the first to open the apps, and stops. If another program uses the port, the launcher says so and stops.
 - The server listens on this computer only, at `127.0.0.1` and `::1`. Browsers can try the second one first, so nobody else may have it. It refuses requests with another `Host`, and requests without a secret cookie that the launcher gives the user's browser. Otherwise other websites, and other users of the same computer, could use the apps as Ann. The app does not see the cookie. Every app has a cookie of its own, which ends when the launcher stops. Browsers also say which site makes a request, and the launcher refuses those that another site makes, so one app cannot use another.
-- **Programs that are not browsers** use an app [with a key](#programs-that-use-an-app).
+- **Programs that are not browsers** use an app on the same computer [with a key](#programs-that-use-an-app). From elsewhere, they send to its channel [over HTTP](channel-entrance.md).
 - A request of more than 16 MiB gets `413`. An answer can have any size, and goes to the browser while the app makes it.
 - **Every app runs through the same code.** `src/launcher/app-runner.ts` has the processes, and `src/launcher/app/app-starter.ts` gives the constructor what it takes. Nothing there depends on which app it is.
 - **At most one process of an app runs on a computer.** A new version starts after the earlier one has ended, which can finish its answers first, for at most a minute. Requests wait for that.
@@ -160,11 +160,11 @@ Anything on the computer that sends HTTP requests can use an app, such as a scri
 a launcher ◄──WebSocket──► cf-infra (checks the sign-in) ◄──► cf-infra-relay
 ```
 
-- **One address**, `apps.gunesis.net`, with one Access application, for the page and every launcher.
+- **One address**, `apps.gunesis.net`, for the page and every launcher. Its Access application covers everything there except the [addresses of the channels](channel-entrance.md), which have their own.
 - **All connections are alike.** Every computer has one WebSocket, shared by all its apps. Messages and answers go over it in both directions. There are no roles, and no code for one kind of computer only.
 - **The relay only needs to know which channels are subscribed on which computer.** A message goes to each of those, and an answer to the connection that sent the message.
 - **Two Workers** replace one Worker per app, which would be empty now that apps run on users' computers:
-  - `cf-infra` has the static files and checks who signed in. It is the only one with addresses.
+  - `cf-infra` has the static files, checks who signed in, and passes on [what programs send over HTTP](channel-entrance.md). It is the only one with addresses.
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
 - **In the launcher**, `src/launcher/relay-connection.ts` is the one class with the one WebSocket. `src/launcher/subscribers.ts` has the apps here that are subscribed, and gives them the messages that come in.
 - **Not server-sent events (SSE).** They only go from Cloudflare to the device, so every action would need a request of its own. A Worker cannot pass that on through the connection of another request, so each action would be a whole Durable Object request instead of a twentieth per message: about 34% of our ceiling instead of 4%, and at most about 15,000 actions a day.
@@ -173,7 +173,7 @@ a launcher ◄──WebSocket──► cf-infra (checks the sign-in) ◄──�
 - **Who sent a message** is the user who is signed in where the sending app runs. The relay takes that from what our Worker verified, never from the message. So an app that gets a message cannot send on as whoever sent that one. The name of the sending app comes from the launcher there, and a changed launcher could name another one, so it is information and not proof.
 - It refuses messages over 16 MiB, half of what Cloudflare accepts. The launcher refuses messages and answers over 15 MiB, because the rest comes on top. The relay has 128 MB of memory, and it was not tried whether a message of that size to a group on many computers fits in it.
 - It closes a connection older than one hour at its next message, so that Access checks the user again. The launcher connects again after 50 minutes, when nobody waits for an answer. Apps that are subscribed there get no messages for that moment.
-- Limits: 2,000 messages per connection, without answers, five connections per user, and 2,000 messages an hour for all apps of one launcher.
+- Limits: 2,000 messages per connection, without answers, 20 connections per user, and 2,000 messages an hour for all apps of one launcher.
 - **Not for websites.** Any website can open a WebSocket with the cookies of a user who is signed in. Browsers then say which site it is, in the `Origin` header, and the Worker refuses every connection that has one. The launcher sends none.
 - A launcher that has to stay connected finds out with a message every minute whether its connection still works. The relay answers that itself. Cloudflare could do it without waking the relay, but then the count would miss those messages. It then connects again at once. If that fails, it tries again with the next message, and less often while it keeps failing, up to every five minutes or so.
 
@@ -326,8 +326,9 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare, and online since the same day. One computer stayed connected then, to [measure](#measured) that the relay hibernates.
 7. Let delivery accept every app that complies. Approved by the owner and done on 2026-12-13.
 8. Let [programs use an app](#programs-that-use-an-app) with a key. Done on 2026-12-14, tested, and online since the same day. Not yet tried with the first published app, `agent-nav-mcp`, which is for such programs.
-9. Move to contract 0.9.1: [messages and channels](#messages-and-channels) instead of requests for data. Done on 2026-12-14, in code and tests. Not online yet. Its `check` refuses apps that were configured with an older version, so `agent-nav-mcp` has to be published again with the new one first.
-10. Try a hub and an app that sends to it with the real relay, also from a second computer. Nobody has published one yet.
+9. Move to contract 0.9.1: [messages and channels](#messages-and-channels) instead of requests for data. Done on 2026-12-14, in code and tests. Online since the same day, with `agent-nav-mcp` 0.2.1, which was made for it.
+10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, in code and tests. Not online yet.
+11. Try a hub and an app that sends to it with the real relay, also from a second computer. Nobody has published one yet.
 
 ## Sources
 

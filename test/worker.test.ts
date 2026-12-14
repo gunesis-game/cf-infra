@@ -15,7 +15,7 @@ async function start(t: TestContext) {
   const { main, modules } = new WorkerPacker(join(import.meta.dirname, '../src')).pack();
   const dir = new Fixtures(t).dir({ 'package.json': '{"type":"module"}', ...Object.fromEntries(modules) });
   const worker = (await import(pathToFileURL(join(dir, main)).href)).default;
-  const env = { ISSUER: signer.issuer, AUDIENCE: signer.audience, PUBLISHED: '{}' };
+  const env = { ISSUER: signer.issuer, AUDIENCE: signer.audience, CHANNELS_AUDIENCE: signer.channels, PUBLISHED: '{}' };
   const ask = (token: string | undefined, path = '/identity', method = 'GET'): Promise<Response> =>
     worker.fetch(new Request(`https://apps.test${path}`, { method, headers: token === undefined ? {} : { 'cf-access-jwt-assertion': token } }), env);
   return { signer, ask, worker, env };
@@ -51,7 +51,7 @@ test('connects a launcher to the relay, and nobody else', async (t) => {
   assert.equal(asked.length, 0);
   assert.equal(await open('/relay', token), 200);
   assert.deepEqual(asked.map(({ url }) => new URL(url).pathname), ['/relay']);
-  assert.deepEqual(Object.fromEntries(asked[0].headers), { upgrade: 'websocket', 'x-identity': encodeURIComponent('{"user":"u1","email":"ann@example.test"}') });
+  assert.deepEqual(Object.fromEntries(asked[0].headers), { upgrade: 'websocket', 'x-share': '1', 'x-identity': encodeURIComponent('{"user":"u1","email":"ann@example.test"}') });
 });
 
 test('refuses every token that Access did not make for this address', async (t) => {
@@ -72,6 +72,7 @@ test('refuses every token that Access did not make for this address', async (t) 
     'another algorithm': `${hmac}.${createHmac('sha256', 'k1').update(hmac).digest('base64url')}`,
     'signed by someone else': new AccessSigner().token(),
     'another application': signer.token({ aud: ['other'] }),
+    'the application of the channels': signer.token({ aud: [signer.channels] }),
     'an application as text': signer.token({ aud: signer.audience }),
     'another organisation': signer.token({ iss: 'https://other.cloudflareaccess.com' }),
     'a token for the whole organisation': signer.token({ type: 'org' }),

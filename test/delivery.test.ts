@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { applicationBodies } from '../scripts/access.ts';
 import { assertLiveAdmission } from '../scripts/cost-admission.ts';
 import { CloudflareApi } from '../src/cloudflare-api.ts';
 import { Report } from '../src/report.ts';
@@ -30,7 +31,7 @@ test('publishes the page with a compliant app, and does nothing the second time'
 
   const { metadata, modules, files: page } = cloudflare.latest;
   assert.ok(modules.has(metadata.main_module));
-  assert.deepEqual(metadata.bindings.slice(0, 2).map(({ name, text }) => [name, text]), [['ISSUER', 'https://team.cloudflareaccess.com'], ['AUDIENCE', 'tag']]);
+  assert.deepEqual(metadata.bindings.slice(0, 3).map(({ name, text }) => [name, text]), [['ISSUER', 'https://team.cloudflareaccess.com'], ['AUDIENCE', 'tag1'], ['CHANNELS_AUDIENCE', 'tag2']]);
   assert.equal(page.get('/npm/@gunesis-game/demo.tgz')!.content, '@gunesis-game/demo');
   assert.match(metadata.assets.config._headers, /^\/\n  Cache-Control: .*no-transform\n/);
   assert.match(page.get('/index.html')!.type, /^text\/html/);
@@ -127,15 +128,18 @@ test('changes nothing in a dry run', async (t) => {
 test('uploads nothing unless Access protects the address exactly as set up', async (t) => {
   const delivery = new DeliveryRun(t);
   const { cloudflare } = delivery;
-  const [policy, app] = [cloudflare.policies[0], cloudflare.access[0]];
+  const [policy, [app, channels]] = [cloudflare.policies[0], cloudflare.access];
   for (const policies of [[], [{ ...policy, decision: 'bypass' }], [{ ...policy, include: [{ everyone: {} }] }], [{ ...policy, require: [] }]]) {
     cloudflare.policies = policies;
     assert.match((await delivery.run()).at(-1)!.details[0], /Access does not protect apps\.gunesis\.net/);
   }
   cloudflare.policies = [policy];
   for (const access of [
-    [], [{ ...app, allowed_idps: [] }], [{ ...app, policies: [{ id: 'other' }] }], [{ ...app, aud: undefined }], [{ ...app, domain: 'other.gunesis.net' }],
-    [app, { id: 'a2', name: 'other', domain: 'apps.gunesis.net/public' }], [app, { id: 'a2', name: 'other', domain: '*.gunesis.net' }],
+    [], [app], [channels], [app, { ...channels, name: 'other' }], [app, { ...channels, oauth_configuration: app.oauth_configuration, policies: [] }], [app, channels, channels],
+    ...[{ allowed_idps: [] }, { policies: [{ id: 'other' }] }, { aud: undefined }, { domain: 'other.gunesis.net' }].flatMap((wrong) => [[{ ...app, ...wrong }, channels], [app, { ...channels, ...wrong }]]),
+    ...['https://program.test/*', 'http://program.test/back'].map((address) => [app, { ...channels, ...applicationBodies('google', 'p1', [address])[1] }]),
+    [{ ...app, oauth_configuration: channels.oauth_configuration }, channels],
+    [app, channels, { id: 'a3', name: 'other', domain: 'apps.gunesis.net/public' }], [app, channels, { id: 'a3', name: 'other', domain: '*.gunesis.net' }],
   ]) {
     cloudflare.access = access;
     assert.match((await delivery.run()).at(-1)!.details[0], /Access does not protect apps\.gunesis\.net/);
@@ -146,9 +150,11 @@ test('uploads nothing unless Access protects the address exactly as set up', asy
 test('uploads the Worker again for a new Access application', async (t) => {
   const delivery = new DeliveryRun(t);
   await delivery.run();
-  delivery.cloudflare.access[0].aud = 'new tag';
-  assert.equal((await delivery.statuses()).at(-1), 'page: published');
-  assert.equal(delivery.cloudflare.latest.metadata.bindings[1].text, 'new tag');
+  for (const index of [0, 1]) {
+    delivery.cloudflare.access[index].aud = 'new tag';
+    assert.equal((await delivery.statuses()).at(-1), 'page: published');
+    assert.equal(delivery.cloudflare.latest.metadata.bindings[index + 1].text, 'new tag');
+  }
 });
 
 test('closes other addresses of the Worker, and stops at one that it cannot judge', async (t) => {

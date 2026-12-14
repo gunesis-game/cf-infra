@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { closeCodes } from '../src/relay/close-codes.ts';
 import { RelayFrames } from '../src/relay/relay-frames.ts';
-import { PageWorker } from '../src/worker/page-worker.ts';
+import type { PageWorker } from '../src/worker/page-worker.ts';
 import type { AccessTokens } from '../src/worker/access-tokens.ts';
 import { FakeRelay } from './fake-relay.ts';
 import type { FakeSocket } from './fake-socket.ts';
@@ -13,7 +13,7 @@ let users = 0;
 const connect = async (relay: FakeRelay): Promise<{ status: number; socket: FakeSocket }> =>
   await worker(relay).fetch(new Request('https://apps.test/relay', { headers: { upgrade: 'websocket', 'cf-access-jwt-assertion': 'x' } })) as unknown as { status: number; socket: FakeSocket };
 /** Another user each time, with a Worker that asks the relay each time. */
-const worker = (relay: FakeRelay): PageWorker => new PageWorker({ identity: async () => ({ user: `u${++users}`, email: 'ann@example.test' }) } as unknown as AccessTokens, relay);
+const worker = (relay: FakeRelay): PageWorker => relay.worker({ identity: async () => ({ user: `u${++users}`, email: 'ann@example.test' }) } as unknown as AccessTokens);
 const send = (relay: FakeRelay, socket: FakeSocket) => relay.receive(socket, new RelayFrames().encode({ to: 'x', id: 1, answer: null }).buffer);
 
 test('messages cause no calls to the storage', async () => {
@@ -84,7 +84,7 @@ test('the relay closes every connection at the limit, and opens the next day', a
   const relay = new FakeRelay();
   relay.limit = 100;
   const tokens = { identity: async () => ({ user: 'u1', email: 'ann@example.test' }) } as unknown as AccessTokens;
-  const worker = new PageWorker(tokens, relay);
+  const worker = relay.worker(tokens);
   const connect = async (): Promise<{ status: number; socket: FakeSocket }> =>
     await worker.fetch(new Request('https://apps.test/relay', { headers: { upgrade: 'websocket', 'cf-access-jwt-assertion': 'x' } })) as unknown as { status: number; socket: FakeSocket };
   const [ann, silent, waiting] = [(await connect()).socket, (await connect()).socket, (await connect()).socket];

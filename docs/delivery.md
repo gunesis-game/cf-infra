@@ -55,7 +55,7 @@ Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost
 
 There are two Workers. `cf-infra-relay` has the [relay](data-relay.md#the-relay) and no address (`src/relay-platform.ts`). It is uploaded first, and only when its code changed, because that ends every connection. `cf-infra` has static files and one address, `apps.gunesis.net`. The files are uploaded through the Cloudflare API, which only asks for those that it does not have yet.
 
-1. **Check Access.** The application and the policy must be exactly as the **Setup Cloudflare** workflow (`scripts/setup-cloudflare.ts`) makes them. Delivery never creates or changes anything of Access. An application covers a host name, not a Worker, because Access on a Worker refuses WebSockets.
+1. **Check Access.** Both applications and the policy must be exactly as the **Setup Cloudflare** workflow (`scripts/setup-cloudflare.ts`) makes them. Delivery never creates or changes anything of Access. An application covers a host name, not a Worker, because Access on a Worker refuses WebSockets.
 2. **Check the addresses.** Access covers only `apps.gunesis.net`, so the Worker may have no other. The run stops if it has one, or if that address belongs to another Worker.
 3. **Create the Worker** if it is missing, without files, because Cloudflare can give a new one a `workers.dev` address. That and its previews are turned off before any file is uploaded, and checked in every run.
 4. **Upload** the files, and then the Worker with them.
@@ -65,9 +65,9 @@ It never deletes anything, and never takes over a Worker or an address that it d
 
 ### The Worker
 
-Cloudflare serves the static files itself and starts the Worker (`src/worker/`) only for other paths. It answers `/identity`: who is signed in, as `{ user, email }`. It also connects launchers to the relay, at `/relay`.
+Cloudflare serves the static files itself and starts the Worker (`src/worker/`) only for other paths. It answers `/identity`: who is signed in, as `{ user, email }`. It also connects launchers to the relay, at `/relay`, and passes on what programs [send to a channel over HTTP](channel-entrance.md), at `/channels/<name>`.
 
-- It checks the token that Access adds to each request: its signature, the organisation, the application and the time. Cloudflare gives a Worker with static files no `ctx.access`, so it has to do this itself.
+- It checks the token that Access adds to each request: its signature, the organisation, the application that the path belongs to, and the time. Cloudflare gives a Worker with static files no `ctx.access`, so it has to do this itself.
 - `user` is the Access user ID. A service token has no user and email, so it gets `401`.
 - It reads the keys of Access at most once an hour, and at most once a minute for a key that it does not know. If they cannot be read, it answers `503` and lets nobody in.
 
@@ -82,8 +82,8 @@ The launcher implements the interfaces on the computer of the user, see [Running
 | `StateConsumer` | Returns what was sent with a message, as text or bytes |
 | `Folder` | The path of a [folder](data-relay.md#the-folders-of-an-app) on the user's computer that only this app can use |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
-| `Context` | `request`, `identity`, `senderApp` and `logger`, made for each request and message |
-| `Identity` | What the Worker says about the user who signed in to the launcher, or for a message, to the one where it was sent |
+| `Context` | `request`, `identity`, `senderApp` and `logger`, made for each request and message. `senderApp` is also undefined for a message that came over HTTP |
+| `Identity` | What the Worker says about the user who signed in to the launcher, or for a message, about the one where it was sent, or who signed in to the program that sent it |
 | `Logger` | A log file on the user's computer; at most 50 messages of 2,000 characters per level and request, after which `enqueue` returns `false` |
 
 Requests outside the path get `404` before the app runs. If the app throws, the browser gets a generic `500` and the error is logged. For a message, the sender is told that there is no answer.
@@ -98,7 +98,7 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 | Worker requests | 100,000 per day | about 4 an hour for each launcher in use, so about 1,000 a day for 25 people who use it for 10 hours |
 | CPU per request | 10 ms | 10 ms, enforced with `limits.cpu_ms`; one signature is checked |
 | Static files | 20,000 per version, 25 MiB each | 8 with the launcher, and two more per package of ours, at most 12.5 MiB each |
-| Workers, Access applications | 100, 50 | 2, 1 |
+| Workers, Access applications | 100, 50 | 2, 2 |
 | Variables | 5 KB each | at most 2,500 bytes, enough to remember about 100 apps |
 | Logs | 0.5 GB per day | only when the keys of Access cannot be read |
 
@@ -109,7 +109,7 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 
 ## Is the contract enough?
 
-Assessed for version 0.9.1.
+Assessed for version 0.9.2.
 
 **For an HTTP app with sign-in and logs: yes.** The launcher implements every interface that it uses.
 

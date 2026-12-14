@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream';
 import type { AnswerTarget } from './answer-target.ts';
-import type { MessageAnswer } from './message-answer.ts';
+import type { MessageAnswer } from '../relay/message-answer.ts';
 
 /** Keeps the whole answer of an app, because the relay takes it in one message. */
 export class CollectedAnswer extends Writable implements AnswerTarget {

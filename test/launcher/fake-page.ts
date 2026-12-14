@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { AccessTokens } from '../../src/worker/access-tokens.ts';
-import { PageWorker } from '../../src/worker/page-worker.ts';
 import { AccessSigner } from '../access-signer.ts';
 import { FakeRegistry } from '../fake-registry.ts';
 import { FakeRelay } from '../fake-relay.ts';
@@ -28,7 +27,7 @@ export class FakePage {
   lifetime = 900;
   readonly requests: string[] = [];
   readonly #signer = new AccessSigner();
-  readonly #worker = new PageWorker(new AccessTokens(this.#signer.issuer, this.#signer.audience, this.#signer.fetch), this.relay);
+  readonly #worker = this.relay.worker(new AccessTokens(this.#signer.issuer, this.#signer.fetch));
   readonly #connections = new Set<Duplex>();
   readonly #tokens = new Map<string, FakePage['user']>();
   readonly #codes = new Map<string, { challenge: string; redirect: string }>();
@@ -60,6 +59,12 @@ export class FakePage {
     });
     page = new FakePage(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
     return page;
+  }
+
+  /** Sends to a channel as a program on the internet does, which has no launcher. */
+  async post(channel: string, body: string, user = this.user): Promise<Response> {
+    const token = this.#signer.token({ aud: [this.#signer.channels], sub: user.user, email: user.email });
+    return this.#worker.fetch(new Request(`${this.origin}/channels/${channel}`, { method: 'POST', headers: { 'cf-access-jwt-assertion': token, 'content-type': 'text/plain' }, body }));
   }
 
   /** Ends the connections to the relay without a word, as when the network fails. */

@@ -25,6 +25,7 @@ jobs:
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_INFRA_TOKEN: ${{ secrets.CF_INFRA_TOKEN }}
-          # A secret, not an input: the logs of this repository are public, and GitHub shows inputs in them.
+          # Secrets, not inputs: the logs of this repository are public, and GitHub shows inputs in them.
           ACCESS_USER_EMAILS: ${{ secrets.ACCESS_USER_EMAILS }}
+          ACCESS_RETURN_ADDRESSES: ${{ secrets.ACCESS_RETURN_ADDRESSES }}
         run: pnpm exec node scripts/setup-cloudflare.ts

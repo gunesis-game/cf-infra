@@ -1,58 +1,64 @@
 import type { Identity } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/identity.ts';
 import type { AccessTokens } from './access-tokens.ts';
-import type { RelayNamespace } from './relay-namespace.ts';
+import type { Audiences } from './audiences.ts';
+import type { ChannelEntrance } from './channel-entrance.ts';
+import { Refusal } from './refusal.ts';
+import type { RelayConnector } from './relay-connector.ts';
 
 /**
- * Tells a launcher who is signed in, and connects it to the relay.
+ * Tells a launcher who is signed in, connects it to the relay, and passes HTTP requests on to channels.
  * Cloudflare only asks the Worker for paths that are not a static file.
  */
 export class PageWorker {
   readonly #tokens: AccessTokens;
-  /** Absent as long as the relay is not delivered. */
-  readonly #relay: RelayNamespace | undefined;
-  /** Until when the relay is not asked again after it said that it is closed, because that costs another request each time. */
-  #closedUntil = 0;
-  readonly #askAgain = 10 * 60 * 1000;
+  readonly #audiences: Audiences;
+  readonly #relay: RelayConnector;
+  readonly #entrance: ChannelEntrance;
 
-  constructor(tokens: AccessTokens, relay: RelayNamespace | undefined) {
+  constructor(tokens: AccessTokens, audiences: Audiences, relay: RelayConnector, entrance: ChannelEntrance) {
     this.#tokens = tokens;
+    this.#audiences = audiences;
     this.#relay = relay;
+    this.#entrance = entrance;
   }
 
   async fetch(request: Request): Promise<Response> {
-    const { pathname } = new URL(request.url);
-    const relayed = pathname === '/relay';
-    if (pathname !== '/identity' && !relayed) return this.#answer({ error: 'not found' }, 404);
-    if (request.method !== 'GET') return this.#answer({ error: 'only GET is allowed' }, 405);
-    // Access always sends this header. Without it, the request did not come through Access.
-    const token = request.headers.get('cf-access-jwt-assertion');
-    if (token === null) return this.#answer({ error: 'not signed in' }, 401);
     try {
-      const identity = await this.#tokens.identity(token);
-      if (identity === undefined) return this.#answer({ error: 'not signed in' }, 401);
-      return relayed ? await this.#connect(request, identity) : this.#answer(identity);
+      return await this.#handle(request);
     } catch (error) {
+      if (error instanceof Refusal) return this.#answer({ error: error.message }, error.status);
       console.error(String(error));
       return this.#answer({ error: 'the request cannot be handled now' }, 503);
     }
   }
 
-  async #connect(request: Request, identity: Identity): Promise<Response> {
-    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return this.#answer({ error: 'only for a WebSocket' }, 426);
-    // Browsers always send this, and a launcher never does. Any website can open a WebSocket with the cookies of the user.
-    if (request.headers.has('origin')) return this.#answer({ error: 'not for websites' }, 403);
-    if (this.#relay === undefined) return this.#answer({ error: 'there is no relay' }, 503);
-    if (Date.now() < this.#closedUntil) return this.#closed();
-    // Nothing else of the request goes on, so the relay can trust what it gets.
-    const headers = { upgrade: 'websocket', 'x-identity': encodeURIComponent(JSON.stringify(identity)) };
-    const response = await this.#relay.get(this.#relay.idFromName('relay')).fetch(new Request('https://relay.invalid/relay', { headers }));
-    if (response.status !== 429) return response;
-    this.#closedUntil = Date.now() + this.#askAgain;
-    return this.#closed();
+  async #handle(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith(this.#entrance.path)) {
+      const identity = await this.#identity(request, 'POST', this.#audiences.channels);
+      this.#refuseWebsites(request);
+      return this.#entrance.send(request, identity);
+    }
+    if (pathname !== '/identity' && pathname !== '/relay') throw new Refusal(404, 'not found');
+    const identity = await this.#identity(request, 'GET', this.#audiences.page);
+    if (pathname === '/identity') return this.#answer(identity);
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') throw new Refusal(426, 'only for a WebSocket');
+    this.#refuseWebsites(request);
+    return this.#relay.connect(identity);
   }
 
-  #closed(): Response {
-    return this.#answer({ error: 'the relay is closed, because it was used as much as it may be on one day' }, 429);
+  async #identity(request: Request, method: string, audience: string): Promise<Identity> {
+    if (request.method !== method) throw new Refusal(405, `only ${method} is allowed`);
+    // Access always sends this header. Without it, the request did not come through Access.
+    const token = request.headers.get('cf-access-jwt-assertion');
+    const identity = token === null ? undefined : await this.#tokens.identity(token, audience);
+    if (identity === undefined) throw new Refusal(401, 'not signed in');
+    return identity;
+  }
+
+  /** Browsers always say which site it is, except for some requests that only read. Any website can use the cookies of the user. */
+  #refuseWebsites(request: Request): void {
+    if (request.headers.has('origin')) throw new Refusal(403, 'not for websites');
   }
 
   #answer(value: object, status = 200): Response {
