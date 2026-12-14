@@ -31,3 +31,13 @@ The dry run now builds both self-contained native bootstrap scripts from the sam
 The delivery dry run now checks the root importer, exact scoped resolutions and the installable catalogue against the selected releases. Historical releases are retained for rollback only. The launcher reads the planned lockfiles and launcher archive back from the in-memory upload plan and verifies their digests. The bootstrap and registry must contain the same archive.
 
 The loopback integration test packs a fixture, creates a snapshot, and uses real pnpm to install from a frozen lockfile with the production supply-chain settings. It substitutes a local origin and a fixture credential. On Linux, pnpm 12.29.0 sent authenticated encoded scoped metadata and tarball requests. This confirms client behaviour only. Cloudflare path normalization, Access token acceptance, alternative routes and cost admission still require verification before cutover.
+
+## Published package rehearsal
+
+Same-repository PRs exercise the pinned contract package as a library using its exact repository lock integrity and a temporary retention policy. This test leaves the app catalogue empty and grants no production approval. The read-only organisation scan runs separately. No visible packages is an error. A scan containing only non-app packages reports the app replay as skipped.
+
+For every approved app the delivery dry run replays the converted lockfile through the native frozen installer. A temporary authenticated loopback server serves the planned bytes. Only the origin changes in the test copy and its digest is recomputed. The installer receives a random local credential. No package scripts or app code run. The dry run compares pnpm production dependency edges, including transitive versions, aliases and optional dependencies, with the checked installation.
+
+Scoped optional packages absent on the runner still require an exact supporting library or app approval and matching integrity in the lockfile. Tests cover an optional dependency nested below another package on Linux and Windows. Platform-specific installation on other architectures remains unverified.
+
+Upstream metadata requests reject redirects. A GitHub archive may redirect once to the HTTPS package download host without passing any authorization header. The signed link is never included in the snapshot. Existing byte ceilings and SHA-512 verification apply to the downloaded bytes.

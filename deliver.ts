@@ -65,7 +65,7 @@ const delivery = new Delivery(
   new SiteBuilder(new LauncherPacker(sources).pack({ page: `https://${host}`, port }), node, new PageSources(sources).read()),
   values['dry-run'] ? undefined : platform(),
   new BuildId(import.meta.dirname).compute() + hostKey,
-  values['dry-run'] ? async (releases, supporting, lockfiles) => {
+  values['dry-run'] ? async (releases, supporting, lockfiles, graphs) => {
     const directory = await mkdtemp(join(tmpdir(), 'cf-infra-registry-'));
     try {
       const archive = await new LauncherArchive(join(sources, 'launcher')).pack();
@@ -75,7 +75,7 @@ const delivery = new Delivery(
       const assets = new RegistryAssetPlan();
       await assets.read(join(directory, 'assets'));
       const catalogue = await assets.verify(releases, archive.bytes);
-      const replay = await new RegistryRehearsal().run(assets, join(directory, 'replay'), catalogue);
+      const replay = await new RegistryRehearsal().run(assets, join(directory, 'replay'), catalogue, graphs);
       console.log('Frozen installs verified: %d apps, %d metadata files, %d archives', replay.apps, replay.metadata, replay.archives);
       verified = true;
       console.log('Validated registry snapshot: %d files, %d bytes; asset manifest %s', result.files, result.bytes, assets.digest);

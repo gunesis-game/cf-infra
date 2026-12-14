@@ -1,3 +1,4 @@
+import { PortableLockfile } from './portable-lockfile.ts';
 import type { Release } from './release.ts';
 
 /** Selects only explicitly approved exact releases reported by pnpm's installed graph. */
@@ -17,7 +18,7 @@ export class SupportingLibraries {
     this.#approved = entries;
   }
 
-  select(graphs: readonly unknown[], apps: readonly Release[]): Release[] {
+  select(graphs: readonly unknown[], apps: readonly Release[], locks?: ReadonlyMap<string, string>): Release[] {
     const known = new Set(apps.map(app => app.name + '@' + app.version));
     const required = new Map<string, Release>();
     let visited = 0;
@@ -48,6 +49,24 @@ export class SupportingLibraries {
     for (const graph of graphs) {
       if (!Array.isArray(graph) || graph.length !== 1) throw new Error('Expected one pnpm project');
       walk(graph[0], 0);
+    }
+    // pnpm omits incompatible optional dependencies from the host's installed graph.
+    // Only exact approved resolutions may extend that graph for another OS or CPU.
+    if (locks) {
+      const approved = [...this.#approved.values(), ...apps];
+      const resolved = new Set<string>();
+      for (const app of apps) {
+        const source = locks.get(app.name);
+        if (!source) throw new Error('Missing app lockfile');
+        new PortableLockfile().convert(source, approved, app, release => {
+          const key = release.name + '@' + release.version;
+          resolved.add(key);
+          if (!known.has(key)) required.set(key, release);
+        });
+      }
+      for (const key of required.keys()) {
+        if (!resolved.has(key)) throw new Error('Installed dependency missing from lockfiles: ' + key);
+      }
     }
     return [...required.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
   }

@@ -26,7 +26,7 @@ export class Delivery {
   /** Identifies this repository's sources and contract version, and its settings. */
   readonly #buildId: string;
   readonly #libraries?: SupportingLibraries;
-  readonly #snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[], lockfiles: ReadonlyMap<string, string>) => Promise<void>;
+  readonly #snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[], lockfiles: ReadonlyMap<string, string>, graphs: ReadonlyMap<string, unknown>) => Promise<void>;
 
   constructor(
     registry: Registry,
@@ -36,7 +36,7 @@ export class Delivery {
     site: SiteBuilder,
     platform: PagePlatform | undefined,
     buildId: string,
-    snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[], lockfiles: ReadonlyMap<string, string>) => Promise<void>,
+    snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[], lockfiles: ReadonlyMap<string, string>, graphs: ReadonlyMap<string, unknown>) => Promise<void>,
     libraries?: SupportingLibraries,
   ) {
     this.#registry = registry;
@@ -102,12 +102,13 @@ export class Delivery {
         return release;
       });
       if (!this.#libraries) throw new Error('Missing supporting library policy');
-      const libraries = this.#libraries.select(apps.map(app => app.dependencyGraph), approved);
       const lockfiles = new Map(apps.map(app => {
         if (!app.release || !app.lockfile) throw new Error('Missing pnpm lockfile');
         return [app.release.name, app.lockfile] as const;
       }));
-      await this.#snapshot(approved, libraries, lockfiles);
+      const graphs = new Map(apps.map(app => [app.listed.package, app.dependencyGraph]));
+      const libraries = this.#libraries.select([...graphs.values()], approved, lockfiles);
+      await this.#snapshot(approved, libraries, lockfiles, graphs);
     }
     return [...outcomes, ...this.#centralApp(central), ...await this.#publish(apps, { input: failed.length === 0 ? input : '', central }, published, lost)];
   }

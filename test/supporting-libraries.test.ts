@@ -19,3 +19,26 @@ test('rejects malformed graph and duplicate approvals', () => {
   assert.throws(() => new SupportingLibraries([]).select([{}], []), /Expected one pnpm project/);
   assert.throws(() => new SupportingLibraries([release, release]), /Duplicate/);
 });
+
+test('includes approved platform-specific dependencies omitted by the installed graph', () => {
+  const resolution = (r: typeof app) => "  '" + r.name + '@' + r.version + "':\n    resolution: {integrity: " + r.integrity + ", tarball: https://npm.pkg.github.com/download/release}\n";
+  const lock = `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      '${app.name}':
+        specifier: ${app.version}
+        version: ${app.version}
+packages:
+${resolution(app)}${resolution(release)}
+snapshots:
+  '${app.name}@${app.version}':
+    optionalDependencies:
+      '${release.name}': ${release.version}
+  '${release.name}@${release.version}': {}
+`;
+  const locks = new Map([[app.name, lock]]);
+  assert.deepEqual(new SupportingLibraries([release]).select([[{}]], [app], locks), [release]);
+  assert.throws(() => new SupportingLibraries([]).select([[{}]], [app], locks), /Unapproved/);
+  assert.throws(() => new SupportingLibraries([{ ...release, integrity: 'sha512-' + 'B'.repeat(86) + '==' }]).select([[{}]], [app], locks), /mismatched/);
+});

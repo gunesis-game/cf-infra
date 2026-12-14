@@ -4,7 +4,7 @@ import type { Release } from './release.ts';
  * Unsupported lockfile shapes fail closed. A native frozen installation must still verify the result.
  */
 export class PortableLockfile {
-  convert(source: string, approved: readonly Release[], root?: Release): string {
+  convert(source: string, approved: readonly Release[], root?: Release, onResolved?: (release: Release) => void): string {
     if (Buffer.byteLength(source) > 1024 * 1024 || !/^lockfileVersion: ['"]9\.0['"]\r?$/m.test(source)) throw new Error('Unsupported pnpm lockfile');
     const versions = new Map(approved.map(r => [r.name + '@' + r.version, r]));
     let current: Release | undefined;
@@ -35,6 +35,7 @@ export class PortableLockfile {
       const key = current.name + '@' + current.version;
       if (!pending.delete(key)) throw new Error('Duplicate scoped resolution');
       seen.add(key);
+      onResolved?.(current);
       return '    resolution: {integrity: ' + current.integrity + ', tarball: https://packages.gunesis.net/tarballs/' + current.name + '/' + current.version + '.tgz}';
     });
     if (pending.size) throw new Error('Missing scoped resolution');

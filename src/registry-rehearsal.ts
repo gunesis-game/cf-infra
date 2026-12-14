@@ -1,3 +1,4 @@
+import { ProductionGraph } from './production-graph.ts';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -14,7 +15,7 @@ import type { RegistryAssetPlan } from './registry-asset-plan.ts';
 export class RegistryRehearsal {
   readonly #origin = 'https://packages.gunesis.net';
 
-  async run(plan: RegistryAssetPlan, directory: string, releases: readonly RegistryRelease[]) {
+  async run(plan: RegistryAssetPlan, directory: string, releases: readonly RegistryRelease[], graphs?: ReadonlyMap<string, unknown>) {
     const program = process.env.npm_execpath;
     if (!program || !releases.length) throw new Error('Run registry verification through pnpm with approved apps');
     const token = randomBytes(32).toString('hex');
@@ -47,6 +48,8 @@ export class RegistryRehearsal {
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('No loopback registry port');
       local = 'http://127.0.0.1:' + address.port;
+      const observed = new ProductionGraph();
+      let actual: string[] = [];
       const installer = new PnpmInstaller(new HomeFolder(directory), program, async () => token, async (_, args, cwd, env) => {
         const auth = env.PNPM_CONFIG_NPMRC_AUTH_FILE!;
         const config = join(cwd, '.npmrc');
@@ -55,6 +58,10 @@ export class RegistryRehearsal {
         const js = /\.(?:c?js|mjs)$/i.test(program);
         await promisify(execFile)(js ? process.execPath : program, js ? [program, ...args] : args,
           { cwd, env, windowsHide: true, timeout: 300_000 });
+        const list = ['list', '--prod', '--depth', 'Infinity', '--json'];
+        const { stdout } = await promisify(execFile)(js ? process.execPath : program, js ? [program, ...list] : list,
+          { cwd, env, windowsHide: true, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+        actual = observed.edges(JSON.parse(stdout));
       });
       for (const release of releases) {
         const bytes = plan.bytesAt(release.lockPath);
@@ -62,6 +69,9 @@ export class RegistryRehearsal {
         const lock = Buffer.from(bytes.toString().replaceAll(this.#origin, local));
         const lockSha256 = createHash('sha256').update(lock).digest('hex');
         await installer.install({ ...release, lockSha256 }, lock);
+        if (graphs && JSON.stringify(actual) !== JSON.stringify(observed.edges(graphs.get(release.name)))) {
+          throw new Error('Frozen dependency graph differs from the checked installation');
+        }
         if (!metadata.has('/' + release.name) || !archives.has('/tarballs/' + release.name + '/' + release.version + '.tgz')) {
           throw new Error('Missing authenticated root metadata or tarball read');
         }
