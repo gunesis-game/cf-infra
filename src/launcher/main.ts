@@ -26,7 +26,7 @@ import { Starter } from './starter.ts';
 
 const file = process.argv[1];
 const options = process.argv.slice(2);
-// From the bootstrap script.
+// From the bootstrap script. Resolved like `codeDir`, because Windows can have two names for one folder.
 const home = new HomeFolder(realpathSync.native(process.env.CF_INFRA_HOME!));
 const commands = new LauncherCommands(home);
 
@@ -37,7 +37,7 @@ if (options.includes('--stop')) {
   console.log(text);
   process.exitCode = failed ? 1 : 0;
 } else {
-  const codeDir = resolve(import.meta.dirname, '..');
+  const codeDir = realpathSync.native(resolve(import.meta.dirname, '..'));
   const { page, port }: Settings = JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
   const itself = JSON.parse(readFileSync(join(codeDir, 'package.json'), 'utf8'));
   const log = new LogFile(home.in('logs', 'launcher.log'));
@@ -63,7 +63,7 @@ if (options.includes('--stop')) {
   const files = new PageFiles(page, signIn);
   const key = new ComputerKey(home);
   const connection = new RelayConnection(new RelayLinks(page, signIn), (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(import.meta.dirname, 'run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
   const receiver = new RelayReceiver(connection, runner, files);
   const launcher = new Launcher(
     signIn,

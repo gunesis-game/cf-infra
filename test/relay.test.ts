@@ -183,7 +183,7 @@ test('ends connections that are too old, too many or send too much', async (t) =
 
 test('the Worker of the relay can be packed, without a Cloudflare module', () => {
   const { main, modules } = new WorkerPacker(join(import.meta.dirname, '../src')).pack('relay');
-  assert.equal(main, 'code/relay/main.ts.js');
-  assert.ok(modules.has('code/relay/relay.ts.js'));
-  assert.ok(![...modules.keys()].some((name) => name.includes('launcher') || name.includes('/worker/')));
+  assert.equal(main, 'main.js');
+  assert.ok(modules.has('relay.js'));
+  assert.ok(![...modules.keys()].some((name) => name.includes('page-worker')));
 });

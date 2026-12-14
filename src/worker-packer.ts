@@ -1,8 +1,9 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
-import { ModuleCollector } from './module-collector.ts';
 import type { WorkerCode } from './worker-code.ts';
 
-/** Collects the modules of a Worker of ours. */
+/** Reads the modules of a Worker of ours, as JavaScript. A Worker only imports modules from its own folder. */
 export class WorkerPacker {
   readonly #sourceDir: string;
 
@@ -13,8 +14,15 @@ export class WorkerPacker {
 
   /** `worker` is the one behind the page, and `relay` the one that has the relay. */
   pack(name: 'worker' | 'relay' = 'worker'): WorkerCode {
-    const modules = new Map<string, string>();
-    const main = new ModuleCollector(modules, this.#sourceDir, 'code').add(join(this.#sourceDir, name, 'main.ts'));
-    return { main, modules };
+    const folder = join(this.#sourceDir, name);
+    const modules = readdirSync(folder).map((file): [string, string] => {
+      const code = stripTypeScriptTypes(readFileSync(join(folder, file), 'utf8').replaceAll('\r\n', '\n'));
+      return [this.#script(file), code.replace(/(?<= from ')\.\/.+(?=';$)/gm, (path) => this.#script(path))];
+    });
+    return { main: 'main.js', modules: new Map(modules) };
+  }
+
+  #script(file: string): string {
+    return file.replace(/\.ts$/, '.js');
   }
 }
