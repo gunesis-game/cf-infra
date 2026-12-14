@@ -13,3 +13,7 @@ This is an incremental migration, not an enabled registry. The dry run only incl
 ## Deployment adapter
 
 The draft RegistryPlatform checks the existing reusable Google/email policy, exact registry OAuth application, Worker ownership, disabled previews and custom domain before sending any private assets. It skips an unchanged manifest digest and uses the assets upload session for changed content. The script metadata contains no runtime module or storage binding. Live cost admission remains unchanged and rejects the registry upload session. This adapter is deliberately not connected to live delivery; alternative zone routes, API metadata compatibility, historical retention and end-to-end OAuth/pnpm behavior must be verified before activation. No new Access application or Worker is created by this code.
+
+## Historical release approvals
+
+The checked-in src/retained-releases.json starts empty. It can record explicitly reviewed exact name/version/SHA512 triples for historical apps and supporting dependencies. Delivery merges those approvals with current releases, verifies the original upstream archive integrity, and applies the same snapshot ceilings. It never copies arbitrary previous versions. Historical entries do not create active catalogue apps. Review the entire dependency closure before adding entries. This is manual retention of package archives and metadata, not yet automatic capture of previous approvals or retention of historical lockfiles. No package bytes or credentials are committed.

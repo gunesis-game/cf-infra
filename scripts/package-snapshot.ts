@@ -1,3 +1,4 @@
+import { RetainedReleases } from '../src/retained-releases.ts';
 import { PortableLockfile } from '../src/portable-lockfile.ts';
 import type { Release } from '../src/release.ts';
 import type { PackageRelease } from '../src/launcher/package-release.ts';
@@ -12,8 +13,10 @@ const maxTotal = 100 * 1024 * 1024;
 const namePattern = /^@gunesis-game\/[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = [], lockfiles?: ReadonlyMap<string, string>, launcher?: { bytes: Buffer; version: string; integrity: string }) {
-  const all = [...releases, ...libraries];
+export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = [], lockfiles?: ReadonlyMap<string, string>, launcher?: { bytes: Buffer; version: string; integrity: string }, retention = new RetainedReleases([])) {
+  const current = [...releases, ...libraries];
+  if (new Set(current.map(r => r.name + '@' + r.version)).size !== current.length) throw new Error('Duplicate approved release');
+  const all = retention.merge(current);
   const names = [...new Set(all.map(r => r.name))];
   if (new Set(all.map(r => r.name + '@' + r.version)).size !== all.length) throw new Error('Duplicate approved release');
   if (!token || !names.length || names.length > 50 || names.some(n => !namePattern.test(n))) throw new Error('Explicit unique organisation package names and a read token required');
@@ -85,7 +88,10 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       const selected = all.filter(r => r.name === name);
       if (selected.some(r => !Object.hasOwn(versions, r.version))) throw new Error('Approved version missing');
       const tags = Object.fromEntries(Object.entries(document['dist-tags']).filter(([, v]) => typeof v === 'string' && Object.hasOwn(versions, v)));
-      if (!tags.latest) tags.latest = selected.at(-1)!.version;
+      if (!tags.latest) {
+        const active = current.find(r => r.name === name);
+        if (active) tags.latest = active.version;
+      }
       // Use a flat metadata file, so package names never collide with tarball directories.
       // Encoded scoped-path behavior must be verified at the edge before deployment.
       await save(name, Buffer.from(JSON.stringify({ name, 'dist-tags': tags, versions, time })));
