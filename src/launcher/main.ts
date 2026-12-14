@@ -15,6 +15,7 @@ import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { PageFiles } from './page-files.ts';
+import { ProgramKeys } from './program-keys.ts';
 import { QuestionAnswerer } from './question-answerer.ts';
 import { RelayConnection } from './relay-connection.ts';
 import type { Settings } from './settings.ts';
@@ -57,7 +58,7 @@ if (options.includes('--stop')) {
   const before = process.env.CF_INFRA_BROWSER_KEYS;
   delete process.env.CF_INFRA_BROWSER_KEYS;
   const keys = new BrowserKeys(before);
-  const server = new LocalServer(port, keys, signIn, new StartPage(), log);
+  const server = new LocalServer(port, keys, new ProgramKeys(home), signIn, new StartPage(), log);
   const files = new PageFiles(page, signIn);
   // Only the WebSocket of Node.js takes headers.
   const socket = (token: string): WebSocket => new WebSocket(`${page.replace(/^http/, 'ws')}/relay`, { headers: { authorization: `Bearer ${token}` } } as unknown as string[]);

@@ -91,6 +91,45 @@ test('refuses other websites, other browsers and other host names', async (t) =>
   assert.equal(await status(computer.browser, headers.location!), 403);
 });
 
+test('lets a program use one app with its key, until the user removes it', async (t) => {
+  const computer = await Computer.start(t);
+  const app = source('return Response.json([identity.email, request.headers.get("authorization"), await request.text()]);');
+  await computer.publish([await computer.app(app), await computer.app(app, 'other')]);
+  await computer.open();
+  const post = (path: string, form: Record<string, string>, browser = computer.browser) => browser.send(computer.local(path), {
+    method: 'POST', body: new URLSearchParams(form).toString(), headers: { ...own.headers, 'content-type': 'application/x-www-form-urlencoded' },
+  });
+  const make = async (): Promise<string> => /Bearer [\w-]+/.exec((await post('/programs', { name: '<b>script', app: 'demo' })).text)![0];
+  const use = (authorization: string, name = 'demo') => new FakeBrowser().send(computer.url('/notes/', name), { method: 'POST', body: 'data', headers: { authorization } });
+
+  const first = await make();
+  const { status, text } = await use(first);
+  assert.equal(status, 200);
+  // The app knows the user, and not the key.
+  assert.deepEqual(JSON.parse(text), ['ann@example.test', null, 'data']);
+  for (const [key, name] of [[first, 'other'], ['Bearer wrong', 'demo'], ['Bearer ', 'demo'], [first.slice(7), 'demo']]) assert.equal((await use(key, name)).status, 403);
+  // It is not a key of the launcher itself.
+  assert.equal((await new FakeBrowser().send(computer.local('/'), { headers: { authorization: first } })).status, 403);
+  // Something else that a page of the app sends is for the app.
+  await computer.enter();
+  const { text: sent } = await computer.browser.send(computer.url('/notes/'), { headers: { ...own.headers, authorization: 'Bearer its-own' } });
+  assert.equal(JSON.parse(sent)[1], 'Bearer its-own');
+
+  const second = await make();
+  assert.equal((await use(first)).status, 403);
+  assert.ok(!readFileSync(join(computer.home, 'programs.json'), 'utf8').includes(second.slice(7)));
+  await computer.stop();
+  assert.match(await computer.open(), /&#60;b&#62;script can use demo/);
+  assert.equal((await use(second)).status, 200);
+
+  assert.equal((await post('/programs', { name: 'x', app: 'demo' }, new FakeBrowser())).status, 403);
+  assert.equal((await post('/programs', { name: ' ', app: 'demo' })).status, 400);
+  assert.equal((await post('/programs', { name: 'x', app: 'unknown' })).status, 400);
+  assert.equal((await post('/programs/remove', { name: '<b>script', app: 'demo' })).status, 303);
+  assert.equal((await use(second)).status, 403);
+  assert.doesNotMatch(await computer.settled(), /script can use/);
+});
+
 test('an app can only read what is installed', async (t) => {
   const computer = await Computer.start(t);
   const secret = join(computer.home, 'sign-in.json');

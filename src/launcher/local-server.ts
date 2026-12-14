@@ -5,6 +5,7 @@ import type { BrowserKeys } from './browser-keys.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
+import type { ProgramKeys } from './program-keys.ts';
 import type { SignIn } from './sign-in.ts';
 import type { StartPage } from './start-page.ts';
 
@@ -17,6 +18,7 @@ export class LocalServer {
   readonly #port: number;
   readonly #host: string;
   readonly #keys: BrowserKeys;
+  readonly #programs: ProgramKeys;
   readonly #signIn: SignIn;
   readonly #page: StartPage;
   readonly #log: LogFile;
@@ -24,11 +26,12 @@ export class LocalServer {
   readonly #enterPath = '/.cf-infra/enter';
   readonly #bodyLimit = 16 * 1024 * 1024;
 
-  constructor(port: number, keys: BrowserKeys, signIn: SignIn, page: StartPage, log: LogFile) {
+  constructor(port: number, keys: BrowserKeys, programs: ProgramKeys, signIn: SignIn, page: StartPage, log: LogFile) {
     this.#port = port;
     this.#host = `127.0.0.1:${port}`;
     this.origin = `http://${this.#host}`;
     this.#keys = keys;
+    this.#programs = programs;
     this.#signIn = signIn;
     this.#page = page;
     this.#log = log;
@@ -97,6 +100,12 @@ export class LocalServer {
         actions.update();
         return this.#redirect(response, '/');
       case 'GET /open': return this.#open(response, url, actions);
+      case 'POST /programs': return this.#addProgram(request, response, actions);
+      case 'POST /programs/remove': {
+        const form = await this.#form(request);
+        this.#programs.remove({ name: form.get('name') ?? '', app: form.get('app') ?? '' });
+        return this.#redirect(response, '/');
+      }
       case 'POST /update':
         actions.update();
         return this.#redirect(response, '/');
@@ -111,7 +120,16 @@ export class LocalServer {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
     const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);
-    this.#html(response, 200, this.#page.show({ email: identity.email, busy, apps, problems }));
+    this.#html(response, 200, this.#page.show({ email: identity.email, busy, apps, problems, programs: this.#programs.list() }));
+  }
+
+  async #addProgram(request: IncomingMessage, response: ServerResponse, { processes }: LauncherActions): Promise<void> {
+    const form = await this.#form(request);
+    const name = (form.get('name') ?? '').trim().slice(0, 60);
+    const app = processes.get(form.get('app') ?? '')?.app;
+    if (name === '' || app === undefined) return this.#message(response, 400, 'Give the program a name, and choose an app.', { href: '/', label: 'All apps' });
+    const program = { name, app: app.name };
+    this.#html(response, 200, this.#page.key(program, app.pathUrl, this.#programs.add(program)));
   }
 
   /** Gives the browser the cookie of an app, and goes to the app. */
@@ -133,8 +151,9 @@ export class LocalServer {
 
   async #app(request: IncomingMessage, response: ServerResponse, url: URL, app: InstalledApp, { processes }: LauncherActions): Promise<void> {
     if (url.pathname === this.#enterPath) return this.#enter(response, url, url.searchParams.get('to') ?? '/');
-    if (!this.#allowed(request, url)) {
-      if (!this.#visit(request)) return this.#message(response, 403, 'Open the app from the list of apps.');
+    const program = this.#programs.accepts(app.name, request.headers.authorization);
+    if (!program && !this.#allowed(request, url)) {
+      if (!this.#visit(request)) return this.#message(response, 403, 'Open the app from the list of apps. A program needs a key, which you can make there.');
       // The launcher's own page knows whether this is the right browser.
       return this.#redirect(response, `${this.origin}/open?${new URLSearchParams({ app: app.name, to: `${url.pathname}${url.search}` })}`);
     }
@@ -162,8 +181,8 @@ export class LocalServer {
     await process.handle({
       method,
       url: url.href,
-      // The app does not see the cookie of the launcher.
-      headers: [...headers.filter(([name]) => name.toLowerCase() !== 'cookie'), ...(cookies === undefined ? [] : [['cookie', cookies] as [string, string]])],
+      // The app does not see the cookie of the launcher, or the key of a program.
+      headers: [...headers.filter(([name]) => name.toLowerCase() !== 'cookie' && !(program && name.toLowerCase() === 'authorization')), ...(cookies === undefined ? [] : [['cookie', cookies] as [string, string]])],
       body: method === 'GET' || method === 'HEAD' ? undefined : body,
       identity,
     }, response);
@@ -178,6 +197,10 @@ export class LocalServer {
   /** Whether the browser opens an address, as with a link. */
   #visit({ method, headers }: IncomingMessage): boolean {
     return method === 'GET' && headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document';
+  }
+
+  async #form(request: IncomingMessage): Promise<URLSearchParams> {
+    return new URLSearchParams((await this.#body(request))?.toString());
   }
 
   /** Returns undefined if the body is too large. */

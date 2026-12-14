@@ -1,4 +1,5 @@
 import type { InstalledApp } from './installed-app.ts';
+import type { Program } from './program.ts';
 
 /** What the launcher's own page shows. */
 export interface LauncherState {
@@ -8,4 +9,6 @@ export interface LauncherState {
   readonly busy: boolean;
   readonly apps: InstalledApp[];
   readonly problems: string[];
+  /** The programs that have a key. */
+  readonly programs: Program[];
 }
