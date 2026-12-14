@@ -28,3 +28,7 @@ The existing SignIn class now supports a registry resource with independent refr
 ## Original package catalogue
 
 The existing AppPacker now reports original package-relative entry and release integrity as well as the legacy representation. Delivery passes those directly to the temporary static snapshot, removing the separate release lookup map. The snapshot includes catalogue.json. This is not yet a runnable launcher catalogue: frozen lockfiles and dependency closure must still be produced and verified before activation. No new live endpoints are enabled.
+
+## Supply-chain compatibility
+
+Registry snapshots preserve valid publication timestamps for approved versions and upstream signature and attestation metadata. These are inputs to pnpm trust policies; do not turn off minimumReleaseAge, trustPolicy or frozen-lockfile verification to accommodate a mirror. Verify against real pnpm before cutover. The dependency closure and portable lockfile generation are still outstanding.

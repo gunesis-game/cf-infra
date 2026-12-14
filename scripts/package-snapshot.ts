@@ -43,6 +43,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       const document = JSON.parse((await read(registry + '/' + name.replace('/', '%2f'))).toString('utf8'));
       if (document.name !== name || !document.versions || !document['dist-tags']) throw new Error('Invalid package metadata');
       const versions: Record<string, unknown> = Object.create(null);
+      const time: Record<string, string> = Object.create(null);
       for (const [version, raw] of Object.entries(document.versions)) {
         const approved = releases.find(r => r.name === name && r.version === version);
         if (!approved) continue;
@@ -57,9 +58,11 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
         await save(path, bytes);
         // Do not copy arbitrary upstream metadata or publishing credentials into the snapshot.
         const source = raw as Record<string, unknown>;
+        const published = document.time?.[version];
+        if (typeof published === 'string' && Number.isFinite(Date.parse(published))) time[version] = published;
         const fields = ['dependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta', 'engines', 'os', 'cpu', 'libc', 'deprecated', 'bin'];
         const installMetadata = Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]]));
-        versions[version] = { name, version, ...installMetadata, dist: { integrity, shasum, tarball: origin + '/' + path } };
+        versions[version] = { name, version, ...installMetadata, dist: { integrity, shasum, tarball: origin + '/' + path, ...Object.fromEntries(['signatures', 'attestations'].filter(key => Object.hasOwn(meta.dist, key)).map(key => [key, (meta.dist as Record<string, unknown>)[key]])) } };
       }
       const selected = releases.filter(r => r.name === name);
       if (selected.some(r => !Object.hasOwn(versions, r.version))) throw new Error('Approved version missing');
@@ -67,7 +70,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       if (!tags.latest) tags.latest = selected.at(-1)!.version;
       // Use a flat metadata file, so package names never collide with tarball directories.
       // Encoded scoped-path behavior must be verified at the edge before deployment.
-      await save(name, Buffer.from(JSON.stringify({ name, 'dist-tags': tags, versions })));
+      await save(name, Buffer.from(JSON.stringify({ name, 'dist-tags': tags, versions, time })));
     }
     await save('catalogue.json', Buffer.from(JSON.stringify([...releases].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version)))));
     await save('_headers', Buffer.from('/tarballs/*\n  Cache-Control: private, max-age=31536000, immutable\n/@gunesis-game/*\n  Cache-Control: private, no-cache\n'));
