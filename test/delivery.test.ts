@@ -61,13 +61,13 @@ test('a declared path can never change the host', async (t) => {
   assert.deepEqual((await new DeliveryRun(t, { slashes: '1.0.0' }).run())[0].details, ['http://slashes.localhost:4100//other.example/']);
 });
 
-test('publishes apps that keep data and apps that answer for them like any other', async (t) => {
-  const delivery = new DeliveryRun(t, { 'central-a': '1.0.0', 'central-b': '1.0.0', stateful: '1.0.0' });
+test('publishes apps that send messages and apps on a channel like any other', async (t) => {
+  const delivery = new DeliveryRun(t, { sender: '1.0.0', 'subscriber-a': '1.0.0', 'subscriber-b': '1.0.0' });
   const outcomes = await delivery.run();
   assert.equal(new Report(outcomes).failed(), false);
-  assert.deepEqual(delivery.apps(), ['central-a@1.0.0', 'central-b@1.0.0', 'stateful@1.0.0']);
+  assert.deepEqual(delivery.apps(), ['sender@1.0.0', 'subscriber-a@1.0.0', 'subscriber-b@1.0.0']);
   const { apps } = JSON.parse(delivery.cloudflare.latest.files.get('/apps.json')!.content);
-  assert.deepEqual(apps.map(({ wiring }) => wiring.stateful.map(({ name }) => name)), [[], [], ['Greetings']]);
+  assert.deepEqual(apps.map(({ wiring }) => wiring.channel?.name), [undefined, 'greetings', 'greetings']);
 });
 
 test('one bad package does not stop the others, and is tried again', async (t) => {
@@ -89,17 +89,17 @@ test('one bad package does not stop the others, and is tried again', async (t) =
 });
 
 test('users keep the version that works when an update does not', async (t) => {
-  const delivery = new DeliveryRun(t, { demo: '1.0.0', other: '1.0.0', central: '1.0.0' });
+  const delivery = new DeliveryRun(t, { demo: '1.0.0', other: '1.0.0', board: '1.0.0' });
   await delivery.run();
-  delivery.cloudflare.packages = { demo: '2.0.0-bad', other: '1.1.0', central: '2.0.0' };
-  delivery.broken.add('central@2.0.0');
+  delivery.cloudflare.packages = { demo: '2.0.0-bad', other: '1.1.0', board: '2.0.0' };
+  delivery.broken.add('board@2.0.0');
   const outcomes = await delivery.run();
   assert.deepEqual(delivery.brief(outcomes), [
-    'central@2.0.0: failed', 'demo@2.0.0-bad: not compliant', 'other@1.1.0: compliant',
-    'central@1.0.0: compliant', 'demo@1.0.0: compliant', 'page: published',
+    'board@2.0.0: failed', 'demo@2.0.0-bad: not compliant', 'other@1.1.0: compliant',
+    'board@1.0.0: compliant', 'demo@1.0.0: compliant', 'page: published',
   ]);
   assert.equal(new Report(outcomes).failed(), true);
-  assert.deepEqual(delivery.apps(), ['central@1.0.0', 'demo@1.0.0', 'other@1.1.0']);
+  assert.deepEqual(delivery.apps(), ['board@1.0.0', 'demo@1.0.0', 'other@1.1.0']);
 
   // Nothing is published if that version cannot be had either.
   delivery.cloudflare.changes.length = 0;

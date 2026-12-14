@@ -36,7 +36,7 @@ test('signs the user in and runs an app with the contract\'s capabilities', asyn
   const { headers, ...answer } = JSON.parse(text);
   assert.ok(headers.includes('sec-fetch-site'));
   assert.deepEqual(answer, {
-    text: `hello ann@example.test!${sep}`, user: 'u1', rest: [], cookie: 'a=1; b=2', body: 'data',
+    text: `hello ann@example.test!${sep}`, user: 'u1', rest: ['senderApp'], cookie: 'a=1; b=2', body: 'data',
     url: computer.url('/notes/a?b=1'), mount: { pathUrl: computer.url('/notes/') },
   });
   assert.match(readFileSync(join(computer.home, 'logs/demo.log'), 'utf8'), /from the app/);

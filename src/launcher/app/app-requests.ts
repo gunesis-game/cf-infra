@@ -2,7 +2,6 @@ import type { Bootstrap } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/
 import type { FromApp } from './from-app.ts';
 import type { KnownContexts } from './known-contexts.ts';
 import { RequestLogger } from './request-logger.ts';
-import { StateUnavailable } from './state-unavailable.ts';
 import type { ToApp } from './to-app.ts';
 
 /** The contract's side of the launcher, in the process of one app: turns a message into a call to its class. */
@@ -26,27 +25,29 @@ export class AppRequests {
     this.#waiting.get(message.id)?.();
   }
 
-  async #request({ id, method, url, headers, body, identity, state }: ToApp & { type: 'request' }): Promise<void> {
+  async #request({ id, method, url, headers, body, identity, message }: ToApp & { type: 'request' }): Promise<void> {
     const cancel = new AbortController();
     this.#cancels.set(id, cancel);
     const logger = new RequestLogger();
     const fail = (error: unknown): void => void logger.error.enqueue(error instanceof Error ? error : new Error(String(error)));
-    let response: Response;
+    let response: Response | undefined;
     try {
       const request = new Request(url, { method, headers, body, signal: cancel.signal });
       // Created on the first request, so that a failing constructor is logged.
       this.#app ??= this.#create();
-      const context = { request, identity: Object.freeze({ ...identity }), logger };
-      this.#contexts.add(context, state);
+      const context = { request, identity: Object.freeze({ ...identity }), senderApp: message?.senderApp, logger };
+      this.#contexts.add(context, message?.state);
       response = await this.#app.handle(context);
       if (!(response instanceof Response)) throw new TypeError('handle() did not return a Response');
       if (response.bodyUsed) throw new TypeError('the body of the Response was already read');
     } catch (error) {
       fail(error);
-      response = error instanceof StateUnavailable ? new Response(error.message, { status: error.status }) : new Response('Internal Server Error', { status: 500 });
+      // An error is no answer to a message, and another subscriber can have one.
+      if (message === undefined) response = new Response('Internal Server Error', { status: 500 });
     }
     try {
-      await this.#answer(id, response, cancel.signal);
+      if (response === undefined) this.#send({ type: 'broken', id });
+      else await this.#answer(id, response, cancel.signal);
     } catch (error) {
       if (!cancel.signal.aborted) fail(error);
       this.#send({ type: 'broken', id });

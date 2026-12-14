@@ -7,8 +7,8 @@ import type { Installer } from './installer.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
 import type { PageFiles } from './page-files.ts';
-import type { QuestionAnswerer } from './question-answerer.ts';
 import type { SignIn } from './sign-in.ts';
+import type { Subscribers } from './subscribers.ts';
 
 /** Keeps the apps, Node.js and itself up to date. */
 export class Launcher implements LauncherActions {
@@ -18,7 +18,7 @@ export class Launcher implements LauncherActions {
   readonly #installer: Installer;
   readonly #folders: AppFolders;
   readonly #runner: AppRunner;
-  readonly #answerer: QuestionAnswerer;
+  readonly #subscribers: Subscribers;
   readonly #restart: (folder: string) => void;
   /** Whether the launcher was restarted already. Then only the user can do it again, so that it never goes on without end. */
   readonly #restarted: boolean;
@@ -40,7 +40,7 @@ export class Launcher implements LauncherActions {
     installer: Installer,
     folders: AppFolders,
     runner: AppRunner,
-    answerer: QuestionAnswerer,
+    subscribers: Subscribers,
     restart: (folder: string) => void,
     restarted: boolean,
     stop: () => void,
@@ -53,7 +53,7 @@ export class Launcher implements LauncherActions {
     this.#installer = installer;
     this.#folders = folders;
     this.#runner = runner;
-    this.#answerer = answerer;
+    this.#subscribers = subscribers;
     this.#restart = restart;
     this.#restarted = restarted;
     this.#stop = stop;
@@ -114,7 +114,7 @@ export class Launcher implements LauncherActions {
       this.#runner.run({ ...app, folder, entry: join(folder, 'node_modules', app.package, app.entry), folders: this.#folders.of(app) });
     }
     this.#runner.keepOnly(new Set(list.apps.map(({ name }) => name)));
-    this.#answerer.update(list.apps);
+    this.#subscribers.update(list.apps);
     this.problems = [];
     if (first) this.#cleaning = this.#installer.clean([name, this.#own]).catch((error: Error) => this.#log.line(`cleaning: ${error.message}`));
   }

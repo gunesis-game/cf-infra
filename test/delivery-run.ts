@@ -68,11 +68,9 @@ export class DeliveryRun {
     const install = `${name}@${version}`.replace('@gunesis-game/', '');
     this.installs.push(install);
     if (this.broken.has(install)) throw new Error('pnpm install failed');
-    const { root, packageDir } = name.endsWith('stateful')
-      ? await this.#fixtures.installedStateful(name)
-      : name.includes('central')
-        ? await this.#fixtures.installedCentral(name)
-        : await this.#fixtures.installed(undefined, name);
+    const { sender, subscriber } = this.#fixtures;
+    const files = name.includes('sender') ? sender : name.includes('subscriber') ? subscriber : undefined;
+    const { root, packageDir } = await this.#fixtures.installed(undefined, name, files);
     if (name.endsWith('lib-x')) this.#fixtures.manifest(packageDir, (manifest) => { delete manifest.cfInfra; });
     if (version.endsWith('-bad')) this.#fixtures.manifest(packageDir, (manifest) => { manifest.bin = 'x'; });
     if (name.endsWith('slashes')) this.#fixtures.manifest(packageDir, (manifest) => { manifest.cfInfra.pathUrl = 'https://app.invalid//other.example/'; });

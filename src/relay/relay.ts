@@ -1,3 +1,4 @@
+import type { Channel } from './channel.ts';
 import { closeCodes } from './close-codes.ts';
 import type { DailyCount } from './daily-count.ts';
 import { RelayFrames } from './relay-frames.ts';
@@ -5,10 +6,11 @@ import type { RelayMember } from './relay-member.ts';
 import type { RelaySocket } from './relay-socket.ts';
 import type { RelayState } from './relay-state.ts';
 import type { SocketPair } from './socket-pair.ts';
+import type { Subscription } from './subscription.ts';
 
 /**
- * Passes questions and answers between computers. All connections are alike. Questions go to the computer where an app
- * runs that answers them, which says so itself, and answers go to the connection that asked.
+ * Passes messages and answers between computers. All connections are alike. A message goes to every computer where an
+ * app is subscribed to its channel, and an answer to the connection that sent the message.
  * Keeps nothing but the connections themselves and the count of the day, because Cloudflare removes the relay from
  * memory while nobody sends.
  */
@@ -24,8 +26,10 @@ export class Relay {
   readonly #ageLimit = 60 * 60 * 1000;
   /** Per connection, so also per hour. Answers do not count. */
   readonly #countLimit = 2000;
-  /** A computer says every minute that an app there answers. After this time without that, it has gone. */
-  readonly #answeringLimit = 150_000;
+  /** A computer says every minute what is subscribed there. After this time without that, it has gone. */
+  readonly #subscribedLimit = 150_000;
+  /** The length of the channels of a connection, as JSON. Cloudflare keeps 16 KB with a connection, at two bytes for some characters. */
+  readonly #channelsLimit = 6000;
   /** Per user. Enough for two computers that are renewing their connection. */
   readonly #connectionLimit = 5;
 
@@ -40,38 +44,40 @@ export class Relay {
   async fetch(request: Request): Promise<Response> {
     const identity = JSON.parse(decodeURIComponent(request.headers.get('x-identity') ?? 'null'));
     if (identity === null) return new Response(null, { status: 401 });
-    if (!this.#count.take(this.#connectionCost)) return this.#closeAll();
+    const use = this.#count.open(this.#connectionCost);
+    if (use === undefined) return this.#closeAll();
     const others = this.#find((member) => member.identity.user === identity.user);
-    for (const old of others.slice(this.#connectionLimit - 1)) old.close(closeCodes.old, 'too many connections');
+    for (const old of others.slice(this.#connectionLimit - 1)) this.#close(old, closeCodes.old, 'too many connections');
     const { socket, response } = this.#open();
     this.#state.acceptWebSocket(socket);
-    this.#remember(socket, { id: crypto.randomUUID(), since: Date.now(), identity, count: 0 });
+    this.#remember(socket, { id: crypto.randomUUID(), since: Date.now(), identity, count: 0, use });
     return response;
   }
 
   async webSocketMessage(socket: RelaySocket, message: string | ArrayBuffer): Promise<void> {
     // Every message that arrives is charged, also one that is refused.
-    if (!this.#count.take(1)) return void this.#closeAll();
+    if (!this.#count.take(socket)) return void this.#closeAll();
     // A connection that is being closed can still have messages on the way.
     if (socket.readyState !== 1) return;
     const member = this.#member(socket);
-    if (this.#isOld(member)) return socket.close(closeCodes.old, 'sign in again');
+    if (this.#isOld(member)) return this.#close(socket, closeCodes.old, 'sign in again');
     const frame = this.#frames.decode(message);
-    if (frame?.head.status === undefined) {
-      if (member.count >= this.#countLimit) return socket.close(closeCodes.tooMany, 'too many messages');
-      this.#remember(socket, { ...member, count: member.count + 1 });
-    }
-    if (typeof message === 'string') return this.#offer(socket, message);
-    if (frame === undefined || !Number.isSafeInteger(frame.head.id) || message.byteLength > this.#sizeLimit) return socket.close(closeCodes.wrong, 'not a question or an answer');
-    const { id, to, status } = frame.head;
-    // Only who got the question knows this address, so nobody else can answer it. The one who asked can have gone already.
-    if (status !== undefined) return void this.#send(this.#find((other) => other.id === to)[0], new Uint8Array(message));
+    if (frame === undefined || (message as ArrayBuffer).byteLength > this.#sizeLimit) return this.#refuse(socket);
+    const { head, body } = frame;
+    // Only who got the message knows this address, so nobody else can answer it. The one who sent it can have gone already.
+    if (head.answer !== undefined) return void this.#send(this.#find(({ id }) => id === head.to)[0], new Uint8Array(message as ArrayBuffer));
+    if (member.count >= this.#countLimit) return this.#close(socket, closeCodes.tooMany, 'too many messages');
+    this.#remember(socket, { ...member, count: member.count + 1 });
+    if (head.subscriptions !== undefined) return this.#subscribe(socket, head);
+    if (!Number.isSafeInteger(head.id)) return this.#refuse(socket);
     // The relay's own values come last, so that a message cannot replace them.
-    const question = this.#frames.encode({ ...frame.head, from: member.id, identity: member.identity }, frame.body);
-    if (!this.#send(this.#answering(), question)) this.#send(socket, this.#frames.encode({ id, status: 503, headers: [] }));
+    const passed = this.#frames.encode({ ...head, from: member.id, identity: member.identity }, body);
+    const subscribers = this.#subscribed().filter((other) => this.#member(other).subscribed!.channels.some(({ name }) => name === head.channel));
+    this.#send(socket, this.#frames.encode({ id: head.id, subscribers: subscribers.filter((other) => this.#send(other, passed)).length }));
   }
 
   webSocketClose(socket: RelaySocket): void {
+    this.#count.release(socket);
     try {
       socket.close();
     } catch {
@@ -87,23 +93,46 @@ export class Relay {
   #closeAll(): Response {
     const open = this.#state.getWebSockets().filter(({ readyState }) => readyState === 1);
     if (open.length > 0) console.error('the relay is closed until midnight (UTC), because it was used as much as it may be on one day');
-    for (const socket of open) socket.close(closeCodes.full, 'closed until midnight (UTC)');
+    for (const socket of open) this.#close(socket, closeCodes.full, 'closed until midnight (UTC)');
     return new Response(null, { status: 429 });
   }
 
-  /** An app that answers questions runs there. The message says which start of the launcher this is. */
-  #offer(socket: RelaySocket, launcher: string): void {
-    if (launcher.length > 100) return socket.close(closeCodes.wrong, 'not a question or an answer');
-    const current = this.#answering();
-    // Nobody can take the questions away from an app that runs. The same launcher can have a new connection.
-    if (current !== undefined && this.#member(current).answering!.launcher !== launcher) return void this.#send(socket, 'taken');
-    this.#remember(socket, { ...this.#member(socket), answering: { launcher, at: Date.now() } });
-    this.#send(socket, 'answering');
+  #refuse(socket: RelaySocket): void {
+    this.#close(socket, closeCodes.wrong, 'not something that a launcher sends');
   }
 
-  /** The connection that gets the questions. The newest, because an older one can be dead without anyone knowing. */
-  #answering(): RelaySocket | undefined {
-    return this.#find(({ answering }) => answering !== undefined && Date.now() - answering.at < this.#answeringLimit)[0];
+  #close(socket: RelaySocket, code: number, reason: string): void {
+    this.#count.release(socket);
+    socket.close(code, reason);
+  }
+
+  /**
+   * Takes everything that is subscribed on that computer now, instead of what it said before, and says which apps are
+   * refused. Nobody can take a channel away from an app that is subscribed, so others come first.
+   */
+  #subscribe(socket: RelaySocket, { launcher, subscriptions }: Record<string, unknown>): void {
+    const wanted = subscriptions as Subscription[];
+    const texts = Array.isArray(wanted) ? [launcher, ...wanted.flatMap((one) => [one?.app, one?.kind, one?.name])] : [undefined];
+    if (texts.some((text) => typeof text !== 'string') || (launcher as string).length > 100) return this.#refuse(socket);
+    // The same launcher can have a new connection. The earlier one can still answer, but gets no messages any more.
+    const [own, others] = [true, false].map((same) => this.#subscribed().filter((other) => (this.#member(other).subscribed!.launcher === launcher) === same));
+    for (const earlier of own) this.#remember(earlier, { ...this.#member(earlier), subscribed: undefined });
+    const taken = others.flatMap((other) => this.#member(other).subscribed!.channels);
+    const channels: Channel[] = [];
+    const refused: string[] = [];
+    for (const { app, kind, name } of wanted) {
+      const excluded = [...taken, ...channels].some((other) => other.name === name && (other.kind !== 'group' || kind !== 'group'));
+      const known = channels.some((other) => other.name === name);
+      if (excluded || (!known && JSON.stringify([...channels, { kind, name }]).length > this.#channelsLimit)) refused.push(app);
+      else if (!known) channels.push({ kind, name });
+    }
+    this.#remember(socket, { ...this.#member(socket), subscribed: { launcher: launcher as string, at: Date.now(), channels } });
+    this.#send(socket, this.#frames.encode({ refused }));
+  }
+
+  /** The connections of computers that still say what is subscribed there. An open one can be dead without anyone knowing. */
+  #subscribed(): RelaySocket[] {
+    return this.#find(({ subscribed }) => subscribed !== undefined && Date.now() - subscribed.at < this.#subscribedLimit);
   }
 
   /** The open connections that this is true for, the newest first. */
@@ -117,7 +146,7 @@ export class Relay {
   }
 
   /** Returns false if there is no such connection, or it ended just now. */
-  #send(socket: RelaySocket | undefined, message: string | Uint8Array<ArrayBuffer>): boolean {
+  #send(socket: RelaySocket | undefined, message: Uint8Array<ArrayBuffer>): boolean {
     try {
       socket?.send(message);
       return socket !== undefined;

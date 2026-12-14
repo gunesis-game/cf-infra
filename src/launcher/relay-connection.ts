@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { AnswerHead } from '../relay/answer-head.ts';
-import type { ReceivedQuestion } from '../relay/received-question.ts';
+import type { ReceivedMessage } from '../relay/received-message.ts';
 import { RelayFrames } from '../relay/relay-frames.ts';
-import type { StateQuestion } from '../relay/state-question.ts';
+import type { SentMessage } from '../relay/sent-message.ts';
 import type { LogFile } from './log-file.ts';
-import type { QuestionAnswerer } from './question-answerer.ts';
+import type { MessageAnswer } from './message-answer.ts';
 import type { SignIn } from './sign-in.ts';
-import type { StateAnswer } from './state-answer.ts';
+import type { Subscribers } from './subscribers.ts';
 
 /**
- * The one WebSocket between this computer and the relay. Questions and answers go over it in both directions.
- * It opens when it is needed, and stays open while something here answers questions, or else while apps ask.
+ * The one WebSocket between this computer and the relay. Messages and answers go over it in both directions.
+ * It opens when it is needed, and stays open while an app here is subscribed to a channel, or else while apps send.
  */
 export class RelayConnection {
   readonly #create: (token: string) => WebSocket;
@@ -19,9 +19,9 @@ export class RelayConnection {
   readonly #frames = new RelayFrames();
   /** Tells the relay that a new connection is from the same launcher as the earlier one. */
   readonly #itself = randomUUID();
-  /** For the body of a question or an answer. A little less than the relay accepts, because the headers come on top. */
+  /** For a message or the body of an answer. A little less than the relay accepts, because the rest comes on top. */
   readonly #sizeLimit = 15 * 1024 * 1024;
-  /** For all apps together. Keeps an app that asks without end from using up what Cloudflare includes. */
+  /** For all apps together. Keeps an app that sends without end from using up what Cloudflare includes. */
   readonly #hourLimit = 2000;
   readonly #answerLimit = 10_000;
   readonly #idleLimit = 10 * 60 * 1000;
@@ -32,7 +32,7 @@ export class RelayConnection {
   #socket: WebSocket | undefined;
   /** Resolves when the connection is open. Undefined if there is none. */
   #ready: Promise<WebSocket> | undefined;
-  /** Who the relay takes the questions from. */
+  /** Who the relay takes the messages from. */
   #user: string | undefined;
   #since = 0;
   /** How many messages came. */
@@ -40,13 +40,15 @@ export class RelayConnection {
   /** No attempt to connect comes before `next`. Every attempt can cost a request, so the pause doubles if they come soon after each other. */
   #attempt = { next: -Infinity, pause: 0 };
 
-  /** The questions of apps here that have no answer yet. */
-  readonly #waiting = new Map<number, PromiseWithResolvers<StateAnswer>>();
+  /** The messages of apps here that have no answer yet, and how many computers can still give one, as soon as the relay said so. */
+  readonly #waiting = new Map<number, PromiseWithResolvers<MessageAnswer | undefined> & { left?: number }>();
   #count = 0;
+  /** Whether the relay thinks that something is subscribed here. */
+  #told = false;
   #hour = { start: -Infinity, count: 0 };
-  #asked = -Infinity;
-  #answerer: QuestionAnswerer | undefined;
-  /** How many questions are being answered here. */
+  #sent = -Infinity;
+  #subscribers: Subscribers | undefined;
+  /** How many messages are being answered here. */
   #answering = 0;
 
   /** Takes what opens a WebSocket to the relay with a token of the user. */
@@ -57,34 +59,37 @@ export class RelayConnection {
     setInterval(() => this.#check(), 60_000).unref();
   }
 
-  /** Sends a question of an app here. Never throws an error. The contract says that the status is 503 if the data cannot be reached. */
-  async ask(question: Omit<StateQuestion, 'id'>, body: Uint8Array): Promise<StateAnswer> {
-    if (body.length > this.#sizeLimit) return this.#refuse(413, 'This is too large.');
-    this.#asked = Date.now();
+  /**
+   * Sends a message of an app here, as the user who is signed in. Returns the first answer, or undefined if nobody is
+   * subscribed to the channel. Throws an error if no answer came.
+   */
+  async send(channel: string, senderApp: string, state: string | Uint8Array): Promise<MessageAnswer | undefined> {
     const id = ++this.#count;
-    const answer = Promise.withResolvers<StateAnswer>();
+    const answer = Promise.withResolvers<MessageAnswer | undefined>();
     let late: NodeJS.Timeout | undefined;
     try {
+      const body = typeof state === 'string' ? new TextEncoder().encode(state) : state;
+      if (body.length > this.#sizeLimit) throw new Error('the message is too large');
       this.#limit();
+      this.#sent = Date.now();
       const socket = await this.#open();
       this.#waiting.set(id, answer);
-      late = setTimeout(() => answer.reject(new Error('no answer came')), this.#answerLimit);
-      this.#expect(socket, this.#frames.encode({ ...question, id }, body));
-      const given = await answer.promise;
-      if (given.status === 503) throw new Error('nobody answers now');
-      return given;
+      late = setTimeout(() => answer.reject(new Error('it took too long')), this.#answerLimit);
+      const message: SentMessage = { id, channel, senderApp, text: typeof state === 'string' };
+      this.#expect(socket, this.#frames.encode(message, body));
+      return await answer.promise;
     } catch (error) {
-      this.#log.line(`${question.app} cannot reach its data: ${(error as Error).message}`);
-      return this.#refuse(503, 'The data cannot be reached now.');
+      this.#log.line(`a message of ${senderApp} got no answer: ${(error as Error).message}`);
+      throw error;
     } finally {
       clearTimeout(late);
       this.#waiting.delete(id);
     }
   }
 
-  /** Takes what answers the questions that come in, from when an app runs that does, or undefined if it has gone. */
-  answerWith(answerer: QuestionAnswerer | undefined): void {
-    this.#answerer = answerer;
+  /** Takes what has the subscribed apps. Also when one was added to it or removed. */
+  subscribe(subscribers: Subscribers): void {
+    this.#subscribers = subscribers;
     void this.#check();
   }
 
@@ -92,6 +97,7 @@ export class RelayConnection {
   close(): void {
     const socket = this.#socket;
     this.#socket = this.#ready = this.#user = undefined;
+    this.#told = false;
     if (socket === undefined) return;
     // Otherwise the relay may not notice, and others wait for an answer.
     socket.close();
@@ -101,16 +107,25 @@ export class RelayConnection {
 
   /** Every minute, and when something changed. */
   async #check(): Promise<void> {
-    if (this.#answerer === undefined) {
-      if (Date.now() - this.#asked >= this.#idleLimit) this.close();
+    if (!this.#subscribers?.list.length) {
+      // The relay still has to hear once that the last one has gone.
+      if (this.#told) this.#ready?.then((socket) => this.#tell(socket), () => {});
+      if (Date.now() - this.#sent >= this.#idleLimit) this.close();
       return;
     }
-    // A question can come at any moment. The relay reacts, so this also finds out whether the connection still works.
+    // A message can come at any moment. The relay reacts, so this also finds out whether the connection still works.
     try {
-      this.#expect(await this.#open(), this.#itself);
+      this.#tell(await this.#open());
     } catch (error) {
       this.#log.line(`not connected to the relay: ${(error as Error).message}`);
     }
+  }
+
+  /** Says which apps are subscribed here. The relay takes this instead of what it knew before. */
+  #tell(socket: WebSocket): void {
+    const subscriptions = this.#subscribers?.list ?? [];
+    this.#told = subscriptions.length > 0;
+    this.#expect(socket, this.#frames.encode({ launcher: this.#itself, subscriptions }));
   }
 
   /** Returns the WebSocket when it can be used. Opens a new one first if there is none, or it is for another user or too old. */
@@ -139,8 +154,8 @@ export class RelayConnection {
     socket.binaryType = 'arraybuffer';
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     socket.addEventListener('open', () => {
-      // Before any question of an app here, which can be for the one that answers.
-      if (this.#answerer !== undefined) socket.send(this.#itself);
+      // Before any message of an app here, which can be for one that is subscribed.
+      if (this.#subscribers?.list.length) this.#tell(socket);
       resolve();
     });
     const end = (): void => {
@@ -152,8 +167,7 @@ export class RelayConnection {
     socket.addEventListener('message', ({ data }) => {
       if (socket !== this.#socket) return;
       this.#heard++;
-      if (data === 'taken') this.#taken();
-      else if (data !== 'answering') this.#receive(data);
+      this.#receive(data);
     });
     setTimeout(() => reject(new Error('the relay does not answer')), this.#answerLimit);
     await promise;
@@ -162,49 +176,48 @@ export class RelayConnection {
   }
 
   /** Sends something that the relay reacts to. If nothing at all comes, the connection is dead, and nothing else says so. */
-  #expect(socket: WebSocket, message: string | Uint8Array<ArrayBuffer>): void {
+  #expect(socket: WebSocket, message: Uint8Array<ArrayBuffer>): void {
     const before = this.#heard;
     socket.send(message);
     setTimeout(() => socket === this.#socket && this.#heard === before && this.close(), this.#answerLimit);
   }
 
-  /** The app has to be started again to try again, so that two computers do not take turns. */
-  #taken(): void {
-    this.#answerer = undefined;
-    this.#log.line('an app on another computer answers the questions already, so the one here gets none');
-  }
-
   #receive(message: unknown): void {
     const { head, body } = this.#frames.decode(message)!;
-    if (head.status === undefined) return void this.#answer(head as unknown as ReceivedQuestion, body);
-    const { id, status, headers } = head as unknown as AnswerHead;
-    this.#waiting.get(id)?.resolve({ status, headers, body });
+    if (head.refused !== undefined) return this.#subscribers?.refuse(head.refused as string[]);
+    if (head.channel !== undefined) return void this.#answer(head as unknown as ReceivedMessage, body);
+    const waiting = this.#waiting.get(head.id as number);
+    if (waiting === undefined) return;
+    const { answer } = head as unknown as AnswerHead;
+    // The first answer wins. The relay says how many computers got the message before any of them can answer.
+    if (answer) return waiting.resolve({ ...answer, body });
+    waiting.left = answer === null ? waiting.left! - 1 : head.subscribers as number;
+    if (waiting.left > 0) return;
+    if (answer === null) waiting.reject(new Error('every subscriber failed or stopped'));
+    else waiting.resolve(undefined);
   }
 
-  async #answer(question: ReceivedQuestion, body: Uint8Array): Promise<void> {
+  async #answer(message: ReceivedMessage, body: Uint8Array): Promise<void> {
+    const { from, id, text } = message;
+    let head: AnswerHead = { id, answer: null };
+    let content: Uint8Array | undefined;
     this.#answering++;
     try {
-      if (this.#answerer === undefined) throw new Error('no app on this computer takes it');
-      this.#reply(question, await this.#answerer.answer(question, body, this.#sizeLimit));
-    } catch (error) {
-      this.#log.line(`a question from the relay got no answer: ${(error as Error).message}`);
-      this.#reply(question, this.#refuse(503, 'The data cannot be reached now.'));
+      const state = text ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(body) : body;
+      const { status, headers, body: given } = await this.#subscribers!.deliver(message, state, this.#sizeLimit);
+      head = { id, answer: { status, headers } };
+      content = given;
+    } catch {
+      // The log says why for each app.
     } finally {
       this.#answering--;
     }
-  }
-
-  #reply({ from, id }: ReceivedQuestion, { status, headers, body }: StateAnswer): void {
     // If the connection ended in the meantime, the relay takes the answer from the next one too.
-    this.#ready?.then((socket) => socket.send(this.#frames.encode({ to: from, id, status, headers }, body)), () => {});
+    this.#ready?.then((socket) => socket.send(this.#frames.encode({ to: from, ...head }, content)), () => {});
   }
 
   #limit(): void {
     if (Date.now() - this.#hour.start >= 60 * 60 * 1000) this.#hour = { start: Date.now(), count: 0 };
-    if (++this.#hour.count > this.#hourLimit) throw new Error(`the apps asked more than ${this.#hourLimit} times in an hour`);
-  }
-
-  #refuse(status: number, text: string): StateAnswer {
-    return { status, headers: [['content-type', 'text/plain']], body: new TextEncoder().encode(text) };
+    if (++this.#hour.count > this.#hourLimit) throw new Error(`the apps sent more than ${this.#hourLimit} messages in an hour`);
   }
 }

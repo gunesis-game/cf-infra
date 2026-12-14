@@ -20,7 +20,7 @@ export class ContractChecker {
     if (cfInfra === undefined) return { app: false, problems: [] };
     const problems = this.#check(packageDir);
     if (problems.length > 0) return { app: true, problems };
-    const { app, stateful, hydration, stateStore: relayed } = this.#wiring(packageDir);
+    const { app, channel, producers, consumer, folders } = this.#wiring(packageDir);
     return {
       app: true,
       problems,
@@ -30,9 +30,10 @@ export class ContractChecker {
         // Without the names of files, which nobody needs after this.
         wiring: {
           takes: app.takes,
-          stateful: stateful.map(({ name, fields }) => ({ name, fields })),
-          hydration: hydration.map(({ name, stateful: data }) => ({ name, stateful: data })),
-          ...(relayed && { relayed: relayed.name, folders: relayed.needs.map(({ name }) => name) }),
+          ...(channel && { channel: { kind: channel.kind, name: channel.name } }),
+          producers: producers.map(({ name, channel: to }) => ({ name, channel: to })),
+          ...(consumer && { consumer: consumer.name }),
+          folders: folders.map(({ name }) => name),
         },
       },
     };

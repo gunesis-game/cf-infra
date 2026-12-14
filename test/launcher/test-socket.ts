@@ -22,14 +22,9 @@ export class TestSocket extends EventTarget {
     this.dispatchEvent(new Event('close'));
   }
 
-  /** The relay sends a text. */
-  say(data: string): void {
-    this.dispatchEvent(new MessageEvent('message', { data }));
-  }
-
-  /** The relay sends a request or an answer. */
-  pass(head: object): void {
-    this.dispatchEvent(new MessageEvent('message', { data: frames.encode(head).buffer }));
+  /** The relay sends something. */
+  pass(head: object, body = ''): void {
+    this.dispatchEvent(new MessageEvent('message', { data: frames.encode(head, new TextEncoder().encode(body)).buffer }));
   }
 
   /** What was sent since the last call, without the bodies. */

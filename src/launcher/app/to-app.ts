@@ -1,6 +1,6 @@
 import type { Identity } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/identity.ts';
-import type { StateDescription } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-description.ts';
 import type { InstalledApp } from '../installed-app.ts';
+import type { MessageAnswer } from '../message-answer.ts';
 
 /** What the launcher sends to the process of an app. `id` says which request it is about. */
 export type ToApp =
@@ -14,11 +14,11 @@ export type ToApp =
     readonly headers: [string, string][];
     readonly body: Uint8Array | undefined;
     readonly identity: Identity;
-    /** Which data the request is for, if it came through the relay. */
-    readonly state?: StateDescription;
+    /** What was sent and by which app, if this is a message from the channel of the app. */
+    readonly message?: { readonly senderApp: string; readonly state: string | Uint8Array };
   }
-  /** The answer to the `ask` with this `id`. */
-  | { readonly type: 'told'; readonly id: number; readonly status: number; readonly headers: [string, string][]; readonly body: Uint8Array }
+  /** What happened to the `produce` with this `id`. Without an answer and an error, nobody is subscribed. */
+  | { readonly type: 'produced'; readonly id: number; readonly answer?: MessageAnswer; readonly error?: string }
   /** The browser has taken the last part of the body, so the next one can come. */
   | { readonly type: 'more'; readonly id: number }
   /** The browser does not want the answer any more. */

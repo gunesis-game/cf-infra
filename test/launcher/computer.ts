@@ -185,7 +185,7 @@ export class Computer {
   }
 
   #showLogs(t: TestContext): void {
-    for (const name of ['launcher', 'demo', 'other', 'central']) {
+    for (const name of ['launcher', 'demo', 'other', 'notebook']) {
       const log = join(this.home, 'logs', `${name}.log`);
       if (existsSync(log)) t.diagnostic(`${name}:\n${readFileSync(log, 'utf8')}`);
     }

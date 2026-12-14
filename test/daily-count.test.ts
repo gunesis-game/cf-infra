@@ -1,60 +1,81 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { closeCodes } from '../src/relay/close-codes.ts';
-import { DailyCount } from '../src/relay/daily-count.ts';
 import { RelayFrames } from '../src/relay/relay-frames.ts';
 import { PageWorker } from '../src/worker/page-worker.ts';
 import type { AccessTokens } from '../src/worker/access-tokens.ts';
 import { FakeRelay } from './fake-relay.ts';
 import type { FakeSocket } from './fake-socket.ts';
-import { FakeStorage } from './fake-storage.ts';
 
 const day = 24 * 60 * 60 * 1000;
+let users = 0;
 
-test('never counts less than was used, and starts again every day', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 13, 23, 59, 59) });
-  const storage = new FakeStorage();
-  let used = 0;
-  // Removed from memory after one, two, three… messages.
-  let full = false;
-  for (let size = 1; !full; size++) {
-    const count = new DailyCount(storage, 1000);
-    for (let index = 0; index < size && !full; index++) {
-      if (count.take(1)) used++;
-      else full = true;
-    }
-    assert.ok((storage.get('used') as { used: number }).used >= used);
-  }
-  assert.ok(used > 500 && used <= 1000, String(used));
-  const late = new DailyCount(storage, 1000);
-  assert.equal(late.take(1), false);
-  assert.equal(new DailyCount(storage, 1000).take(1), false);
-  t.mock.timers.tick(1000);
-  for (const count of [late, new DailyCount(storage, 1000)]) assert.equal(count.take(20), true);
+const connect = async (relay: FakeRelay): Promise<{ status: number; socket: FakeSocket }> =>
+  await worker(relay).fetch(new Request('https://apps.test/relay', { headers: { upgrade: 'websocket', 'cf-access-jwt-assertion': 'x' } })) as unknown as { status: number; socket: FakeSocket };
+/** Another user each time, with a Worker that asks the relay each time. */
+const worker = (relay: FakeRelay): PageWorker => new PageWorker({ identity: async () => ({ user: `u${++users}`, email: 'ann@example.test' }) } as unknown as AccessTokens, relay);
+const send = (relay: FakeRelay, socket: FakeSocket) => relay.receive(socket, new RelayFrames().encode({ to: 'x', id: 1, answer: null }).buffer);
+
+test('messages cause no calls to the storage', async () => {
+  const relay = new FakeRelay();
+  const { kv } = relay.storage;
+  const ann = (await connect(relay)).socket;
+  assert.deepEqual([kv.reads, kv.writes], [1, 1]);
+  const bob = (await connect(relay)).socket;
+  for (let count = 0; count < 500; count++) await send(relay, count % 2 ? ann : bob);
+  relay.closed(ann);
+  for (let count = 0; count < 500; count++) await send(relay, bob);
+  assert.deepEqual([kv.reads, kv.writes], [1, 1]);
+  // Only when the last one closes.
+  relay.closed(bob);
+  assert.deepEqual([kv.reads, kv.writes], [1, 2]);
+  assert.equal((kv.get('used') as { used: number }).used, 1040);
 });
 
-test('saves seldom while the relay is busy, and wastes little while it is not', () => {
-  const busy = new FakeStorage();
-  const count = new DailyCount(busy, 16_100 * 20);
-  let used = 0;
-  while (count.take(1)) used++;
-  assert.equal(used, 16_100 * 20);
-  // Cloudflare's free plan has 100,000 a day.
-  assert.ok(busy.writes < 5100, String(busy.writes));
-  // A message every minute, with the relay removed from memory each time.
-  const quiet = new FakeStorage();
-  for (let minute = 0; minute < 24 * 60; minute++) assert.ok(new DailyCount(quiet, 16_100 * 20).take(1));
-  assert.equal((quiet.get('used') as { used: number }).used, 24 * 60 * 5);
-});
-
-test('refuses everything when the count cannot be read', (t) => {
+test('counts everything, whichever connections close, and starts again every day', async (t) => {
   t.mock.method(console, 'error', () => {});
-  const storage = new FakeStorage();
-  storage.broken = true;
-  const count = new DailyCount(storage, 1000);
-  assert.equal(count.take(1), false);
-  storage.broken = false;
-  assert.equal(count.take(1), true);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 13, 23, 30) });
+  const relay = new FakeRelay();
+  relay.limit = 1000;
+  let used = 0;
+  const open: FakeSocket[] = [];
+  for (let round = 0; ; round++) {
+    const { status, socket } = await connect(relay);
+    if (status !== 101) break;
+    used += 20;
+    open.push(socket);
+    for (let count = 0; count < round % 7; count++) {
+      await send(relay, socket);
+      if (socket.code === undefined) used++;
+    }
+    // Sometimes the first, sometimes the last, sometimes all, and one that the relay closes itself.
+    if (round % 5 === 1) relay.closed(open.shift()!);
+    if (round % 5 === 3) {
+      await relay.receive(open[0], 'wrong');
+      used++;
+      // Messages that were on the way, and then Cloudflare says that it was closed.
+      await send(relay, open[0]);
+      used++;
+      relay.closed(open.shift()!);
+    }
+    if (round % 5 === 4) for (const one of open.splice(0)) relay.closed(one);
+  }
+  assert.ok(used > 980 && used <= 1000, String(used));
+  assert.equal((relay.storage.kv.get('used') as { used: number }).used, used);
+  t.mock.timers.tick(30 * 60 * 1000);
+  const next = (await connect(relay)).socket;
+  await send(relay, next);
+  relay.closed(next);
+  assert.equal((relay.storage.kv.get('used') as { used: number }).used, 21);
+});
+
+test('refuses connections when the count cannot be read or saved', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const relay = new FakeRelay();
+  relay.storage.kv.broken = true;
+  assert.equal((await connect(relay)).status, 429);
+  relay.storage.kv.broken = false;
+  assert.equal((await connect(relay)).status, 101);
 });
 
 test('the relay closes every connection at the limit, and opens the next day', async (t) => {
@@ -68,7 +89,7 @@ test('the relay closes every connection at the limit, and opens the next day', a
     await worker.fetch(new Request('https://apps.test/relay', { headers: { upgrade: 'websocket', 'cf-access-jwt-assertion': 'x' } })) as unknown as { status: number; socket: FakeSocket };
   const [ann, silent, waiting] = [(await connect()).socket, (await connect()).socket, (await connect()).socket];
   for (let count = 0; ann.code === undefined; count++) {
-    assert.ok(count < 40);
+    assert.ok(count <= 40);
     await relay.receive(ann, new RelayFrames().encode({ id: 1 }).buffer);
   }
   assert.deepEqual([ann, silent, waiting].map(({ code }) => code), Array(3).fill(closeCodes.full));

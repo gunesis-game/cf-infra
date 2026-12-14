@@ -19,7 +19,7 @@ test('publishes exactly the versions that pnpm chose, also of what apps depend o
   for (const folder of ['old', 'lib', 'next', 'demo']) await registry.publish(join(root, folder));
   const launcher = { name: '@gunesis-game/cf-infra-launcher', version: '0.0.0-v1', content: Buffer.from('launcher') };
   const builder = new ProjectBuilder(new PackageRegistry(registry as unknown as Registry, launcher), launcher, undefined, 'https://page.test', '', new Pnpm());
-  const app = { name: 'demo', package: '@gunesis-game/demo', version: '1.0.0', entry: 'app.ts', pathUrl: '', wiring: { takes: [], stateful: [], hydration: [] } };
+  const app = { name: 'demo', package: '@gunesis-game/demo', version: '1.0.0', entry: 'app.ts', pathUrl: '', wiring: { takes: [], producers: [], folders: [] } };
   const { project, files } = await builder.build([app]);
   assert.deepEqual([...files.keys()].sort(), [
     '/npm/@gunesis-game/cf-infra-launcher', '/npm/@gunesis-game/cf-infra-launcher/-/cf-infra-launcher-0.0.0-v1.tgz',

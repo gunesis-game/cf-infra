@@ -8,125 +8,185 @@ import { FakeRelay } from './fake-relay.ts';
 import type { FakeSocket } from './fake-socket.ts';
 
 const frames = new RelayFrames();
-const read = (message: unknown) => {
-  const { head, body } = frames.decode((message as Uint8Array).slice().buffer)!;
-  return { ...head, body: Buffer.from(body).toString() };
-};
+const ok = { status: 200, headers: [['a', 'b']] };
+const hub = { app: '@a/notebook', kind: 'hub', name: 'notes' };
+const group = { app: '@a/board', kind: 'group', name: 'news' };
 
-async function connect(relay: FakeRelay, user = 'u1'): Promise<FakeSocket> {
-  const headers = { 'x-identity': encodeURIComponent(JSON.stringify({ user, email: `${user}é@example.test` })) };
-  const response = await relay.get('relay').fetch(new Request('https://relay.invalid/relay', { headers }));
-  return (response as unknown as { socket: FakeSocket }).socket;
+/** A computer that is connected to the relay. */
+class Peer {
+  readonly relay: FakeRelay;
+  readonly socket: FakeSocket;
+
+  constructor(relay: FakeRelay, socket: FakeSocket) {
+    this.relay = relay;
+    this.socket = socket;
+  }
+
+  static async connect(relay: FakeRelay, user = 'u1'): Promise<Peer> {
+    const headers = { 'x-identity': encodeURIComponent(JSON.stringify({ user, email: `${user}é@example.test` })) };
+    const response = await relay.get('relay').fetch(new Request('https://relay.invalid/relay', { headers }));
+    return new Peer(relay, (response as unknown as { socket: FakeSocket }).socket);
+  }
+
+  async say(head: object, body: string | Uint8Array = ''): Promise<void> {
+    await this.relay.receive(this.socket, frames.encode(head, Buffer.from(body)).buffer);
+  }
+
+  async send(channel: string, id = 1): Promise<void> {
+    await this.say({ id, channel });
+  }
+
+  /** Returns the apps that the relay refused. */
+  async subscribe(launcher: string, ...subscriptions: object[]): Promise<unknown> {
+    await this.say({ launcher, subscriptions });
+    return (this.socket.sent.length > 0 ? this.take() as { refused: string[] } : { refused: undefined }).refused;
+  }
+
+  /** The oldest thing that came and was not taken. */
+  take(): Record<string, unknown> {
+    const { head, body } = frames.decode((this.socket.sent.shift() as Uint8Array).slice().buffer)!;
+    return body.length > 0 ? { ...head, body: Buffer.from(body).toString() } : head;
+  }
+
+  get empty(): boolean {
+    return this.socket.sent.length === 0;
+  }
 }
 
-const answer = (to: unknown, id = 1, body: Uint8Array = new Uint8Array(), headers: [string, string][] = []) => frames.encode({ to, id, status: 200, headers }, body).buffer;
-const ask = (head: object = {}, body = '') => frames.encode({ id: 1, app: '@a/lobby', ...head }, Buffer.from(body)).buffer;
-
-/** A relay with a computer where an app runs that answers. */
-async function start() {
+test('passes a message on with the verified user, and the answer to the one who sent it', async () => {
   const relay = new FakeRelay();
-  const central = await connect(relay, 'owner');
-  await relay.receive(central, 'launcher-1');
-  assert.equal(central.sent.pop(), 'answering');
-  return { relay, central };
-}
-
-test('passes a question on with the verified user, and the answer to the one who asked', async () => {
-  const { relay, central } = await start();
-  const [ann, bob] = [await connect(relay, 'ann'), await connect(relay, 'bob')];
+  const [notebook, ann, bob] = [await Peer.connect(relay, 'owner'), await Peer.connect(relay, 'ann'), await Peer.connect(relay, 'bob')];
+  assert.deepEqual(await notebook.subscribe('launcher-1', hub), []);
   // A changed launcher claims to be someone else.
-  await relay.receive(bob, ask({ identity: { user: 'ann', email: 'ann' }, from: 'x', name: 'Orders' }, 'tea'));
-  const { from, ...question } = read(central.sent.pop()) as Record<string, unknown>;
-  assert.deepEqual(question, { id: 1, app: '@a/lobby', name: 'Orders', identity: { user: 'bob', email: 'bobé@example.test' }, body: 'tea' });
+  await bob.say({ id: 1, channel: 'notes', senderApp: '@a/lobby', text: true, identity: { user: 'ann', email: 'ann' }, from: 'x' }, 'tea');
+  const { from, ...message } = notebook.take();
+  assert.deepEqual(message, { id: 1, channel: 'notes', senderApp: '@a/lobby', text: true, identity: { user: 'bob', email: 'bobé@example.test' }, body: 'tea' });
   assert.notEqual(from, 'x');
-  await relay.receive(central, answer(from, 1, Buffer.from('done'), [['a', 'b']]));
-  assert.deepEqual(read(bob.sent.pop()), { to: from, id: 1, status: 200, headers: [['a', 'b']], body: 'done' });
+  assert.deepEqual(bob.take(), { id: 1, subscribers: 1 });
+  await notebook.say({ to: from, id: 1, answer: ok }, 'done');
+  assert.deepEqual(bob.take(), { to: from, id: 1, answer: ok, body: 'done' });
   // A user who has gone, and things that are no address.
-  relay.closed(bob);
-  for (const to of [from, undefined, 'ann', 'launcher-1']) await relay.receive(ann, answer(to));
-  assert.deepEqual([ann.sent, bob.sent, central.sent], [[], [], []]);
-  // It asks in the same way, and then answers itself.
-  await relay.receive(central, ask({ id: 7 }));
-  await relay.receive(central, answer((read(central.sent.pop()) as Record<string, unknown>).from, 7));
-  assert.equal((read(central.sent.pop()) as Record<string, unknown>).id, 7);
+  relay.closed(bob.socket);
+  for (const to of [from, undefined, 'ann', 'launcher-1']) await ann.say({ to, id: 1, answer: ok });
+  assert.ok(ann.empty && bob.empty && notebook.empty);
+  // It sends in the same way, also to itself.
+  await notebook.send('notes', 7);
+  const own = notebook.take();
+  assert.deepEqual(notebook.take(), { id: 7, subscribers: 1 });
+  await notebook.say({ to: own.from, id: 7, answer: null });
+  assert.equal(notebook.take().answer, null);
 });
 
-test('says at once that nobody answers', async () => {
-  const { relay, central } = await start();
-  relay.closed(central);
-  const ann = await connect(relay);
-  await relay.receive(ann, ask());
-  assert.deepEqual(read(ann.sent.pop()), { id: 1, status: 503, headers: [], body: '' });
+test('gives a message only to its channel, and says at once that nobody is subscribed', async () => {
+  const relay = new FakeRelay();
+  const [one, two, ann] = [await Peer.connect(relay, 'a'), await Peer.connect(relay, 'b'), await Peer.connect(relay, 'c')];
+  // Two apps on one computer get a message of their group once, because the launcher there passes it to both.
+  assert.deepEqual(await one.subscribe('l1', group, { ...group, app: '@a/other' }, hub), []);
+  assert.deepEqual(await two.subscribe('l2', group), []);
+  await ann.send('news');
+  assert.deepEqual([one.take().channel, two.take().channel], ['news', 'news']);
+  assert.deepEqual(ann.take(), { id: 1, subscribers: 2 });
+  await ann.send('notes');
+  assert.equal(one.take().channel, 'notes');
+  assert.deepEqual(ann.take(), { id: 1, subscribers: 1 });
+  await ann.send('News');
+  assert.deepEqual(ann.take(), { id: 1, subscribers: 0 });
+  // What a launcher says replaces what it said before.
+  await one.subscribe('l1', hub);
+  relay.closed(two.socket);
+  await ann.send('news');
+  assert.deepEqual(ann.take(), { id: 1, subscribers: 0 });
+  assert.ok(one.empty && two.empty);
 });
 
-test('nobody takes the questions from an app that runs', async (t) => {
+test('nobody takes a channel from an app that is subscribed', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const { relay, central } = await start();
-  const [ann, other] = [await connect(relay, 'ann'), await connect(relay, 'owner')];
-  await relay.receive(other, 'launcher-2');
-  assert.equal(other.sent.pop(), 'taken');
-  await relay.receive(ann, ask({ id: 1 }));
-  const first = read(central.sent.pop()) as Record<string, unknown>;
-  // The same launcher has a new connection. The earlier one can still answer.
+  const relay = new FakeRelay();
+  const [first, other, ann] = [await Peer.connect(relay, 'owner'), await Peer.connect(relay, 'owner'), await Peer.connect(relay, 'ann')];
+  // The second hub on the same computer, and one of the other kind.
+  assert.deepEqual(await first.subscribe('l1', hub, { ...hub, app: '@a/second' }, { ...hub, app: '@a/third', kind: 'group' }, group), ['@a/second', '@a/third']);
+  // On another computer, and only for the channels where that is so.
+  assert.deepEqual(await other.subscribe('l2', hub, group, { ...hub, app: '@a/free', name: 'free' }), ['@a/notebook']);
+  assert.deepEqual(await other.subscribe('l2', { ...group, kind: 'hub' }, { ...hub, kind: 'group' }), ['@a/board', '@a/notebook']);
+  // The same launcher has a new connection. The earlier one can still answer, and gets nothing more.
+  await ann.send('notes');
+  const { from } = first.take();
+  ann.take();
   t.mock.timers.tick(1);
-  const next = await connect(relay, 'owner');
-  await relay.receive(next, 'launcher-1');
-  assert.equal(next.sent.pop(), 'answering');
-  await relay.receive(ann, ask({ id: 2 }));
-  assert.equal((read(next.sent.pop()) as Record<string, unknown>).id, 2);
-  await relay.receive(central, answer(first.from, 1));
-  assert.equal((read(ann.sent.pop()) as Record<string, unknown>).id, 1);
+  const next = await Peer.connect(relay, 'owner');
+  assert.deepEqual(await next.subscribe('l1', hub, group), []);
+  for (const channel of ['notes', 'news']) {
+    await ann.send(channel, 2);
+    assert.equal(next.take().id, 2);
+    assert.deepEqual(ann.take(), { id: 2, subscribers: 1 });
+  }
+  assert.ok(first.empty);
+  await first.say({ to: from, id: 1, answer: ok });
+  assert.equal(ann.take().id, 1);
   // As long as it says so every minute. After that, it has gone, although nobody closed the connection.
   t.mock.timers.tick(149_000);
-  await relay.receive(next, 'launcher-1');
-  assert.equal(next.sent.pop(), 'answering');
+  assert.deepEqual(await next.subscribe('l1', hub), []);
   t.mock.timers.tick(149_000);
-  await relay.receive(other, 'launcher-2');
-  assert.equal(other.sent.pop(), 'taken');
+  assert.deepEqual(await other.subscribe('l2', hub), ['@a/notebook']);
   t.mock.timers.tick(1000);
-  await relay.receive(ann, ask({ id: 3 }));
-  assert.equal((read(ann.sent.pop()) as Record<string, unknown>).status, 503);
-  await relay.receive(other, 'launcher-2');
-  await relay.receive(ann, ask({ id: 4 }));
-  assert.equal((read(other.sent.pop()) as Record<string, unknown>).id, 4);
+  await ann.send('notes', 3);
+  assert.deepEqual(ann.take(), { id: 3, subscribers: 0 });
+  assert.deepEqual(await other.subscribe('l2', hub), []);
+  await ann.send('notes', 4);
+  assert.equal(other.take().id, 4);
+});
+
+test('refuses the channels that Cloudflare cannot keep with a connection, and takes the others', async () => {
+  const peer = await Peer.connect(new FakeRelay());
+  const many = Array.from({ length: 200 }, (_, index) => ({ app: `app-${index}`, kind: 'group', name: `channel-${index}` }));
+  assert.deepEqual(await peer.subscribe('l1', { app: 'long', kind: 'hub', name: '☕'.repeat(6000) }, hub), ['long']);
+  const refused = await peer.subscribe('l1', ...many) as string[];
+  assert.ok(refused.length > 0 && refused.length < 100, String(refused.length));
 });
 
 test('ends connections that are too old, too many or send too much', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const { relay, central } = await start();
-  const ann = await connect(relay);
+  const relay = new FakeRelay();
+  const [notebook, ann] = [await Peer.connect(relay, 'owner'), await Peer.connect(relay)];
+  await notebook.subscribe('l1', hub);
   // Everything counts, except answers.
-  for (let count = 0; count < 2100; count++) await relay.receive(ann, answer('x'));
-  for (let count = 0; count < 2000; count++) await relay.receive(ann, ask());
-  assert.equal(ann.code, undefined);
-  await relay.receive(ann, ask());
-  assert.equal(ann.code, closeCodes.tooMany);
+  for (let count = 0; count < 2100; count++) await ann.say({ to: 'x', id: 1, answer: ok });
+  for (let count = 0; count < 2000; count++) await ann.send('notes');
+  assert.equal(ann.socket.code, undefined);
+  await ann.send('notes');
+  assert.equal(ann.socket.code, closeCodes.tooMany);
 
-  for (const wrong of ['x'.repeat(101), new ArrayBuffer(2), new Uint8Array([255, 255, 255, 255, 1]).buffer, ask({ id: 'x' }), ask({}, 'x'.repeat(16 * 1024 * 1024))]) {
-    const socket = await connect(relay, 'wrong');
+  const encoded = (head: object, size = 0) => frames.encode(head, new Uint8Array(size)).buffer;
+  for (const wrong of [
+    'text', new ArrayBuffer(2), new Uint8Array([255, 255, 255, 255, 1]).buffer, encoded({ id: 'x', channel: 'notes' }), encoded({ id: 1, channel: 'notes' }, 16 * 1024 * 1024),
+    encoded({ subscriptions: [] }), encoded({ launcher: 'x'.repeat(101), subscriptions: [] }), encoded({ launcher: 'x', subscriptions: 'x' }),
+    encoded({ launcher: 'x', subscriptions: [null] }), encoded({ launcher: 'x', subscriptions: [{ ...hub, name: 1 }] }),
+  ]) {
+    const { socket } = await Peer.connect(relay, 'wrong');
     await relay.receive(socket, wrong);
     assert.equal(socket.code, closeCodes.wrong);
   }
 
-  const many: FakeSocket[] = [];
+  const many: Peer[] = [];
   for (let count = 0; count < 6; count++) {
     t.mock.timers.tick(1);
-    many.push(await connect(relay, 'many'));
+    many.push(await Peer.connect(relay, 'many'));
   }
-  assert.deepEqual(many.map(({ code }) => code), [closeCodes.old, ...Array(5).fill(undefined)]);
+  assert.deepEqual(many.map(({ socket }) => socket.code), [closeCodes.old, ...Array(5).fill(undefined)]);
 
   t.mock.timers.tick(60 * 60 * 1000);
-  await relay.receive(many[5], ask());
-  assert.equal(many[5].code, undefined);
+  await many[5].send('notes');
+  assert.equal(many[5].socket.code, undefined);
   t.mock.timers.tick(1);
-  await relay.receive(many[5], ask());
-  assert.equal(many[5].code, closeCodes.old);
-  // One that only listens gets nothing more.
-  central.sent.length = 0;
-  const late = await connect(relay);
-  await relay.receive(late, ask());
-  assert.equal((read(late.sent.pop()) as unknown as { status: number }).status, 503);
-  assert.deepEqual(central.sent, []);
+  await many[5].send('notes');
+  assert.equal(many[5].socket.code, closeCodes.old);
+  // One that only listens gets nothing more, and excludes nobody.
+  notebook.socket.sent.length = 0;
+  const late = await Peer.connect(relay);
+  await late.send('notes');
+  assert.deepEqual(late.take(), { id: 1, subscribers: 0 });
+  assert.ok(notebook.empty);
+  assert.deepEqual(await late.subscribe('l2', hub), []);
 });
 
 test('the Worker of the relay can be packed, without a Cloudflare module', () => {

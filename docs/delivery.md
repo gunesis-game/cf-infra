@@ -77,16 +77,16 @@ The launcher implements the interfaces on the computer of the user, see [Running
 
 | Contract | Implementation |
 | --- | --- |
-| `Bootstrap` | Created on the first request, in a process of its own. Its constructor gets what it takes: `Mount`, and the objects below for its own interfaces. |
-| `Stateful` | Passes the request to the [relay](data-relay.md#state-and-hydration), and the answer back |
-| `Hydration` | Asks the relay in the same way for all items that the user may see, and returns them to the app |
-| `StateStore` | For an app that [answers questions](data-relay.md#who-answers): says which data a request is for, and where the [folders](data-relay.md#the-folders-of-an-app) of the app are |
+| `Bootstrap`, `GroupChannel`, `HubChannel` | Created on the first request or message, in a process of its own. Its constructor gets what it takes: `Mount`, and the objects below for its own interfaces. An app on a [channel](data-relay.md#messages-and-channels) also gets the messages there, from when [a user opened it](data-relay.md#when-an-app-is-subscribed). |
+| `StateProducer` | Sends what the app gives it to its channel, through the [relay](data-relay.md#the-relay), and returns the answer |
+| `StateConsumer` | Returns what was sent with a message, as text or bytes |
+| `Folder` | The path of a [folder](data-relay.md#the-folders-of-an-app) on the user's computer that only this app can use |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
-| `Context` | `request`, `identity` and `logger`, made for each request |
-| `Identity` | What the Worker says about the user who signed in to the launcher |
+| `Context` | `request`, `identity`, `senderApp` and `logger`, made for each request and message |
+| `Identity` | What the Worker says about the user who signed in to the launcher, or for a message, to the one where it was sent |
 | `Logger` | A log file on the user's computer; at most 50 messages of 2,000 characters per level and request, after which `enqueue` returns `false` |
 
-Requests outside the path get `404` before the app runs. If the app throws, the browser gets a generic `500` and the error is logged. If what it throws is that its saved data could not be brought back, the browser gets `403` or `503`.
+Requests outside the path get `404` before the app runs. If the app throws, the browser gets a generic `500` and the error is logged. For a message, the sender is told that there is no answer.
 
 ## Cost
 
@@ -109,15 +109,15 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 
 ## Is the contract enough?
 
-Assessed for version 0.7.2.
+Assessed for version 0.9.1.
 
 **For an HTTP app with sign-in and logs: yes.** The launcher implements every interface that it uses.
 
 **For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract checks nothing in an app's dependencies, so an app can comply and still not run.
 
-**For apps that keep data: yes.** `Stateful` and `Hydration` go through the [relay](data-relay.md#state-and-hydration). `Hydration` brings saved data back to the code of an app. It only brings back what the app saved; keeping that consistent is up to its author.
+**For apps that exchange messages, or keep something: yes.** Messages go over [channels](data-relay.md#messages-and-channels), and an app that asks for a folder gets one. What is sent and kept, and keeping that consistent, is up to the authors.
 
-[Running an app decides who answers](data-relay.md#who-answers), and delivery publishes all of them alike. The contract leaves to cf-infra what happens when that app stops.
+[Running an app subscribes it](data-relay.md#when-an-app-is-subscribed), and delivery publishes all of them alike. The contract leaves to cf-infra when that is.
 
 **For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, or files too large to keep in memory ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the launcher here.
 

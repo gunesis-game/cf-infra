@@ -16,7 +16,7 @@ export class AppFolders {
 
   /** The paths, by the names that the author chose. */
   of({ name: app, wiring }: ListedApp): Record<string, string> {
-    return Object.fromEntries((wiring.folders ?? []).map((name) => {
+    return Object.fromEntries(wiring.folders.map((name) => {
       const folder = this.#home.in('folders', app, this.#directory(name));
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       return [name, folder];

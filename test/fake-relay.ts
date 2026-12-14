@@ -52,6 +52,6 @@ export class FakeRelay implements RelayNamespace, RelayState {
       const socket = new FakeSocket();
       // Node.js does not make a response with this status.
       return { socket, response: { status: 101, socket } as unknown as Response };
-    }, new DailyCount(this.storage.kv, this.limit));
+    }, new DailyCount(this, this.limit));
   }
 }

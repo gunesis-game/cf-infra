@@ -19,7 +19,7 @@ export class AppProcess {
   readonly #main: string;
   readonly #log: LogFile;
   readonly #relay: RelayConnection;
-  readonly #offer: () => void;
+  readonly #started: () => void;
   readonly #after: Promise<void>;
   readonly #answers = new Map<number, AppAnswer>();
   readonly #startLimit = 30_000;
@@ -29,17 +29,17 @@ export class AppProcess {
   #count = 0;
 
   /**
-   * Takes the folder with the launcher's own modules, the one in it that starts an app, and what to call when the app
-   * says that it answers questions.
+   * Takes the folder with the launcher's own modules, the one in it that starts an app, and what to call each time the
+   * process has started.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, answers: () => void, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, started: () => void, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
     this.#relay = relay;
-    this.#offer = answers;
+    this.#started = started;
     this.#after = after;
   }
 
@@ -101,6 +101,7 @@ export class AppProcess {
         if (child.killed) return;
         if ((message as FromApp)?.type === 'ready') {
           clearTimeout(late);
+          this.#started();
           resolve(child);
           return;
         }
@@ -125,11 +126,7 @@ export class AppProcess {
   }
 
   #receive(message: FromApp): void {
-    if (message.type === 'ask') return this.#ask(message);
-    if (message.type === 'answers') {
-      if (this.app.wiring.relayed === undefined) throw new Error('it answers questions, but its interfaces do not say so');
-      return this.#offer();
-    }
+    if (message.type === 'produce') return this.#produce(message);
     const answer = 'id' in message ? this.#answers.get(message.id) : undefined;
     // The browser can have gone already.
     if (answer === undefined || message.type === 'ready') return;
@@ -150,11 +147,14 @@ export class AppProcess {
     }
   }
 
-  /** The name of the app is not from the message, so an app only gets its own data. */
-  #ask({ id, name, method, url, headers, body }: FromApp & { type: 'ask' }): void {
-    if (!this.app.wiring.stateful.some((data) => data.name === name) || !(body instanceof Uint8Array)) throw new Error('a request for data that is not its own');
-    const { package: app, version } = this.app;
-    void this.#relay.ask({ app, version, name, method, url, headers }, body).then((answer) => this.#tell({ type: 'told', id, ...answer }));
+  /** The app does not say which app it is, and can only send to the channels that its author declared. */
+  #produce({ id, channel, state }: FromApp & { type: 'produce' }): void {
+    if (!this.app.wiring.producers.some((producer) => producer.channel === channel)) throw new Error('a message for a channel that it did not declare');
+    if (typeof state !== 'string' && !(state instanceof Uint8Array)) throw new Error('a message that is not text or bytes');
+    this.#relay.send(channel, this.app.package, state).then(
+      (answer) => this.#tell({ type: 'produced', id, answer }),
+      (error: Error) => this.#tell({ type: 'produced', id, error: error.message }),
+    );
   }
 
   #break({ response, done }: AppAnswer): void {

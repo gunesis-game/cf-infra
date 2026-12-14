@@ -19,7 +19,7 @@ export class RelayObject extends Relay {
     super(state, () => {
       const { 0: webSocket, 1: socket } = new WebSocketPair();
       return { socket, response: new Response(null, { status: 101, webSocket } as ResponseInit) };
-    }, new DailyCount(state.storage.kv, messagesPerDay));
+    }, new DailyCount(state, messagesPerDay));
   }
 }
 

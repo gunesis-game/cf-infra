@@ -16,12 +16,12 @@ import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { PageFiles } from './page-files.ts';
 import { ProgramKeys } from './program-keys.ts';
-import { QuestionAnswerer } from './question-answerer.ts';
 import { RelayConnection } from './relay-connection.ts';
 import type { Settings } from './settings.ts';
 import { SignIn } from './sign-in.ts';
 import { StartPage } from './start-page.ts';
 import { Starter } from './starter.ts';
+import { Subscribers } from './subscribers.ts';
 
 const file = process.argv[1];
 const options = process.argv.slice(2);
@@ -63,15 +63,15 @@ if (options.includes('--stop')) {
   // Only the WebSocket of Node.js takes headers.
   const socket = (token: string): WebSocket => new WebSocket(`${page.replace(/^http/, 'ws')}/relay`, { headers: { authorization: `Bearer ${token}` } } as unknown as string[]);
   const relay = new RelayConnection(socket, signIn, log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, () => answerer.use(app.name), after));
-  const answerer = new QuestionAnswerer(relay, runner, files, log);
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, () => subscribers.add(app), after));
+  const subscribers = new Subscribers(relay, runner, log);
   const launcher = new Launcher(
     signIn,
     files,
     new Installer(home, signIn, page, log),
     new AppFolders(home),
     runner,
-    answerer,
+    subscribers,
     (folder) => {
       runner.stop();
       relay.close();

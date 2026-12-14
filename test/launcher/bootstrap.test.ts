@@ -48,7 +48,7 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000, skip
   assert.equal(wrong.failed, true, wrong.text);
 
   // What an app has in its folders is not the launcher's to remove.
-  const file = join(computer.home, 'folders/central/data/items.txt');
+  const file = join(computer.home, 'folders/notebook/data/items.txt');
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, 'of the app');
   const removed = await run(windows ? '-Remove' : '--remove');

@@ -11,24 +11,17 @@ const checker = new ContractChecker(check, wiring);
 test('gives what is needed to build a compliant app', async (t) => {
   const { packageDir } = await new Fixtures(t).installed();
   assert.deepEqual(await checker.check(packageDir), {
-    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), wiring: { takes: ['Mount'], stateful: [], hydration: [] } },
+    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), wiring: { takes: ['Mount'], producers: [], folders: [] } },
   });
 });
 
-test('names the interfaces that describe the data of an app, and bring it back', async (t) => {
-  const { packageDir } = await new Fixtures(t).installedStateful();
-  const { compliant } = await checker.check(packageDir);
-  assert.deepEqual(compliant?.wiring, {
-    takes: ['Greetings', 'SavedGreetings'],
-    stateful: [{ name: 'Greetings', fields: [{ name: 'text', type: 'string', list: false, optional: false }] }],
-    hydration: [{ name: 'SavedGreetings', stateful: 'Greetings' }],
+test('names the channels that an app sends to and is on, and its folders', async (t) => {
+  const fixtures = new Fixtures(t);
+  const wired = async (files: Record<string, string>) => (await checker.check((await fixtures.installed(undefined, undefined, files)).packageDir)).compliant?.wiring;
+  assert.deepEqual(await wired(fixtures.sender), { takes: ['Greetings'], producers: [{ name: 'Greetings', channel: 'greetings' }], folders: [] });
+  assert.deepEqual(await wired(fixtures.subscriber), {
+    takes: ['Incoming', 'Data', 'Backup'], channel: { kind: 'hub', name: 'greetings' }, producers: [], consumer: 'Incoming', folders: ['Backup', 'Data'],
   });
-});
-
-test('recognises an app that answers questions, and its folders', async (t) => {
-  const { packageDir } = await new Fixtures(t).installedCentral();
-  const { compliant } = await checker.check(packageDir);
-  assert.deepEqual(compliant?.wiring, { takes: ['Files'], stateful: [], hydration: [], relayed: 'Files', folders: ['data', 'backup'] });
 });
 
 test('passes on the problems of an app that does not comply', async (t) => {

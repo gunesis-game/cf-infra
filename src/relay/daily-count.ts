@@ -1,55 +1,107 @@
-import type { CountStorage } from './count-storage.ts';
+import type { DayUse } from './day-use.ts';
+import type { RelayMember } from './relay-member.ts';
+import type { RelaySocket } from './relay-socket.ts';
+import type { RelayState } from './relay-state.ts';
 
 /**
  * Counts what the relay uses on one day, and says when that is enough. Cloudflare bills what goes over the included
  * amount instead of stopping. The unit is a message. A connection counts as 20, because Cloudflare charges a request
- * for it, and a request for 20 messages. The day is the one of Cloudflare, which is in UTC.
+ * for it, and a request for 20 messages.
+ * The count is spread over the open connections, and a closed one leaves its part to another. Only when none is open,
+ * it is in the storage, so messages cause no calls to that.
  */
 export class DailyCount {
-  readonly #storage: CountStorage;
+  readonly #state: RelayState;
   readonly #limit: number;
   readonly #key = 'used';
-  /**
-   * How much is saved ahead of its use, because every save is counted too. What was saved and not used is lost when
-   * Cloudflare removes the relay from memory, so this starts small, and grows while the relay is busy.
-   */
-  readonly #ahead = { first: 4, most: 64 };
-  #day = '';
-  #used = 0;
-  #saved = 0;
-  #next = 0;
 
-  constructor(storage: CountStorage, limit: number) {
-    this.#storage = storage;
+  constructor(state: RelayState, limit: number) {
+    this.#state = state;
     this.#limit = limit;
   }
 
-  /** Returns false if the day has no room for this. Also if the count cannot be read or saved, because then nobody knows. */
-  take(amount: number): boolean {
+  /**
+   * Returns what a new connection starts with, or undefined if the day has no room for it. Also if the storage does
+   * not work, because then nobody knows.
+   */
+  open(amount: number): DayUse | undefined {
     try {
-      this.#load();
-      if (this.#used + amount > this.#limit) return false;
-      const used = this.#used + amount;
-      if (used > this.#saved) {
-        const saved = used + this.#next;
-        this.#storage.put(this.#key, { day: this.#day, used: saved });
-        this.#saved = saved;
-        this.#next = Math.min(this.#next * 2, this.#ahead.most);
-      }
-      this.#used = used;
+      const alone = this.#open().length === 0;
+      const before = alone ? this.#kept() : this.#total();
+      if (before + amount > this.#limit) return undefined;
+      // This stays in the storage, so a relay that restarts without closing its connections loses only what came later.
+      if (alone) this.#keep(before + amount);
+      return { day: this.#today(), used: alone ? before + amount : amount };
+    } catch (error) {
+      this.#failed(error);
+      return undefined;
+    }
+  }
+
+  /** Counts a message from this connection. Returns false if the day has no room for it. */
+  take(socket: RelaySocket): boolean {
+    try {
+      const open = this.#open();
+      // A connection that was closed can still have messages on the way.
+      const holder = open.includes(socket) ? socket : open[0];
+      const total = holder === undefined ? this.#kept() : this.#total();
+      if (total + 1 > this.#limit) return false;
+      if (holder === undefined) this.#keep(total + 1);
+      else this.#set(holder, this.#used(holder) + 1);
       return true;
     } catch (error) {
-      console.error(`the count of the day does not work: ${error}`);
+      this.#failed(error);
       return false;
     }
   }
 
-  #load(): void {
-    const day = new Date().toISOString().slice(0, 10);
-    if (day === this.#day) return;
-    const kept = this.#storage.get(this.#key) as { day: string; used: number } | undefined;
-    this.#used = this.#saved = kept?.day === day ? kept.used : 0;
-    this.#next = this.#ahead.first;
-    this.#day = day;
+  /** Has to be called before the relay closes a connection, and when one was closed. The second time does nothing. */
+  release(socket: RelaySocket): void {
+    try {
+      const used = this.#used(socket);
+      if (used === 0) return;
+      const other = this.#open().find((one) => one !== socket);
+      if (other === undefined) this.#keep(used);
+      else this.#set(other, this.#used(other) + used);
+      this.#set(socket, 0);
+    } catch (error) {
+      this.#failed(error);
+    }
+  }
+
+  #open(): RelaySocket[] {
+    return this.#state.getWebSockets().filter(({ readyState }) => readyState === 1);
+  }
+
+  #total(): number {
+    return this.#open().reduce((sum, socket) => sum + this.#used(socket), 0);
+  }
+
+  #used(socket: RelaySocket): number {
+    return this.#ofToday((socket.deserializeAttachment() as RelayMember).use);
+  }
+
+  #set(socket: RelaySocket, used: number): void {
+    socket.serializeAttachment({ ...socket.deserializeAttachment() as RelayMember, use: { day: this.#today(), used } });
+  }
+
+  #kept(): number {
+    return this.#ofToday(this.#state.storage.kv.get(this.#key) as DayUse | undefined);
+  }
+
+  #keep(used: number): void {
+    this.#state.storage.kv.put(this.#key, { day: this.#today(), used });
+  }
+
+  #ofToday(use: DayUse | undefined): number {
+    return use?.day === this.#today() ? use.used : 0;
+  }
+
+  #today(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  #failed(error: unknown): void {
+    console.error(`the count of the day does not work: ${error}`);
   }
 }

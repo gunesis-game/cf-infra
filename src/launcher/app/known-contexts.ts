@@ -1,20 +1,16 @@
 import type { Context } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/context.ts';
-import type { StateDescription } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-description.ts';
 
-/** The contexts that the launcher made, and which data each is about, so that an app cannot pass off one of its own. */
+/** The contexts that the launcher made, and what was sent with each, so that an app cannot pass off one of its own. */
 export class KnownContexts {
-  readonly #contexts = new WeakMap<Context, StateDescription | undefined>();
+  readonly #contexts = new WeakMap<Context, string | Uint8Array | undefined>();
 
-  add(context: Context, state: StateDescription | undefined): void {
+  add(context: Context, state: string | Uint8Array | undefined): void {
     this.#contexts.set(context, state);
   }
 
-  has(context: Context): boolean {
-    return this.#contexts.has(context);
-  }
-
-  /** Undefined if the request is not for data, or the context is not one of ours. */
-  state(context: Context): StateDescription | undefined {
+  /** Returns what was sent, or undefined for an ordinary request. Throws an error if the context is not one of ours. */
+  state(context: Context): string | Uint8Array | undefined {
+    if (!this.#contexts.has(context)) throw new TypeError('pass the same context that the handle() of the app got');
     return this.#contexts.get(context);
   }
 }

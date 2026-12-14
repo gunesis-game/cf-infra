@@ -31,40 +31,36 @@ export class App implements Bootstrap {
 }
 `;
 
-  /** An app that needs data kept. */
-  readonly statefulApp = `import type { Bootstrap } from '../config/bootstrap.ts';
-import type { Greetings } from './greetings.ts';
-import type { SavedGreetings } from './saved-greetings.ts';
-
-export class App implements Bootstrap {
-  constructor(greetings: Greetings, savedGreetings: SavedGreetings) {}
-  async handle(): Promise<Response> { return new Response(); }
-}
-`;
-  readonly statefulInterface = `import type { Stateful } from '../config/stateful.ts';
-
-export interface Greetings extends Stateful<{ text: string }> {}
-`;
-  readonly hydrationInterface = `import type { Hydration } from '../config/hydration.ts';
+  /** An app that sends messages, and one that gets them and has folders. */
+  readonly sender = {
+    'src/app.ts': `import type { Bootstrap } from '../config/bootstrap.ts';
 import type { Greetings } from './greetings.ts';
 
-export interface SavedGreetings extends Hydration<Greetings> {}
-`;
-
-  /** The central app. */
-  readonly centralApp = `import type { Bootstrap } from '../config/bootstrap.ts';
-import type { Files } from './files.ts';
-
 export class App implements Bootstrap {
-  constructor(files: Files) {}
+  constructor(greetings: Greetings) {}
   async handle(): Promise<Response> { return new Response(); }
 }
-`;
-  readonly centralInterface = `import type { Folder } from '../config/folder.ts';
-import type { StateStore } from '../config/state-store.ts';
+`,
+    'src/greetings.ts': `import type { StateProducer } from '../config/state-producer.ts';
 
-export interface Files extends StateStore<{ data: Folder; backup: Folder }> {}
-`;
+export interface Greetings extends StateProducer<'greetings'> {}
+`,
+  };
+  readonly subscriber = {
+    'src/app.ts': `import type { HubChannel } from '../config/hub-channel.ts';
+import type { Backup } from './backup.ts';
+import type { Data } from './data.ts';
+import type { Incoming } from './incoming.ts';
+
+export class App implements HubChannel<'greetings'> {
+  constructor(incoming: Incoming, data: Data, backup: Backup) {}
+  async handle(): Promise<Response> { return new Response(); }
+}
+`,
+    'src/incoming.ts': "import type { StateConsumer } from '../config/state-consumer.ts';\n\nexport interface Incoming extends StateConsumer {}\n",
+    'src/data.ts': "import type { Folder } from '../config/folder.ts';\n\nexport interface Data extends Folder {}\n",
+    'src/backup.ts': "import type { Folder } from '../config/folder.ts';\n\nexport interface Backup extends Folder {}\n",
+  };
 
   constructor(test: TestContext) {
     this.#test = test;
@@ -100,16 +96,6 @@ export interface Files extends StateStore<{ data: Folder; backup: Folder }> {}
     this.write(packageDir, files);
     await hooks.updateConfig({ rootProjectManifestDir: packageDir });
     return { root, packageDir };
-  }
-
-  /** An installation folder with the app that keeps data. */
-  async installedStateful(name?: string): Promise<{ root: string; packageDir: string }> {
-    return this.installed(this.statefulApp, name, { 'src/greetings.ts': this.statefulInterface, 'src/saved-greetings.ts': this.hydrationInterface });
-  }
-
-  /** An installation folder with the central app. */
-  async installedCentral(name?: string): Promise<{ root: string; packageDir: string }> {
-    return this.installed(this.centralApp, name, { 'src/files.ts': this.centralInterface });
   }
 
   manifest(dir: string, change: (manifest: Record<string, any>) => void): void {
