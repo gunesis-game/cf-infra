@@ -17,3 +17,7 @@ The draft RegistryPlatform checks the existing reusable Google/email policy, exa
 ## Historical release approvals
 
 The checked-in src/retained-releases.json starts empty. It can record explicitly reviewed exact name/version/SHA512 triples for historical apps and supporting dependencies. Delivery merges those approvals with current releases, verifies the original upstream archive integrity, and applies the same snapshot ceilings. It never copies arbitrary previous versions. Historical entries do not create active catalogue apps. Review the entire dependency closure before adding entries. This is manual retention of package archives and metadata, not yet automatic capture of previous approvals or retention of historical lockfiles. No package bytes or credentials are committed.
+
+### Historical lockfiles
+
+Reviewed historical lockfile sources can be supplied through src/retained-lockfiles.json with the SHA256 of the previously published portable lockfile. The dry run reconstructs each lockfile using the same approved-release integrity checks, requires the original digest, and includes it under the original content-addressed path. Duplicate active lockfiles are not written twice. Both retention policies start empty. Automatic capture is still pending; do not commit private dependency metadata to this public repository. If lockfile sources are private, an approved private source is needed before populating this policy.

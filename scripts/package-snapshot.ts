@@ -1,3 +1,4 @@
+import { RetainedLockfiles } from '../src/retained-lockfiles.ts';
 import { RetainedReleases } from '../src/retained-releases.ts';
 import { PortableLockfile } from '../src/portable-lockfile.ts';
 import type { Release } from '../src/release.ts';
@@ -13,7 +14,7 @@ const maxTotal = 100 * 1024 * 1024;
 const namePattern = /^@gunesis-game\/[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = [], lockfiles?: ReadonlyMap<string, string>, launcher?: { bytes: Buffer; version: string; integrity: string }, retention = new RetainedReleases([])) {
+export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = [], lockfiles?: ReadonlyMap<string, string>, launcher?: { bytes: Buffer; version: string; integrity: string }, retention = new RetainedReleases([]), historicalLocks = new RetainedLockfiles([])) {
   const current = [...releases, ...libraries];
   if (new Set(current.map(r => r.name + '@' + r.version)).size !== current.length) throw new Error('Duplicate approved release');
   const all = retention.merge(current);
@@ -103,6 +104,12 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       await save(path, launcher.bytes);
       await save('launcher.json', Buffer.from(JSON.stringify({ name, version: launcher.version, integrity: launcher.integrity, tarball: origin + '/' + path })));
     }
+    const retainedLocks = historicalLocks.files(all);
+    const writtenLocks = new Set<string>();
+    for (const [path, bytes] of retainedLocks) {
+      await save(path, bytes);
+      writtenLocks.add(path);
+    }
     const catalogue = [];
     for (const release of [...releases].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
       if (!lockfiles) { catalogue.push(release); continue; }
@@ -111,7 +118,10 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       const lock = Buffer.from(new PortableLockfile().convert(source, all));
       const lockSha256 = createHash('sha256').update(lock).digest('hex');
       const lockPath = 'locks/' + lockSha256 + '.yaml';
-      await save(lockPath, lock);
+      if (!writtenLocks.has(lockPath)) {
+        await save(lockPath, lock);
+        writtenLocks.add(lockPath);
+      }
       catalogue.push({ ...release, lockSha256, lockPath: '/' + lockPath });
     }
     await save('catalogue.json', Buffer.from(JSON.stringify(catalogue)));
