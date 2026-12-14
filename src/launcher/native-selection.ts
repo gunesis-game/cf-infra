@@ -17,8 +17,9 @@ export class NativeSelection {
       const { hash, entry } = JSON.parse(saved);
       if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) || typeof entry !== 'string' || !isAbsolute(entry)) return;
       if (!lstatSync(this.#home.in('native-launchers')).isDirectory()) return;
-      const root = realpathSync(this.#home.in('native-launchers'));
-      const file = realpathSync(entry);
+      // Match fs.promises.realpath used by installation, including Windows 8.3 aliases.
+      const root = realpathSync.native(this.#home.in('native-launchers'));
+      const file = realpathSync.native(entry);
       const path = relative(root, file);
       if (isAbsolute(path) || !path.startsWith(hash + '-') || !path.endsWith(sep + 'launcher' + sep + 'bin.mjs') || !statSync(file).isFile()) return;
       return { hash, entry: file };
