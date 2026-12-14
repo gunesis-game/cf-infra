@@ -1,15 +1,17 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { HomeFolder } from './home-folder.ts';
 
-interface ApprovedRelease {
+export interface ApprovedRelease {
   readonly name: string;
   readonly version: string;
   readonly integrity: string;
   readonly entry: string;
+  /** SHA-256 of the complete CI-validated frozen lockfile. */
+  readonly lockSha256: string;
 }
 
 /** Stages an approved package through pnpm; never changes a running installation. */
@@ -29,8 +31,9 @@ export class PnpmInstaller {
     this.#run = run;
   }
 
-  async install(release: ApprovedRelease): Promise<{ folder: string; entry: string }> {
-    const { name, version, entry, integrity } = release;
+  async install(release: ApprovedRelease, lockfile: Uint8Array): Promise<{ folder: string; entry: string }> {
+    const { name, version, entry, integrity, lockSha256 } = release;
+    if (!/^[a-f0-9]{64}$/.test(lockSha256) || lockfile.byteLength === 0 || lockfile.byteLength > 1024 * 1024 || createHash('sha256').update(lockfile).digest('hex') !== lockSha256) throw new Error('Approved lockfile integrity mismatch');
     if (!/^@gunesis-game\/[a-z0-9][a-z0-9-]*$/.test(name) || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version) || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(integrity)) throw new Error('Invalid approved release');
     if (!entry || entry.split('/').some(p => !/^[A-Za-z0-9_@.-]+$/.test(p) || /^\.+$/.test(p))) throw new Error('Invalid package entry');
     const parent = this.#home.in('pnpm-apps', name.slice(name.indexOf('/') + 1));
@@ -39,6 +42,7 @@ export class PnpmInstaller {
     const folder = join(parent, version + '-' + randomUUID());
     await mkdir(staged, { mode: 0o700 });
     try {
+      await writeFile(join(staged, 'pnpm-lock.yaml'), lockfile);
       await writeFile(join(staged, 'package.json'), JSON.stringify({ private: true, type: 'module', packageManager: 'pnpm@12.29.0', dependencies: { [name]: version } }));
       await writeFile(join(staged, '.npmrc'), 'registry=https://registry.npmjs.org/\n@gunesis-game:registry=https://packages.gunesis.net/\n');
       // A private installation directory keeps real dependency paths inside the app's read boundary.
@@ -55,17 +59,17 @@ export class PnpmInstaller {
         env.PNPM_CONFIG_NPMRC_AUTH_FILE = auth;
         env.CF_INFRA_REGISTRY_TOKEN = token;
         try {
-          await this.#run(this.#program, ['install', '--prod', '--ignore-scripts', '--ignore-pnpmfile', '--no-frozen-lockfile'], staged, env);
+          await this.#run(this.#program, ['install', '--prod', '--ignore-scripts', '--ignore-pnpmfile', '--frozen-lockfile'], staged, env);
         } catch {
           throw new Error('pnpm installation failed');
         }
       } finally {
         await rm(auth, { force: true });
       }
-      // The catalogue integrity is mandatory, not merely the registry's own advertised checksum.
-      const lock = await readFile(join(staged, 'pnpm-lock.yaml'), 'utf8');
-      // Full structured lockfile verification is required before integration; do not activate a package on a substring check.
-      if (!lock) throw new Error('pnpm produced no lockfile');
+      // CI must validate the root and dependency closure before approving the lockfile hash.
+      // pnpm itself verifies the tarball integrity in the frozen lockfile.
+      const lock = await readFile(join(staged, 'pnpm-lock.yaml'));
+      if (createHash('sha256').update(lock).digest('hex') !== lockSha256) throw new Error('Frozen lockfile changed');
       const root = await realpath(join(staged, 'node_modules', name));
       const target = await realpath(join(root, entry));
       const inside = (base: string, child: string) => {
@@ -73,8 +77,11 @@ export class PnpmInstaller {
         return path !== '' && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
       };
       if (!inside(await realpath(staged), root) || !inside(root, target)) throw new Error('Installed entry escapes its package');
-      // Intentionally fail closed until pnpm lockfile integrity verification is wired up.
-      throw new Error('Catalogue integrity verification is not implemented; installation cannot be activated');
+      const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+      if (manifest.name !== name || manifest.version !== version) throw new Error('Installed package differs from approved release');
+      const relativeEntry = relative(await realpath(staged), target);
+      await rename(staged, folder);
+      return { folder, entry: join(folder, relativeEntry) };
     } finally {
       await rm(staged, { recursive: true, force: true });
     }

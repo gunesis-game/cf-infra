@@ -4,7 +4,7 @@ Replace the custom module delivery system with pnpm-managed installations. This 
 
 ## First implementation boundaries
 
-The delivery dry run builds a bounded snapshot from the exact releases already approved by the existing checker and delivery logic. The standalone snapshot workflow is removed. The draft PnpmInstaller stages an exact version with native pnpm, existing supply-chain settings, scripts disabled and a separate short-lived registry credential. It intentionally cannot activate an installation until the exact approved integrity can be checked from pnpm's structured lockfile data. It is not wired into production.
+The delivery dry run builds a bounded snapshot from the exact releases already approved by the existing checker and delivery logic. The standalone snapshot workflow is removed. The draft PnpmInstaller stages an exact version with native pnpm, existing supply-chain settings, scripts disabled and a separate short-lived registry credential. It accepts a CI-approved frozen lockfile, verifies its SHA-256 before and after pnpm runs, checks the installed package manifest and entry, and activates by renaming the staged directory. Unit tests use a fake pnpm invocation. The installer is not wired into production: CI must first produce and validate registry-specific lockfiles, including root archive integrity and the full dependency closure. pnpm's own frozen-lockfile integrity checking is used instead of implementing a lockfile parser in the launcher.
 
 ## Cutover requirements
 
