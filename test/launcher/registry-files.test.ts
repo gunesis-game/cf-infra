@@ -34,8 +34,8 @@ test('native installer preserves existing app wiring and refuses mismatched rele
     assert.deepEqual(bytes, lock);
     return { folder: '/installed', entry: '/installed/app.js' };
   } }, { of: () => ({ data: '/data' }) });
-  assert.deepEqual(await installer.install(app, release), { ...app, folder: '/installed', entry: '/installed/app.js', folders: { data: '/data' } });
   assert.deepEqual(await installer.install(app), { ...app, folder: '/installed', entry: '/installed/app.js', folders: { data: '/data' } });
-  await assert.rejects(installer.install(app, { ...release, version: '2.0.0' }), /differs/);
+  assert.deepEqual(await installer.install(app), { ...app, folder: '/installed', entry: '/installed/app.js', folders: { data: '/data' } });
+  await assert.rejects(installer.install({ ...app, version: '2.0.0' }), /No approved/);
   assert.equal(calls, 1);
 });

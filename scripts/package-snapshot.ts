@@ -115,7 +115,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       if (!lockfiles) { catalogue.push(release); continue; }
       const source = lockfiles.get(release.name);
       if (!source) throw new Error('Missing approved application lockfile');
-      const lock = Buffer.from(new PortableLockfile().convert(source, all));
+      const lock = Buffer.from(new PortableLockfile().convert(source, current, release));
       const lockSha256 = createHash('sha256').update(lock).digest('hex');
       const lockPath = 'locks/' + lockSha256 + '.yaml';
       if (!writtenLocks.has(lockPath)) {

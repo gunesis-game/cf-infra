@@ -8,7 +8,7 @@ The launcher should bootstrap pinned standalone pnpm 12.29.0 and use Node 26, in
 
 Target: one assets-only Worker, packages.gunesis.net, existing Google identity provider and reusable allow policy, zero runtime code for matched asset requests, no KV, R2, D1 or extra schedules. Snapshot ceilings: 2,000 files, 5 MiB per file, 100 MiB total, 50 package names. Cloudflare free-plan limits: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/ . No live deployment or Access changes until admission and repository policy allow them. No GitHub Packages credential is needed by consumers after cutover; upstream remains unchanged for publishers.
 
-This is an incremental migration, not an enabled registry. The dry run only includes currently selected releases, not historical versions. Tests and live compatibility checks remain required.
+This is an incremental migration, not an enabled registry. The dry run includes current releases and explicitly approved historical versions and lockfiles. Tests and live compatibility checks remain required.
 
 ## Deployment adapter
 
@@ -24,4 +24,10 @@ Reviewed historical lockfile sources can be supplied through src/retained-lockfi
 
 ## pnpm-first bootstrap candidate
 
-The dry run now builds both self-contained native bootstrap scripts from the same pnpm-packed launcher archive as the registry. Each embeds the standalone pnpm provisioning script, initial launcher archive and SHA256, and a native startup helper. Provisioning precedes offline package installation and atomic launcher activation; an existing validated update pointer takes precedence. No bootstrap candidates are published and existing production bootstrap scripts remain unchanged. The pnpm runtime shim layout and clean-machine execution still require real Windows/Linux verification. Uninstall parity, shared installation code consolidation, and production cutover are not yet implemented.
+The dry run now builds both self-contained native bootstrap scripts from the same pnpm-packed launcher archive as the registry. Each embeds the standalone pnpm provisioning script, initial launcher archive and SHA256, and a native startup helper. Provisioning precedes offline package installation and atomic launcher activation; an existing validated update pointer takes precedence. No bootstrap candidates are published and existing production bootstrap scripts remain unchanged. The pnpm runtime shim layout and clean-machine execution still require real Windows/Linux verification. Bootstrap and updates share one offline installer. Production cutover remains pending.
+
+## Local registry verification
+
+The delivery dry run now checks the root importer, exact scoped resolutions and the installable catalogue against the selected releases. Historical releases are retained for rollback only. The launcher reads the planned lockfiles and launcher archive back from the in-memory upload plan and verifies their digests. The bootstrap and registry must contain the same archive.
+
+The loopback integration test packs a fixture, creates a snapshot, and uses real pnpm to install from a frozen lockfile with the production supply-chain settings. It substitutes a local origin and a fixture credential. On Linux, pnpm 12.29.0 sent authenticated encoded scoped metadata and tarball requests. This confirms client behaviour only. Cloudflare path normalization, Access token acceptance, alternative routes and cost admission still require verification before cutover.

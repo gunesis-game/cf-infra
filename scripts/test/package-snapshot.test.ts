@@ -1,3 +1,4 @@
+import { RegistryAssetPlan } from '../../src/registry-asset-plan.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
@@ -78,3 +79,39 @@ for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']
     assert.deepEqual(await readdir(root), []);
   });
 }
+
+test('the native launcher can read the planned catalogue, lockfile and identical launcher archive', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'registry-integration-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const output = join(root, 'assets');
+  const fake = (async (url: string) => url === tarball ? new Response(bytes) : Response.json(metadata)) as typeof fetch;
+  const lock = `lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      '${name}':
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  '${name}@1.0.0':
+    resolution: {integrity: ${integrity}, tarball: ${tarball}}
+
+snapshots:
+
+  '${name}@1.0.0': {}
+`;
+  const launcher = { bytes, integrity, version: '0.1.0' };
+  const build = (source: string) => snapshot([release], origin, output, 'test-token', fake, [], new Map([[name, source]]), launcher);
+  await assert.rejects(build(lock.replace('specifier: 1', 'specifier: 2')), /importer/);
+  await assert.rejects(build(lock.replace('    resolution:', '    skipped:')), /Unsupported upstream/);
+  await build(lock);
+  const assets = new RegistryAssetPlan();
+  await assets.read(output);
+  await assets.verify([release], bytes);
+  await assert.rejects(assets.verify([release], Buffer.from('different')), /launchers differ/);
+  await assert.rejects(assets.verify([{ ...release, entry: 'other.js' }], bytes), /Catalogue differs/);
+});

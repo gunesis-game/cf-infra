@@ -1,3 +1,5 @@
+import { RegistryFiles } from './launcher/registry-files.ts';
+import type { PackageRelease } from './launcher/package-release.ts';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -24,6 +26,27 @@ export class RegistryAssetPlan {
   }
 
   get bytes(): number { return this.#total; }
+
+  /** Exercise the launcher reader against exactly the bytes selected for upload. No network or credentials. */
+  async verify(releases: readonly PackageRelease[], launcher: Buffer): Promise<void> {
+    const files = new RegistryFiles({ token: async () => 'dry-run' }, async input => {
+      const url = new URL(String(input));
+      if (url.origin !== 'https://packages.gunesis.net') throw new Error('Unexpected registry origin');
+      const item = this.#manifest[url.pathname];
+      const asset = item && this.#assets.get(item.hash);
+      if (!asset) throw new Error('Missing registry asset ' + url.pathname);
+      return new Response(asset.bytes, { headers: { 'content-type': asset.type } });
+    });
+    const catalogue = await files.catalogue();
+    if (catalogue.length !== releases.length) throw new Error('Unexpected catalogue size');
+    for (const release of releases) {
+      const item = catalogue.find(r => r.name === release.name && r.version === release.version);
+      if (!item || item.entry !== release.entry || item.integrity !== release.integrity) throw new Error('Catalogue differs from approved release');
+      await files.lockfile(item);
+    }
+    const archive = await files.launcher();
+    if (!archive?.bytes.equals(launcher)) throw new Error('Bootstrap and registry launchers differ');
+  }
 
   /** Only materializes the content hashes Cloudflare requests, never the whole snapshot again. */
   bucket(hashes: readonly string[]): FormData {

@@ -72,6 +72,7 @@ const delivery = new Delivery(
       const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles, archive, new RetainedReleases(retained), new RetainedLockfiles(historicalLocks));
       const assets = new RegistryAssetPlan();
       await assets.read(join(directory, 'assets'));
+      await assets.verify(releases, archive.bytes);
       console.log('Validated registry snapshot: %d files, %d bytes; asset manifest %s', result.files, result.bytes, assets.digest);
     } finally {
       await rm(directory, { recursive: true, force: true });
