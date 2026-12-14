@@ -6,7 +6,9 @@ import type { HomeFolder } from './home-folder.ts';
 export class NativeSelection {
   readonly #home: HomeFolder;
   constructor(home: HomeFolder) { this.#home = home; }
-  entry(): string | undefined {
+  entry(): string | undefined { return this.selected()?.entry; }
+
+  selected(): { hash: string; entry: string } | undefined {
     const saved = this.#home.read('native-launcher.json');
     if (!saved) return;
     try {
@@ -16,7 +18,7 @@ export class NativeSelection {
       const file = realpathSync(entry);
       const path = relative(root, file);
       if (isAbsolute(path) || !path.startsWith(hash + '-') || !path.endsWith(sep + 'launcher' + sep + 'bin.mjs') || !statSync(file).isFile()) return;
-      return file;
+      return { hash, entry: file };
     } catch { return; }
   }
 }

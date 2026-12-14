@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 /** Packs only the trusted launcher source, without running package lifecycle scripts. */
@@ -21,7 +21,8 @@ export class LauncherArchive {
       const { PATH, Path, SystemRoot, WINDIR, HOME, USERPROFILE, TEMP, TMP, TMPDIR, PNPM_HOME, LOCALAPPDATA, APPDATA } = process.env;
       await mkdir(output);
       await mkdir(project);
-      await cp(this.#source, join(project, 'launcher'), { recursive: true });
+      const legacy = new Set(['legacy-main.ts', 'app-installer.ts', 'node-installer.ts', 'packed-modules.ts']);
+      await cp(this.#source, join(project, 'launcher'), { recursive: true, filter: path => !legacy.has(basename(path)) });
       await cp(join(dirname(this.#source), 'relay'), join(project, 'relay'), { recursive: true });
       for (const name of await readdir(project, { recursive: true })) {
         if (!/\.(?:ts|mjs)$/.test(name)) continue;

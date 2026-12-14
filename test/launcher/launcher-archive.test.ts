@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { execFile, fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -30,6 +31,34 @@ test('native pnpm packs and installs the actual trusted launcher', { timeout: 12
     const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
     assert.equal(manifest.version, archive.version);
     await promisify(execFile)(process.execPath, [join(installed, 'launcher', 'bin.mjs'), '--stop'], { cwd: project, env: { ...env, CF_INFRA_HOME: home }, timeout: 15_000 });
+    const code = await realpath(installed);
+    for (const name of ['legacy-main.ts', 'app-installer.ts', 'node-installer.ts', 'packed-modules.ts']) {
+      await assert.rejects(readFile(join(code, 'launcher', name)), { code: 'ENOENT' });
+    }
+    const folder = join(root, 'app');
+    const entry = join(folder, 'node_modules', 'demo', 'index.ts');
+    await mkdir(join(folder, 'node_modules', 'demo'), { recursive: true });
+    await writeFile(join(folder, 'node_modules', 'demo', 'package.json'), '{"type":"module"}');
+    await writeFile(entry, `
+      import { readFileSync } from 'node:fs';
+      import assert from 'node:assert/strict';
+      assert.equal(process.env.CF_INFRA_REGISTRY_TOKEN, undefined);
+      assert.throws(() => readFileSync(${JSON.stringify(join(project, 'launcher.tgz'))}), { code: 'ERR_ACCESS_DENIED' });
+      export class Demo { value: number = 42; }
+    `);
+    const child = fork(join(code, 'launcher', 'run-app.mjs'), {
+      cwd: folder, env: {}, windowsHide: true,
+      execArgv: ['--permission', '--allow-fs-read=' + code, '--allow-fs-read=' + folder, '--disable-sigusr1'],
+    });
+    const exit = once(child, 'exit');
+    try {
+      const ready = once(child, 'message', { signal: AbortSignal.timeout(15_000) });
+      child.send({ type: 'start', app: { entry, wiring: { takes: [] } } });
+      assert.deepEqual((await Promise.race([ready, exit]))[0], { type: 'ready' });
+    } finally {
+      child.kill();
+      await exit;
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

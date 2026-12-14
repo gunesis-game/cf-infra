@@ -14,7 +14,7 @@ export class LauncherPacker {
   pack(settings: Settings): string {
     const modules = new Map<string, string>();
     const collector = new ModuleCollector(modules, this.#sourceDir, 'code');
-    const main = collector.add(join(this.#sourceDir, 'launcher/main.ts'));
+    const main = collector.add(join(this.#sourceDir, 'launcher/legacy-main.ts'));
     const starter = collector.add(join(this.#sourceDir, 'launcher/app/app-starter.ts'));
     // The start of the process of an app. Written here because the collector refuses import(), which only this needs.
     modules.set('run-app.js', [

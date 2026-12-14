@@ -4,6 +4,4 @@ export interface Settings {
   readonly page: string;
   /** The port of every app on the user's computer. */
   readonly port: number;
-  /** Build-time migration selection; never set by normal delivery until registry admission. */
-  readonly registry?: boolean;
 }
