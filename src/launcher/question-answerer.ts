@@ -3,6 +3,7 @@ import type { AppRunner } from './app-runner.ts';
 import type { AppWiring } from './app-wiring.ts';
 import { CollectedAnswer } from './collected-answer.ts';
 import type { ListedApp } from './listed-app.ts';
+import type { LogFile } from './log-file.ts';
 import type { PageFiles } from './page-files.ts';
 import type { RelayConnection } from './relay-connection.ts';
 import type { StateAnswer } from './state-answer.ts';
@@ -12,22 +13,28 @@ export class QuestionAnswerer {
   readonly #relay: RelayConnection;
   readonly #runner: AppRunner;
   readonly #files: PageFiles;
+  readonly #log: LogFile;
   readonly #askAgain = 60_000;
   /** All apps on the page, whose list describes the data of each. */
   #apps: readonly ListedApp[] = [];
-  /** The name of the app that answers. Undefined as long as no app said so. */
+  /** The name of the first app that said that it answers. Undefined as long as no app did. */
   #name: string | undefined;
   #asked = -Infinity;
   #asking: Promise<void> | undefined;
 
-  constructor(relay: RelayConnection, runner: AppRunner, files: PageFiles) {
+  constructor(relay: RelayConnection, runner: AppRunner, files: PageFiles, log: LogFile) {
     this.#relay = relay;
     this.#runner = runner;
     this.#files = files;
+    this.#log = log;
   }
 
-  /** An app that runs says that it answers. */
+  /** An app that runs says that it answers. Only the first one counts, until the launcher stops or that app is gone. */
   use(name: string): void {
+    if (this.#name !== undefined) {
+      if (this.#name !== name) this.#log.line(`${this.#name} was the first here to answer questions, so ${name} gets none`);
+      return;
+    }
     this.#name = name;
     this.#relay.answerWith(this);
   }

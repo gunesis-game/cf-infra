@@ -63,7 +63,7 @@ if (options.includes('--stop')) {
   const socket = (token: string): WebSocket => new WebSocket(`${page.replace(/^http/, 'ws')}/relay`, { headers: { authorization: `Bearer ${token}` } } as unknown as string[]);
   const relay = new RelayConnection(socket, signIn, log);
   const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, () => answerer.use(app.name), after));
-  const answerer = new QuestionAnswerer(relay, runner, files);
+  const answerer = new QuestionAnswerer(relay, runner, files, log);
   const launcher = new Launcher(
     signIn,
     files,

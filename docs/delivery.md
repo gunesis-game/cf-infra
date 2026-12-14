@@ -109,7 +109,7 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 
 ## Is the contract enough?
 
-Assessed for version 0.7.1.
+Assessed for version 0.7.2.
 
 **For an HTTP app with sign-in and logs: yes.** The launcher implements every interface that it uses.
 
@@ -117,7 +117,7 @@ Assessed for version 0.7.1.
 
 **For apps that keep data: yes.** `Stateful` and `Hydration` go through the [relay](data-relay.md#state-and-hydration). `Hydration` brings saved data back to the code of an app. It only brings back what the app saved; keeping that consistent is up to its author.
 
-**One thing differs from its text.** It says that the root finds the one app that answers for the data among the packages that it installs, and reports it if there are two. Here [only running an app decides that](data-relay.md#who-answers), and delivery publishes all of them alike. [cf-infra-app#19](https://github.com/gunesis-game/cf-infra-app/issues/19) asks to correct the text. The interfaces and `check` stay as they are.
+[Running an app decides who answers](data-relay.md#who-answers), and delivery publishes all of them alike. The contract leaves to cf-infra what happens when that app stops.
 
 **For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, or files too large to keep in memory ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the launcher here.
 

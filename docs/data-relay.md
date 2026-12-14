@@ -171,9 +171,11 @@ An app answers questions if its author built it with the contract's interface fo
 1. The app is in the list like any other, on every computer. Delivery and the launcher do not treat it differently.
 2. When a user opens it, its process starts. When its class then gets the object for that interface, the process tells the launcher that the app answers (`src/launcher/app/app-starter.ts`).
 3. The launcher stays connected, and tells the relay so every minute. From then on the relay sends the questions there.
-4. It ends when the launcher stops or the app disappears from the list. After a start of the computer, the user opens the app again. If the app crashes, or gets a new version, the next question starts it.
+4. It ends when the launcher stops or the app disappears from the list. Then nobody answers until a user opens such an app again, also after a start of the computer. If the app crashes, or gets a new version, the next question starts it.
 
-**Nobody takes the questions from an app that runs.** Everyone has the app in the list and can open it, which must not move the data. So the relay refuses a second computer, also one of the same user, as long as the first says every minute that it answers. The second one writes that in `launcher.log`, and does not try again until its launcher is started again and the app opened. The relay takes another computer when the first is closed, or silent for two and a half minutes.
+**Nobody takes the questions from an app that runs.** Everyone has the app in the list and can open it, which must not move the data. On one computer, the first app that says that it answers does so, and a second one gets no questions. It still shows its own pages. Between computers, the relay refuses a second one, also one of the same user, as long as the first says every minute that it answers. The second one writes that in `launcher.log`, and does not try again until its launcher is started again and the app opened. The relay takes another computer when the first is closed, or silent for two and a half minutes.
+
+**Nobody takes over by itself either.** If the app that answered is gone, another one that is open already does not continue in its place, because it has other data. The apps get `503` until a user opens one. The contract leaves this to cf-infra ([cf-infra-app#19](https://github.com/gunesis-game/cf-infra-app/issues/19)).
 
 **Everyone who can sign in is trusted with this.** If no such app runs, the first person on the sign-in list who opens one gets the questions of everyone, with the data in them. The list of people is the only protection, and which computer should do it is for them to agree on.
 
@@ -196,7 +198,6 @@ With each request goes who the user is, and which app and interface it is for. T
 
 - **One gets the questions at a time**, the one that runs. The list can have more than one, and a user decides which one to open. If none runs, the apps that keep data get `503`.
 - **The data belongs to the computer where it runs.** On another computer the same app has other folders, so it starts with what is there, which can be nothing. cf-infra does not move data.
-- **The contract still says something else**: that the root finds the one such app among the packages that it installs, and reports it if there are two. Since 2026-12-14 that is not done here, by decision of the owner. [cf-infra-app#19](https://github.com/gunesis-game/cf-infra-app/issues/19) asks to correct it.
 - The launcher remembers for each request which app and interface it is for, and `describe` tells that. It answers only for the request that the launcher made, so an app cannot imitate one.
 - The launcher takes the description of the items from the list on the page, never from a message, and the user from the relay. If a user has another version of the app than that list, it gets the list again, at most once a minute.
 
@@ -316,6 +317,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 8. Move to contract 0.7.1: the central app is treated like any other, and `Hydration` brings saved data back. Done on 2026-12-13, in code and tests.
 9. Let only a running app say that it answers questions, without keys of computers or a setting. Done on 2026-12-14, tested, and online since the same day.
 10. Try a central app and the first app that keeps data with the real relay, also from a second computer. Nobody has published one yet.
+11. Move to contract 0.7.2, whose text says the same about who answers. Done on 2026-12-14, in code and tests.
 
 ## Sources
 

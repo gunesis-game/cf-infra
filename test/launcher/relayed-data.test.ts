@@ -192,7 +192,8 @@ test('replaces the app that answers, and never runs two', async (t) => {
   const get = (query = '') => computer.browser.send(computer.url(`/notes/orders${query}`), own);
   const pending = get('?slow');
   await wait(700);
-  await computer.publish([apps[0], await computer.app(undefined, 'central', centralApp('two'))]);
+  const two = await computer.app(undefined, 'central', centralApp('two'));
+  await computer.publish([apps[0], two]);
   await computer.update();
   const next = get();
   assert.equal((await pending).headers['x-version'], 'one');
@@ -204,24 +205,33 @@ test('replaces the app that answers, and never runs two', async (t) => {
   computer.page.files.delete(`/npm/${broken.package}/-/central-${broken.version}.tgz`);
   assert.match(await computer.update(), /The apps could not be updated/);
   assert.equal((await get()).headers['x-version'], 'two');
-  // Another app that answers, after the user runs it. It has folders of its own, like every app.
+  // Another app that answers does not take the questions from the one that runs, and still shows its own pages.
+  const another = await computer.app(centralApp('four')['src/app.ts'], 'another', centralApp('four'));
+  await computer.publish([apps[0], two, another]);
+  await computer.update();
+  await computer.enter('another');
+  const open = () => computer.browser.send(computer.url('/notes/', 'another'), own);
+  assert.equal((await open()).text, 'a page of its own');
+  assert.match(log(computer), /central was the first here to answer questions, so another gets none/);
+  assert.equal((await get()).headers['x-version'], 'two');
+  // Also not by itself when that one is gone, because it has other data.
   const last = get('?slow');
   await wait(300);
-  await computer.publish([apps[0], await computer.app(centralApp('four')['src/app.ts'], 'another', centralApp('four'))]);
+  await computer.publish([apps[0], another]);
   await computer.update();
   assert.equal((await last).headers['x-version'], 'two');
   assert.equal((await get()).status, 503);
-  await computer.enter('another');
-  await computer.browser.send(computer.url('/notes/', 'another'), own);
+  // Only when the user opens it again. It has folders of its own, like every app.
+  await open();
   assert.equal((await get()).headers['x-version'], 'four');
-  assert.equal(starts(computer), 'one two ');
-  assert.equal(starts(computer, 'another'), 'four ');
+  assert.equal(starts(computer), 'one two two ');
+  assert.equal(starts(computer, 'another'), 'four four ');
   await computer.publish([apps[0]]);
   await computer.update();
   assert.equal((await get()).status, 503);
   // What is in the folders of an app stays when the app is gone.
   assert.deepEqual(readdirSync(join(computer.home, 'folders')).sort(), ['another', 'central']);
-  assert.equal(starts(computer), 'one two ');
+  assert.equal(starts(computer), 'one two two ');
 });
 
 test('two computers with different users share the data', async (t) => {
