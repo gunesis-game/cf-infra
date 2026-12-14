@@ -29,6 +29,7 @@ export class Launcher implements LauncherActions {
   readonly #stop: () => void;
   readonly #log: LogFile;
   readonly #file = 'launcher.mjs';
+  readonly #nativeUpdate?: () => Promise<void>;
   #updating: Promise<void> | undefined;
   #again = false;
 
@@ -44,6 +45,7 @@ export class Launcher implements LauncherActions {
     restart: ((program: string) => void) | undefined,
     stop: () => void,
     log: LogFile,
+    nativeUpdate?: () => Promise<void>,
   ) {
     this.#home = home;
     this.#signIn = signIn;
@@ -56,6 +58,7 @@ export class Launcher implements LauncherActions {
     this.#restart = restart;
     this.#stop = stop;
     this.#log = log;
+    this.#nativeUpdate = nativeUpdate;
   }
 
   get busy(): boolean {
@@ -96,7 +99,7 @@ export class Launcher implements LauncherActions {
     if (await this.#signIn.identity() === undefined) return;
     const list = await this.#files.list();
     const problems: string[] = [];
-    const program = await this.#updateItself(list).catch((error: Error) => {
+    const program = await (this.#nativeUpdate ? this.#nativeUpdate().then(() => undefined) : this.#updateItself(list)).catch((error: Error) => {
       // The apps can still run with what is there.
       this.#log.line(`the launcher: ${error.stack}`);
       problems.push(`The launcher could not be updated: ${error.message}`);

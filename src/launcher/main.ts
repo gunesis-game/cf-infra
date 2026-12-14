@@ -12,6 +12,7 @@ import { BrowserKeys } from './browser-keys.ts';
 import { ComputerKey } from './computer-key.ts';
 import { HomeFolder } from './home-folder.ts';
 import { Launcher } from './launcher.ts';
+import { LauncherInstallation } from './launcher-installation.ts';
 import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
@@ -35,8 +36,11 @@ const optionsHome = process.env.CF_INFRA_HOME;
 if (packaged && (!optionsHome || !isAbsolute(optionsHome))) throw new Error('CF_INFRA_HOME must be an absolute directory for the packaged launcher');
 const home = new HomeFolder(packaged ? optionsHome! : dirname(file));
 const commands = new LauncherCommands(home);
+const pnpmProgram = home.in('toolchain', 'pnpm-12.29.0', process.platform === 'win32' ? 'pnpm.exe' : 'pnpm');
 
-if (options.includes('--stop')) {
+if (packaged && options.includes('--verify-install')) {
+  // All static imports must have resolved before this point. No network or app execution.
+} else if (options.includes('--stop')) {
   await commands.send('stop');
 } else if (!options.includes('--background')) {
   const { text, failed } = await new Starter(file).start();
@@ -75,7 +79,7 @@ if (options.includes('--stop')) {
   const folders = new AppFolders(home);
   const apps = registrySignIn === undefined ? new AppInstaller(home, files, folders) : new RegistryAppInstaller(
     new RegistryFiles(registrySignIn),
-    new PnpmInstaller(home, home.in('toolchain', 'pnpm-12.29.0', process.platform === 'win32' ? 'pnpm.exe' : 'pnpm'), () => registrySignIn.token()),
+    new PnpmInstaller(home, pnpmProgram, () => registrySignIn.token()),
     folders,
   );
   const launcher = new Launcher(
@@ -105,6 +109,15 @@ if (options.includes('--stop')) {
       process.exit();
     },
     log,
+    packaged && registrySignIn ? async () => {
+      if (!await registrySignIn.signedIn()) return;
+      const current = /[a-f0-9]{64}(?=-[a-f0-9-]+[\\/])/.exec(file)?.[0];
+      const archive = await new RegistryFiles(registrySignIn).launcher(current);
+      if (!archive) return;
+      const entry = await new LauncherInstallation(home, pnpmProgram).install(archive);
+      home.write('native-launcher.json', JSON.stringify({ hash: archive.hash, entry }));
+      log.line('Native launcher update installed for next startup');
+    } : undefined,
   );
 
   const command = (name: string): string => {

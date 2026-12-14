@@ -38,7 +38,7 @@ export class RegistryFiles {
     return bytes;
   }
 
-  async launcher(): Promise<{ version: string; integrity: string; bytes: Buffer; hash: string }> {
+  async launcher(currentHash?: string): Promise<{ version: string; integrity: string; bytes: Buffer; hash: string } | undefined> {
     const descriptor = JSON.parse((await this.#get('/launcher.json')).toString('utf8'));
     const { name, version, integrity, tarball } = descriptor;
     if (name !== '@gunesis-game/cf-infra-launcher' || typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version) ||
@@ -46,6 +46,7 @@ export class RegistryFiles {
     const prefix = 'https://packages.gunesis.net/tarballs/@gunesis-game/cf-infra-launcher/' + version + '-';
     if (!tarball.startsWith(prefix) || !/^[a-f0-9]{64}\.tgz$/.test(tarball.slice(prefix.length))) throw new Error('Invalid launcher archive URL');
     const hash = tarball.slice(prefix.length, -4);
+    if (hash === currentHash) return undefined;
     const bytes = await this.#get(tarball.slice('https://packages.gunesis.net'.length), 5 * 1024 * 1024);
     if (createHash('sha256').update(bytes).digest('hex') !== hash || 'sha512-' + createHash('sha512').update(bytes).digest('base64') !== integrity) throw new Error('Launcher archive integrity mismatch');
     return { version, integrity, bytes, hash };

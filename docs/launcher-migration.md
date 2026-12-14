@@ -76,3 +76,7 @@ Startup cleanup keeps the two most recent completed lockfile installations per a
 ## Trusted archive installer
 
 The registry reader validates the launcher descriptor, exact origin, SHA-256 path and SHA-512 archive integrity. LauncherInstallation installs the verified local archive through pnpm offline in a new directory, leaving earlier versions intact. The bootstrap and activation wiring still require integration; no live deployment is enabled.
+
+## Native launcher update staging
+
+The authenticated descriptor is checked against the installed content hash before downloading. A new archive is installed offline in its own directory, verified by launching the package's no-network --verify-install mode, and recorded atomically for the next startup. Running processes are not interrupted. The startup script still needs to consume the pointer. Archive source line endings are normalized before pnpm pack, fixing ERR_PNPM_BIN_CRLF on Windows.

@@ -23,6 +23,11 @@ export class LauncherArchive {
       await mkdir(project);
       await cp(this.#source, join(project, 'launcher'), { recursive: true });
       await cp(join(dirname(this.#source), 'relay'), join(project, 'relay'), { recursive: true });
+      for (const name of await readdir(project, { recursive: true })) {
+        if (!/\.(?:ts|mjs)$/.test(name)) continue;
+        const path = join(project, name);
+        if ((await stat(path)).isFile()) await writeFile(path, (await readFile(path, 'utf8')).replaceAll('\r\n', '\n'));
+      }
       await writeFile(join(project, 'package.json'), JSON.stringify({ ...manifest, files: ['launcher/**/*.ts', 'launcher/**/*.mjs', 'relay/**/*.ts'], bin: { 'cf-infra-launcher': 'launcher/bin.mjs' } }));
       const pnpm = process.env.npm_execpath;
       if (!pnpm) throw new Error('Run delivery through pnpm');
