@@ -137,10 +137,9 @@ On 2026-12-14, right after the first upload, the owner added `https://apps.gunes
 
 The analytics count every event in full. Cloudflare charges a request for a connection and one for 20 messages, and does not mention the end of a connection. So this agrees with the 1.1 requests [above](#cost). Even if all three were charged in full, 100 requests a day would be 300, under 2% of our ceiling.
 
-Not tried yet:
+**A sign-in for a channel opens nothing else.** The owner signed in to a temporary script the same day, which then used its token as a program could. `/channels/notes` let it through, with `503`. `/identity`, `/`, `/npm/` and `/relay` all refused it with `401`. The script also asked to renew the token for the page instead of the channel. Access did give out a token then, but the same four addresses refused that one too.
 
-1. **whether the token of such a program is refused for the rest of `apps.gunesis.net`.** It is in the tests, with Access imitated. If it fails, the host name of its own is the way out, with a new approval;
-2. an answer from an app.
+Not tried yet: an answer from an app.
 
 ## What the owner decided
 
@@ -154,7 +153,7 @@ Not tried yet:
 2. Build it, with tests that imitate Access and Cloudflare. Done on 2026-12-14.
 3. Set `ACCESS_RETURN_ADDRESSES`, if a program on the internet should be tried. Run **Setup Cloudflare**, and then **Deliver** with `publish`, each with the approval of the owner. Done on 2026-12-14.
 4. Try it, and look at the real use. [Done](#tried-with-the-real-cloudflare) on 2026-12-14, without an app that answers.
-5. Try the two things that are left there.
+5. Try it with an app that answers.
 
 ## Example: an AI assistant that uses MCP
 
