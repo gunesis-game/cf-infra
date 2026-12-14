@@ -32,6 +32,10 @@ export class SignIn {
     return await this.#ready() ? this.#current!.identity : undefined;
   }
 
+  async signedIn(): Promise<boolean> {
+    return this.#ready();
+  }
+
   async token(): Promise<string> {
     if (!await this.#ready()) throw new Error('nobody is signed in');
     return this.#current!.token;

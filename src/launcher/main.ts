@@ -16,6 +16,9 @@ import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { NodeInstaller } from './node-installer.ts';
+import { PnpmInstaller } from './pnpm-installer.ts';
+import { RegistryFiles } from './registry-files.ts';
+import { RegistryAppInstaller } from './registry-app-installer.ts';
 import { PageFiles } from './page-files.ts';
 import { RelayConnection } from './relay-connection.ts';
 import { RelayLinks } from './relay-links.ts';
@@ -39,7 +42,7 @@ if (options.includes('--stop')) {
 } else {
   // The packed launcher has its modules in one folder, with this file at code/launcher/.
   const codeDir = resolve(import.meta.dirname, '../..');
-  const { page, port }: Settings = JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
+  const { page, port, registry }: Settings = JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
   const log = new LogFile(home.in('logs', 'launcher.log'));
   const tell = (text: string, failed = false): Promise<void> => {
     log.line(text.replace(/key=\S+/, 'key=…'));
@@ -59,17 +62,24 @@ if (options.includes('--stop')) {
   const before = process.env.CF_INFRA_BROWSER_KEYS;
   delete process.env.CF_INFRA_BROWSER_KEYS;
   const keys = new BrowserKeys(before);
-  const server = new LocalServer(port, keys, signIn, new StartPage(), log);
+  const registrySignIn = registry === true ? new SignIn('https://packages.gunesis.net', `http://127.0.0.1:${port}/registry-signed-in`, home, 'registry') : undefined;
+  const server = new LocalServer(port, keys, signIn, new StartPage(), log, registrySignIn);
   const files = new PageFiles(page, signIn);
   const key = new ComputerKey(home);
   const connection = new RelayConnection(new RelayLinks(page, signIn), (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
   const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
   const receiver = new RelayReceiver(connection, runner, files);
+  const folders = new AppFolders(home);
+  const apps = registrySignIn === undefined ? new AppInstaller(home, files, folders) : new RegistryAppInstaller(
+    new RegistryFiles(registrySignIn),
+    new PnpmInstaller(home, home.in('toolchain', 'pnpm-12.29.0', process.platform === 'win32' ? 'pnpm.exe' : 'pnpm'), () => registrySignIn.token()),
+    folders,
+  );
   const launcher = new Launcher(
     home,
     signIn,
     files,
-    new AppInstaller(home, files, new AppFolders(home)),
+    apps,
     new NodeInstaller(home),
     runner,
     receiver,

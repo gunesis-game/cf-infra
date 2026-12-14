@@ -19,7 +19,7 @@ export class Launcher implements LauncherActions {
   readonly #home: HomeFolder;
   readonly #signIn: SignIn;
   readonly #files: PageFiles;
-  readonly #apps: AppInstaller;
+  readonly #apps: Pick<AppInstaller, 'install' | 'clean'>;
   readonly #node: NodeInstaller;
   readonly #runner: AppRunner;
   readonly #receiver: RelayReceiver;
@@ -36,7 +36,7 @@ export class Launcher implements LauncherActions {
     home: HomeFolder,
     signIn: SignIn,
     files: PageFiles,
-    apps: AppInstaller,
+    apps: Pick<AppInstaller, 'install' | 'clean'>,
     node: NodeInstaller,
     runner: AppRunner,
     receiver: RelayReceiver,

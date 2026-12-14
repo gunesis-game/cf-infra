@@ -7,20 +7,29 @@ import type { RegistryRelease } from './registry-release.ts';
 
 /** Adapts native pnpm installations to the existing application runner. */
 export class RegistryAppInstaller {
-  readonly #files: Pick<RegistryFiles, 'lockfile'>;
+  readonly #files: Pick<RegistryFiles, 'lockfile' | 'catalogue'>;
   readonly #pnpm: Pick<PnpmInstaller, 'install'>;
   readonly #folders: Pick<AppFolders, 'of'>;
 
-  constructor(files: Pick<RegistryFiles, 'lockfile'>, pnpm: Pick<PnpmInstaller, 'install'>, folders: Pick<AppFolders, 'of'>) {
+  readonly #installed = new Map<string, { hash: string; folder: string; entry: string }>();
+
+  constructor(files: Pick<RegistryFiles, 'lockfile' | 'catalogue'>, pnpm: Pick<PnpmInstaller, 'install'>, folders: Pick<AppFolders, 'of'>) {
     this.#files = files;
     this.#pnpm = pnpm;
     this.#folders = folders;
   }
 
-  async install(app: ListedApp, release: RegistryRelease): Promise<InstalledApp> {
+  async install(app: ListedApp, selected?: RegistryRelease): Promise<InstalledApp> {
+    const release = selected ?? (await this.#files.catalogue()).find(r => r.name === app.package && r.version === app.version);
+    if (!release) throw new Error('No approved registry release');
     // The existing authenticated page remains authoritative for app wiring and host assignment.
     if (app.package !== release.name || app.version !== release.version || app.package !== '@gunesis-game/' + app.name) throw new Error('Registry release differs from approved app');
-    const installed = await this.#pnpm.install(release, await this.#files.lockfile(release));
-    return { ...app, ...installed, folders: this.#folders.of(app) };
+    const previous = this.#installed.get(app.name);
+    const installed = previous?.hash === release.lockSha256 ? previous : { ...await this.#pnpm.install(release, await this.#files.lockfile(release)), hash: release.lockSha256 };
+    this.#installed.set(app.name, installed);
+    return { ...app, folder: installed.folder, entry: installed.entry, folders: this.#folders.of(app) };
   }
+
+  /** Never delete a directory while an earlier process could still be using it. */
+  clean(_apps: readonly ListedApp[]): void {}
 }

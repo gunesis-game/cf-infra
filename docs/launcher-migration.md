@@ -46,3 +46,7 @@ The dry run retains the pnpm-generated lockfile from each already-installed app 
 ## Launcher registry adapter
 
 The authenticated RegistryFiles reader validates catalogue records and fetches only hash-addressed lockfiles from packages.gunesis.net. RegistryAppInstaller joins an exact registry release to the existing page-approved app and reuses the existing folders and runner interfaces. It is not yet selected by main.ts: native pnpm integration, registry OAuth callback and frozen-lockfile verification against the mirror remain prerequisites. No fallback to GitHub credentials is added.
+
+## Launcher wiring
+
+The build-time Settings.registry switch selects the registry-backed installer in main.ts, with the existing local server and browser cookie checks protecting the registry OAuth start and callback. It uses a private standalone pnpm executable and reuses unchanged installations within the running launcher. Normal delivery does not set this switch. No live Access or deployment changes are enabled. Persistent installation reuse, safe retirement cleanup, full lockfile validation, and pnpm-managed launcher/runtime updates still need work; the legacy self-updater remains in this intermediate build.

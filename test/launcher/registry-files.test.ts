@@ -28,13 +28,14 @@ test('rejects corrupted lockfiles and invalid catalogue entries', async () => {
 test('native installer preserves existing app wiring and refuses mismatched releases', async () => {
   const app = { name: 'demo', package: release.name, version: release.version, file: '/legacy', sha256: '0'.repeat(64), pathUrl: 'http://demo.localhost:4100/', wiring: { takes: [], stateful: [], hydration: [] } };
   let calls = 0;
-  const installer = new RegistryAppInstaller({ lockfile: async () => lock }, { install: async (selected, bytes) => {
+  const installer = new RegistryAppInstaller({ catalogue: async () => [release], lockfile: async () => lock }, { install: async (selected, bytes) => {
     calls++;
     assert.deepEqual(selected, release);
     assert.deepEqual(bytes, lock);
     return { folder: '/installed', entry: '/installed/app.js' };
   } }, { of: () => ({ data: '/data' }) });
   assert.deepEqual(await installer.install(app, release), { ...app, folder: '/installed', entry: '/installed/app.js', folders: { data: '/data' } });
+  assert.deepEqual(await installer.install(app), { ...app, folder: '/installed', entry: '/installed/app.js', folders: { data: '/data' } });
   await assert.rejects(installer.install(app, { ...release, version: '2.0.0' }), /differs/);
   assert.equal(calls, 1);
 });

@@ -19,12 +19,13 @@ export class LocalServer {
   readonly #keys: BrowserKeys;
   readonly #signIn: SignIn;
   readonly #page: StartPage;
+  readonly #registrySignIn?: SignIn;
   readonly #log: LogFile;
   readonly #servers: Server[] = [];
   readonly #enterPath = '/.cf-infra/enter';
   readonly #bodyLimit = 16 * 1024 * 1024;
 
-  constructor(port: number, keys: BrowserKeys, signIn: SignIn, page: StartPage, log: LogFile) {
+  constructor(port: number, keys: BrowserKeys, signIn: SignIn, page: StartPage, log: LogFile, registrySignIn?: SignIn) {
     this.#port = port;
     this.#host = `127.0.0.1:${port}`;
     this.origin = `http://${this.#host}`;
@@ -32,6 +33,7 @@ export class LocalServer {
     this.#signIn = signIn;
     this.#page = page;
     this.#log = log;
+    this.#registrySignIn = registrySignIn;
   }
 
   async listen(actions: LauncherActions): Promise<void> {
@@ -96,6 +98,14 @@ export class LocalServer {
         await this.#signIn.finish(url.searchParams);
         actions.update();
         return this.#redirect(response, '/');
+      case 'GET /registry-sign-in':
+        if (!this.#registrySignIn || !await this.#signIn.identity()) return this.#redirect(response, '/');
+        return this.#redirect(response, await this.#registrySignIn.start());
+      case 'GET /registry-signed-in':
+        if (!this.#registrySignIn || !await this.#signIn.identity()) return this.#redirect(response, '/');
+        await this.#registrySignIn.finish(url.searchParams);
+        actions.update();
+        return this.#redirect(response, '/');
       case 'GET /open': return this.#open(response, url, actions);
       case 'POST /update':
         actions.update();
@@ -110,6 +120,7 @@ export class LocalServer {
   async #start(response: ServerResponse, { busy, problems, computer, processes }: LauncherActions): Promise<void> {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
+    if (this.#registrySignIn && !await this.#registrySignIn.signedIn()) return this.#html(response, 200, this.#page.message('Sign in to install packages.', { href: '/registry-sign-in', label: 'Sign in to packages' }));
     const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);
     this.#html(response, 200, this.#page.show({ email: identity.email, busy, apps, problems, computer }));
   }
