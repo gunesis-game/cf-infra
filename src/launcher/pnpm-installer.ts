@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, rm, writeFile, lstat } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rm, writeFile, lstat, readdir } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { HomeFolder } from './home-folder.ts';
@@ -27,6 +27,27 @@ export class PnpmInstaller {
     this.#program = program;
     this.#token = token;
     this.#run = run;
+  }
+
+  /** Only call at startup, before any app processes are registered. Keep the newest two complete versions for rollback. */
+  async clean(): Promise<void> {
+    const base = this.#home.in('pnpm-apps');
+    let names: string[];
+    try { names = await readdir(base); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+    for (const name of names) {
+      if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) continue;
+      const parent = join(base, name);
+      const info = await lstat(parent);
+      if (!info.isDirectory() || info.isSymbolicLink()) continue;
+      const versions: { name: string; time: number }[] = [];
+      for (const child of await readdir(parent)) {
+        if (!/^[a-f0-9]{64}$/.test(child)) continue;
+        const info = await lstat(join(parent, child));
+        if (info.isDirectory() && !info.isSymbolicLink()) versions.push({ name: child, time: info.mtimeMs });
+      }
+      versions.sort((a, b) => b.time - a.time);
+      for (const version of versions.slice(2)) await rm(join(parent, version.name), { recursive: true, force: true });
+    }
   }
 
   async install(release: ApprovedRelease, lockfile: Uint8Array): Promise<{ folder: string; entry: string }> {
@@ -70,8 +91,9 @@ export class PnpmInstaller {
         await writeFile(auth, '//packages.gunesis.net/:_authToken=${CF_INFRA_REGISTRY_TOKEN}\n', { mode: 0o600, flag: 'wx' });
         // Do not inherit arbitrary secrets, configuration, or credentials from the caller.
         const env: NodeJS.ProcessEnv = {};
-        for (const key of ['PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA']) if (process.env[key]) env[key] = process.env[key];
+        for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA']) if (process.env[key]) env[key] = process.env[key];
         env.PNPM_CONFIG_NPMRC_AUTH_FILE = auth;
+        env.PNPM_HOME = this.#home.in('toolchain', 'home');
         env.CF_INFRA_REGISTRY_TOKEN = token;
         try {
           await this.#run(this.#program, ['install', '--prod', '--ignore-scripts', '--ignore-pnpmfile', '--frozen-lockfile'], staged, env);

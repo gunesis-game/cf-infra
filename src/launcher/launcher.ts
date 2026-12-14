@@ -19,7 +19,7 @@ export class Launcher implements LauncherActions {
   readonly #home: HomeFolder;
   readonly #signIn: SignIn;
   readonly #files: PageFiles;
-  readonly #apps: Pick<AppInstaller, 'install' | 'clean'> & { refresh?: () => void };
+  readonly #apps: Pick<AppInstaller, 'install'> & { clean: (apps: AppList['apps']) => void | Promise<void>; refresh?: () => void };
   readonly #node: NodeInstaller | undefined;
   readonly #runner: AppRunner;
   readonly #receiver: RelayReceiver;
@@ -36,7 +36,7 @@ export class Launcher implements LauncherActions {
     home: HomeFolder,
     signIn: SignIn,
     files: PageFiles,
-    apps: Pick<AppInstaller, 'install' | 'clean'> & { refresh?: () => void },
+    apps: Pick<AppInstaller, 'install'> & { clean: (apps: AppList['apps']) => void | Promise<void>; refresh?: () => void },
     node: NodeInstaller | undefined,
     runner: AppRunner,
     receiver: RelayReceiver,
@@ -106,7 +106,7 @@ export class Launcher implements LauncherActions {
     this.#apps.refresh?.();
     const apps = list.apps.filter(({ computer }) => computer === undefined || computer === this.computer);
     if (this.processes.size === 0) {
-      this.#apps.clean(apps);
+      await this.#apps.clean(apps);
       if (program === undefined && problems.length === 0) this.#node?.clean(list.node);
     }
     for (const app of apps) {

@@ -31,8 +31,8 @@ test('stages frozen pnpm installs and removes the credential before activation',
   });
   const first = await installer.install(release, lock);
   const second = await installer.install(release, lock);
-  assert.equal(calls, 2);
-  assert.notEqual(first.folder, second.folder);
+  assert.equal(calls, 1);
+  assert.deepEqual(first, second);
   assert.equal(await readFile(first.entry, 'utf8'), 'export class App {}');
   assert.equal(await readFile(second.entry, 'utf8'), 'export class App {}');
   assert.ok(!(await readdir(home.path)).some(name => name.startsWith('pnpm-auth-')));

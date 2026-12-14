@@ -8,13 +8,13 @@ import type { RegistryRelease } from './registry-release.ts';
 /** Adapts native pnpm installations to the existing application runner. */
 export class RegistryAppInstaller {
   readonly #files: Pick<RegistryFiles, 'lockfile' | 'catalogue'>;
-  readonly #pnpm: Pick<PnpmInstaller, 'install'>;
+  readonly #pnpm: Pick<PnpmInstaller, 'install'> & { clean?: () => Promise<void> };
   readonly #folders: Pick<AppFolders, 'of'>;
 
   readonly #installed = new Map<string, { hash: string; folder: string; entry: string }>();
   #catalogue?: Promise<RegistryRelease[]>;
 
-  constructor(files: Pick<RegistryFiles, 'lockfile' | 'catalogue'>, pnpm: Pick<PnpmInstaller, 'install'>, folders: Pick<AppFolders, 'of'>) {
+  constructor(files: Pick<RegistryFiles, 'lockfile' | 'catalogue'>, pnpm: Pick<PnpmInstaller, 'install'> & { clean?: () => Promise<void> }, folders: Pick<AppFolders, 'of'>) {
     this.#files = files;
     this.#pnpm = pnpm;
     this.#folders = folders;
@@ -32,7 +32,7 @@ export class RegistryAppInstaller {
   }
 
   /** Never delete a directory while an earlier process could still be using it. */
-  clean(_apps: readonly ListedApp[]): void { this.#catalogue = undefined; }
+  async clean(_apps: readonly ListedApp[]): Promise<void> { this.#catalogue = undefined; await this.#pnpm.clean?.(); }
 
   /** Refresh once per update, not once per application. */
   refresh(): void { this.#catalogue = undefined; }

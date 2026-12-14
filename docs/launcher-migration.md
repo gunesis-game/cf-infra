@@ -70,3 +70,5 @@ The existing launcher test suite now packs the real trusted package, installs it
 ## Archive layout and installation reuse
 
 The native archive now preserves launcher/ and relay/ sibling directories, so existing relative imports resolve without rewriting. The subprocess integration test uses the installed launcher/bin.mjs. The native installer uses a lockfile-hash directory and checks the installed manifest, entry containment and lockfile before reuse across launcher restarts. The registry catalogue is fetched once per update. Old package directories are not removed while a process may still use them; retirement cleanup is outstanding. The full native archive test had previously failed on both platforms because relay/ was omitted. The fix requires CI confirmation.
+
+Startup cleanup keeps the two most recent completed lockfile installations per app, and is invoked only before app registration. It does not touch app data folders. Existing in-flight processes and incomplete directories are left alone. The persistent-reuse test now expects one pnpm invocation for two identical installations.
