@@ -15,6 +15,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
   if (new Set(releases.map(r => r.name + '@' + r.version)).size !== releases.length) throw new Error('Duplicate approved release');
   if (!token || !names.length || names.length > 50 || names.some(n => !namePattern.test(n))) throw new Error('Explicit unique organisation package names and a read token required');
   if (origin !== 'https://packages.gunesis.net') throw new Error('Unexpected proposed registry origin');
+  const approvedNames = new Set(names);
   const destination = resolve(output);
   await mkdir(dirname(destination), { recursive: true });
   const temporary = await mkdtemp(join(dirname(destination), '.package-snapshot-'));
@@ -58,6 +59,19 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
         await save(path, bytes);
         // Do not copy arbitrary upstream metadata or publishing credentials into the snapshot.
         const source = raw as Record<string, unknown>;
+        for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+          const dependencies = source[field];
+          if (dependencies === undefined) continue;
+          if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) throw new Error('Invalid dependency metadata');
+          for (const [dependency, specifier] of Object.entries(dependencies)) {
+            if (typeof specifier !== 'string') throw new Error('Invalid dependency specifier');
+            if (dependency.startsWith('@gunesis-game/') && !approvedNames.has(dependency)) throw new Error(`${name}@${version} requires unapproved scoped dependency ${dependency}`);
+            if (specifier.startsWith('npm:@gunesis-game/')) {
+              const target = specifier.slice(4).split('@').slice(0, 2).join('@');
+              if (!approvedNames.has(target)) throw new Error(`${name}@${version} requires unapproved scoped dependency ${target}`);
+            }
+          }
+        }
         const published = document.time?.[version];
         if (typeof published === 'string' && Number.isFinite(Date.parse(published))) time[version] = published;
         const fields = ['dependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta', 'engines', 'os', 'cpu', 'libc', 'deprecated', 'bin'];

@@ -63,3 +63,18 @@ test('never sends the upstream token to a different origin', async t => {
   assert.equal(calls, 1);
   assert.deepEqual(await readdir(root), []);
 });
+
+for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+  test('rejects unapproved scoped ' + field, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'registry-test-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const fake = (async (input: string) => {
+      if (input === tarball) return new Response(bytes);
+      const doc = structuredClone(metadata);
+      Object.assign(doc.versions['1.0.0'], { [field]: { '@gunesis-game/private-lib': '^1.0.0' } });
+      return Response.json(doc);
+    }) as typeof fetch;
+    await assert.rejects(snapshot([release], origin, join(root, 'assets'), 'test-token', fake), /unapproved scoped dependency/);
+    assert.deepEqual(await readdir(root), []);
+  });
+}

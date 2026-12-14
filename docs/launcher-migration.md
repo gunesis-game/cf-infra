@@ -32,3 +32,5 @@ The existing AppPacker now reports original package-relative entry and release i
 ## Supply-chain compatibility
 
 Registry snapshots preserve valid publication timestamps for approved versions and upstream signature and attestation metadata. These are inputs to pnpm trust policies; do not turn off minimumReleaseAge, trustPolicy or frozen-lockfile verification to accommodate a mirror. Verify against real pnpm before cutover. The dependency closure and portable lockfile generation are still outstanding.
+
+The snapshot rejects direct, optional and peer dependencies on scoped names absent from the approved selection, including npm aliases targeting the organisation. This is a preliminary fail-closed check, not a version-range resolver or a complete transitive closure proof. Non-app libraries are not automatically approved. Native pnpm resolution against the snapshot remains necessary before portable lockfiles can be emitted.
