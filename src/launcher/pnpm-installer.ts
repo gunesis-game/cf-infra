@@ -5,11 +5,9 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { HomeFolder } from './home-folder.ts';
 
-export interface ApprovedRelease {
-  readonly name: string;
-  readonly version: string;
-  readonly integrity: string;
-  readonly entry: string;
+import type { PackageRelease } from './package-release.ts';
+
+export interface ApprovedRelease extends PackageRelease {
   /** SHA-256 of the complete CI-validated frozen lockfile. */
   readonly lockSha256: string;
 }

@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { CompliantApp } from './compliant-app.ts';
 import type { PackedModules } from './launcher/packed-modules.ts';
@@ -37,6 +39,10 @@ export class AppPacker {
     // The hash is in the name because a new build of the same version can differ.
     const file = `/apps/${name}-${sha256.slice(0, 16)}.json`;
     const computer = wiring.relayed === undefined ? {} : { computer: this.#hostKey };
-    return { content, listed: { name, package: release.name, version: release.version, file, sha256, pathUrl: address.href, wiring, ...computer } };
+    const packageDir = realpathSync(join(root, 'node_modules', release.name));
+    const originalEntry = relative(packageDir, realpathSync(entry));
+    if (!originalEntry || isAbsolute(originalEntry) || originalEntry === '..' || originalEntry.startsWith('..' + sep)) throw new Error('App entry escapes the package');
+    const original = { ...release, entry: originalEntry.split(sep).join('/') };
+    return { content, release: original, listed: { name, package: release.name, version: release.version, file, sha256, pathUrl: address.href, wiring, ...computer } };
   }
 }

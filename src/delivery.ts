@@ -9,6 +9,7 @@ import type { PackedApp } from './packed-app.ts';
 import type { PagePlatform } from './page-platform.ts';
 import type { PublishedPage } from './published-page.ts';
 import type { Registry } from './registry.ts';
+import type { PackageRelease } from './launcher/package-release.ts';
 import type { Release } from './release.ts';
 import type { SiteBuilder } from './site-builder.ts';
 
@@ -23,8 +24,7 @@ export class Delivery {
   readonly #platform: PagePlatform | undefined;
   /** Identifies this repository's sources and contract version, and its settings. */
   readonly #buildId: string;
-  readonly #snapshot?: (releases: readonly Release[]) => Promise<void>;
-  readonly #approved = new Map<string, Release>();
+  readonly #snapshot?: (releases: readonly PackageRelease[]) => Promise<void>;
 
   constructor(
     registry: Registry,
@@ -34,7 +34,7 @@ export class Delivery {
     site: SiteBuilder,
     platform: PagePlatform | undefined,
     buildId: string,
-    snapshot?: (releases: readonly Release[]) => Promise<void>,
+    snapshot?: (releases: readonly PackageRelease[]) => Promise<void>,
   ) {
     this.#registry = registry;
     this.#installer = installer;
@@ -47,7 +47,6 @@ export class Delivery {
   }
 
   async run(): Promise<Outcome[]> {
-    this.#approved.clear();
     const names = await this.#registry.packages();
     const published = await this.#platform?.published();
     // The registry leaves out what the token may not read, so an empty list is more likely a wrong token.
@@ -94,7 +93,11 @@ export class Delivery {
       if (central.length === 0) lost.push(...this.#refuseData(apps, outcomes));
     }
     if (this.#snapshot && !this.#platform && failed.length === 0 && central.length <= 1 && apps.length > 0 && !outcomes.some(o => o.status === 'failed' || o.status === 'not compliant')) {
-      await this.#snapshot(apps.map(({ listed }) => this.#approved.get(listed.package)!));
+      const approved = apps.map(({ release }) => {
+        if (!release) throw new Error('Missing original approved release');
+        return release;
+      });
+      await this.#snapshot(approved);
     }
     return [...outcomes, ...this.#centralApp(central), ...await this.#publish(apps, { input: failed.length === 0 ? input : '', central }, published, lost)];
   }
@@ -120,7 +123,6 @@ export class Delivery {
         if (compliant.wiring.relayed !== undefined) central.push(subject);
         const packed = this.#packer.pack(root, release, compliant);
         apps.push(packed);
-        this.#approved.set(release.name, release);
         return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
       });
     } catch (error) {

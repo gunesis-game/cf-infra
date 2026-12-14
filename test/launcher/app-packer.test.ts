@@ -18,7 +18,8 @@ async function pack(t: TestContext, name = '@gunesis-game/demo', change: (fixtur
 }
 
 test('packs an app with its dependencies, as Node.js finds them', async (t) => {
-  const { listed, content } = await pack(t);
+  const { listed, content, release } = await pack(t);
+  assert.deepEqual(release, { name: '@gunesis-game/demo', version: '1.2.3', integrity: '', entry: 'src/app.ts' });
   const sha256 = createHash('sha256').update(content).digest('hex');
   assert.deepEqual(listed, {
     name: 'demo', package: '@gunesis-game/demo', version: '1.2.3', file: `/apps/demo-${sha256.slice(0, 16)}.json`, sha256, pathUrl: 'http://demo.localhost:4100/notes/', wiring: { takes: ['Mount'], stateful: [], hydration: [] },

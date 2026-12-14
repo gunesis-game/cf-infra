@@ -24,3 +24,7 @@ No new dependencies or live Cloudflare writes are introduced by this draft. The 
 ## Shared OAuth client
 
 The existing SignIn class now supports a registry resource with independent refresh credentials and no dynamic identity endpoint. Page identity remains unchanged. The registry token is only for packages.gunesis.net. The local browser callback and installer wiring remain pending; the Access application must be approved and verified before real use.
+
+## Original package catalogue
+
+The existing AppPacker now reports original package-relative entry and release integrity as well as the legacy representation. Delivery passes those directly to the temporary static snapshot, removing the separate release lookup map. The snapshot includes catalogue.json. This is not yet a runnable launcher catalogue: frozen lockfiles and dependency closure must still be produced and verified before activation. No new live endpoints are enabled.

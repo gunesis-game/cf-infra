@@ -1,3 +1,4 @@
+import type { PackageRelease } from '../src/launcher/package-release.ts';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile, mkdtemp, rename, rm } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
@@ -9,7 +10,7 @@ const maxTotal = 100 * 1024 * 1024;
 const namePattern = /^@gunesis-game\/[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export async function snapshot(releases: readonly { name: string; version: string; integrity: string }[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch) {
+export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch) {
   const names = [...new Set(releases.map(r => r.name))];
   if (!token || !names.length || names.length > 50 || names.some(n => !namePattern.test(n))) throw new Error('Explicit unique organisation package names and a read token required');
   if (origin !== 'https://packages.gunesis.net') throw new Error('Unexpected proposed registry origin');
@@ -63,6 +64,7 @@ export async function snapshot(releases: readonly { name: string; version: strin
       // Encoded scoped-path behavior must be verified at the edge before deployment.
       await save(name, Buffer.from(JSON.stringify({ name, 'dist-tags': tags, versions })));
     }
+    await save('catalogue.json', Buffer.from(JSON.stringify([...releases].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version)))));
     await save('_headers', Buffer.from('/tarballs/*\n  Cache-Control: private, max-age=31536000, immutable\n/@gunesis-game/*\n  Cache-Control: private, no-cache\n'));
     await rename(temporary, destination);
     return { files: count, bytes: total };
