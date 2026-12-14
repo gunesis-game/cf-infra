@@ -51,7 +51,7 @@ export class RegistryPlatform {
 
   async verifyEdge(plan: Pick<RegistryAssetPlan, 'bytesAt'>, name: string, session: Pick<SignIn, 'registryToken'>, fetcher: typeof fetch): Promise<void> {
     await this.verify();
-    await new RegistryEdge(session, fetcher).verify(plan, name);
+    await new RegistryEdge(session, fetcher).verifyRelease(plan, name);
   }
 
   async publish(plan: RegistryAssetPlan): Promise<boolean> {
