@@ -50,6 +50,14 @@ Do not proceed until authorization is given. Record approved exceptions in this 
 
 They cover nothing else: no other Worker, address, Durable Object, storage or schedule. `scripts/cost-admission.ts` allows exactly these calls.
 
+## In development, not in production
+
+Both the code and the infrastructure as code are still very much in development. There are no users or data to protect yet.
+
+- **Replace, do not migrate.** When something gets a new design, remove the old one in the same change. Write no migration steps, compatibility code, fallbacks to the old way, feature switches or guards for the move. Installing again is fine.
+- **Keep it small.** Use what pnpm, Node.js and Cloudflare already do, instead of writing it again or checking it again after them.
+- This does not relax the rules about cost, Access, secrets and untrusted apps.
+
 ## Language and runtime (strict)
 
 - **pnpm 12 only, without exception.** Use pnpm and its own toolchain for all package-management operations, locally, in CI, scripts, workflows, releases, and deployment: installation, dependency management, execution, auditing, packing and publishing.
@@ -65,13 +73,13 @@ They cover nothing else: no other Worker, address, Durable Object, storage or sc
 
 ## Project overview
 
-`cf-infra` is the **provisioning and CI/CD project for Cloudflare**. It scans GitHub Packages for the npm packages of the organisation that owns this repository, checks each one against the contract, and packs the compliant ones for a page on Cloudflare, from which users' computers get them. Read [docs/delivery.md](docs/delivery.md) before changing any of it.
+`cf-infra` is the **provisioning and CI/CD project for Cloudflare**. It scans GitHub Packages for the npm packages of the organisation that owns this repository, checks each one against the contract, and publishes the compliant ones as a static pnpm registry on Cloudflare, from which pnpm installs them on users' computers. Read [docs/delivery.md](docs/delivery.md) before changing any of it.
 
 - **The contract lives in [cf-infra-app](https://github.com/gunesis-game/cf-infra-app)**, published as `@gunesis-game/pnpm-plugin-cf-infra`. Never define, copy or extend its interfaces or rules here: use the published package.
 - **Never change cf-infra-app from work on this repository.** If something in it blocks this project, create an issue there, within the limits below.
 - **Every Cloudflare responsibility and decision belongs to this repository:** Workers and how they are built, domains and URLs, Access, storage products, logs, quotas, cost and deployment. cf-infra-app never decides or overrides one. If it states or enforces something about Cloudflare, that does not bind this repository: decide here, and record the decision in `docs/delivery.md`.
 - **Only raise an issue on cf-infra-app about the contract itself:** its interfaces, its rules for packages, its `check`, or its own package. Describe what an app or the root needs without Cloudflare products, limits or behaviour, and never ask it to make, document or enforce a Cloudflare decision. If the problem can be solved here without redefining the contract, solve it here and raise no issue.
-- **Where the code is:** `src/launcher/` runs apps on users' computers and implements the contract's interfaces there (see `docs/data-relay.md`), `src/page/` and `src/bootstrap/` are what users see and download, `src/worker/` is the Worker behind the page, `src/relay/` is the Durable Object that connects computers, the rest of `src/` checks, packs and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
+- **Where the code is:** `src/launcher/` runs apps on users' computers and implements the contract's interfaces there (see `docs/data-relay.md`), `src/page/` and `src/bootstrap/` are what users see and download, `src/worker/` is the Worker behind the page, `src/relay/` is the Durable Object that connects computers, the rest of `src/` checks and delivers, and `scripts/` holds cost evidence, cost admission and Access setup.
 - **Authentication is here, authorization is not.** cf-infra establishes who is signed in and passes that on as the contract's `Identity`. Every app gets the identity and decides for itself what that user may do, in its author's code. Never put such a rule in the launcher, the relay, a Worker, Access, a workflow or a secret. The responsibilities are listed in `docs/delivery.md`.
 - **State and hydration are mechanisms of the relay.** All that cf-infra knows is that a **central app** runs somewhere, which saves state and returns it. How, and whether that is on a disk, is up to the author of its package: never describe, check or build that here, such as file formats, item checks or backups. The relay passes requests to its host, the one computer that `HOST_KEY` names, where that app runs.
 - **The central app is an app like any other**, for folders, starting, updating, pages, options and who decides what a user may do. There is only one, because the contract allows one. Never give it an address, a policy, a secret or any other Cloudflare setup of its own.
@@ -84,7 +92,14 @@ They cover nothing else: no other Worker, address, Durable Object, storage or sc
 
 ## Package registry
 
-Read packages from the organisation-specific endpoint `https://npm.pkg.github.com/gunesis-game/`: external package metadata is proxied by GitHub, while external tarball URLs point directly to npmjs. GitHub Packages needs authentication even for public packages: a token with `read:packages`, kept out of committed configuration. This repository publishes no packages. Do not introduce a new organisation or a Cloudflare registry.
+Read packages from the organisation-specific endpoint `https://npm.pkg.github.com/gunesis-game/`: external package metadata is proxied by GitHub, while external tarball URLs point directly to npmjs. GitHub Packages needs authentication even for public packages: a token with `read:packages`, kept out of committed configuration. This repository publishes no packages there. Do not introduce a new organisation.
+
+**Users get packages from our own registry, approved by the owner on 2026-12-14.** It is static files at `https://apps.gunesis.net/npm/`, in the Worker `cf-infra`, behind the same sign-in and covered by the first approved exception.
+
+- It serves pnpm, but nobody can publish to it. Only the **Deliver** workflow writes it, through the Cloudflare API.
+- It has only the versions that are in use now, and no history. GitHub Packages keeps that.
+- It costs nothing: requests for static files are free, and no Worker, storage or other product is added for it.
+- pnpm does the installing: choosing versions, the lockfile, checking downloads, Node.js and the launcher itself. Never write code for any of that.
 
 ## Zero Trust (mandatory)
 

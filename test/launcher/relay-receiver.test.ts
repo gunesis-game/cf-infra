@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { PackedApp } from '../../src/packed-app.ts';
+import type { ListedApp } from '../../src/launcher/listed-app.ts';
 import { Computer } from './computer.ts';
 
 const own = { headers: { 'sec-fetch-site': 'same-origin' } };
@@ -109,19 +108,19 @@ export class Central implements Bootstrap {
 const description = { app: '@gunesis-game/demo', name: 'Orders', fields: [{ name: 'product', type: 'string', list: false, optional: false }] };
 
 /** A computer that was chosen to run the central app. */
-async function start(t: TestContext): Promise<{ host: Computer; apps: PackedApp[] }> {
+async function start(t: TestContext): Promise<{ host: Computer; apps: ListedApp[] }> {
   const host = await Computer.start(t);
-  host.publish([]);
+  await host.publish([]);
   host.page.user = { user: 'owner', email: 'owner@example.test' };
   const shown = await host.open();
   host.hostKey = /This computer: ([\w-]{43})</.exec(shown)![1];
   host.page.relay.hostKey = host.hostKey;
   const apps = [await host.app(app, 'demo', orders), await host.app(undefined, 'central', central('one'))];
   // Without an app that takes its requests, a computer has nothing to do with the relay.
-  host.publish([apps[0]]);
+  await host.publish([apps[0]]);
   assert.match(await host.update(), /app=demo/);
   assert.ok(!host.page.requests.includes('UPGRADE /relay'));
-  host.publish(apps);
+  await host.publish(apps);
   await host.update();
   await until(() => log(host).includes('the host is connected'));
   return { host, apps };
@@ -198,7 +197,7 @@ test('replaces the central app, and never runs two', async (t) => {
   const get = (query = '') => host.browser.send(host.url(`/notes/orders${query}`), own);
   const pending = get('?slow');
   await wait(700);
-  host.publish([apps[0], await host.app(undefined, 'central', central('two'))]);
+  await host.publish([apps[0], await host.app(undefined, 'central', central('two'))]);
   await host.update();
   const next = get();
   assert.equal((await pending).headers['x-version'], 'one');
@@ -206,21 +205,21 @@ test('replaces the central app, and never runs two', async (t) => {
   assert.equal(starts(host), 'one two ');
   // One that cannot be installed does not end the one that runs.
   const broken = await host.app(undefined, 'central', central('three'));
-  host.publish([apps[0], broken]);
-  host.page.files.set(broken.listed.file, 'damaged');
-  assert.match(await host.update(), /central could not be updated/);
+  await host.publish([apps[0], broken]);
+  host.page.files.delete(`/npm/${broken.package}/-/central-${broken.version}.tgz`);
+  assert.match(await host.update(), /The apps could not be updated/);
   assert.equal((await get()).headers['x-version'], 'two');
   // Another package is the central app. It has folders of its own, like every app.
   const last = get('?slow');
   await wait(300);
-  host.publish([apps[0], await host.app(central('four')['src/app.ts'], 'another', central('four'))]);
+  await host.publish([apps[0], await host.app(central('four')['src/app.ts'], 'another', central('four'))]);
   await host.update();
   const first = get();
   assert.equal((await last).headers['x-version'], 'two');
   assert.equal((await first).headers['x-version'], 'four');
   assert.equal(starts(host), 'one two ');
   assert.equal(starts(host, 'another'), 'four ');
-  host.publish([apps[0]]);
+  await host.publish([apps[0]]);
   await host.update();
   assert.equal((await get()).status, 503);
   // What is in the folders of an app stays when the app is gone.
@@ -229,15 +228,12 @@ test('replaces the central app, and never runs two', async (t) => {
 });
 
 test('two computers with different users share the data', async (t) => {
-  const { host } = await start(t);
+  const { host, apps } = await start(t);
   const user = await Computer.start(t, host.page);
   await host.enter();
   // Really the port is the same on every computer. Here both are on this one, so the second gets a list with its own.
-  const list = JSON.parse(host.page.files.get('/apps.json')!);
   host.page.user = { user: 'u1', email: 'ann@example.test' };
-  for (const listed of list.apps) listed.pathUrl = listed.pathUrl.replace(`:${host.port}`, `:${user.port}`);
-  list.launcher = { file: '/launcher-user.mjs', sha256: createHash('sha256').update(user.launcher).digest('hex') };
-  host.page.files = new Map([...host.page.files, ['/apps.json', JSON.stringify(list)], ['/launcher-user.mjs', user.launcher]]);
+  await user.publish(apps.map((listed) => ({ ...listed, pathUrl: listed.pathUrl.replace(`:${host.port}`, `:${user.port}`) })));
   // Only the chosen computer runs the central app.
   const shown = await user.open();
   assert.ok(shown.includes('app=demo') && !shown.includes('app=central'), shown);

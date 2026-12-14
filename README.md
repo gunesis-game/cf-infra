@@ -2,7 +2,7 @@
 
 Provisioning, continuous integration and delivery to Cloudflare for the organisation's applications.
 
-Applications are npm packages that follow the contract of [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) and contain no Cloudflare code. This repository finds them in GitHub Packages, checks them against that contract, and packs them for a page from which users get them. They run on the users' own computers. How it works, and what the contract does not cover yet: [docs/delivery.md](docs/delivery.md). cf-infra only finds out who is signed in. What a user may do, and how data is kept, is decided in the packages of authors: [who owns what](docs/delivery.md#who-owns-what).
+Applications are npm packages that follow the contract of [cf-infra-app](https://github.com/gunesis-game/cf-infra-app) and contain no Cloudflare code. This repository finds them in GitHub Packages, checks them against that contract, and publishes them as a static registry, from which pnpm installs them. They run on the users' own computers. How it works, and what the contract does not cover yet: [docs/delivery.md](docs/delivery.md). cf-infra only finds out who is signed in. What a user may do, and how data is kept, is decided in the packages of authors: [who owns what](docs/delivery.md#who-owns-what).
 
 > **Only the page and the relay may be uploaded to Cloudflare.** The owner approved those two Workers. Every other write that can lead to usage is refused until account-wide ceilings can be enforced. There is no flag to override this. See [docs/cost-admission.md](docs/cost-admission.md).
 
@@ -10,8 +10,8 @@ Applications are npm packages that follow the contract of [cf-infra-app](https:/
 
 | Workflow | Runs | What it does |
 | --- | --- | --- |
-| **CI** (`ci.yml`) | pull requests, pushes to `main`, weekly | Checks the toolchain, runs the tests and audits dependencies. Runs the bootstrap scripts on Windows and Linux, with the real download of Node.js. Has no Cloudflare credentials. |
-| **Deliver** (`deliver.yml`) | daily, on pushes to `main` that change the delivery code, and by hand | Scans the registry, checks and packs every app, and makes the page. Uploads it only when started by hand with the input `publish`. |
+| **CI** (`ci.yml`) | pull requests, pushes to `main`, weekly | Checks the toolchain, runs the tests and audits dependencies. Runs the bootstrap scripts on Windows and Linux, with the real downloads of pnpm and Node.js. Has no Cloudflare credentials. |
+| **Deliver** (`deliver.yml`) | daily, on pushes to `main` that change the delivery code, and by hand | Scans the registry, checks every app, and makes the page and the registry. Uploads it only when started by hand with the input `publish`. |
 | **Cloudflare cost preflight** (`cost-preflight.yml`) | by hand | Read-only report of resources, usage and billing. Never changes anything, and never opens cost admission. |
 | **Setup Cloudflare** (`setup-cloudflare.yml`) | by hand | Prepares the domain, who may sign in, and Cloudflare Access in front of the address. Has no inputs, see [Setup](#setup). Uploads no Worker, and only changes what differs. |
 
@@ -19,7 +19,7 @@ Everything is, or will be, under the domain `gunesis.net`. There is one address,
 
 With `publish`, **Deliver** uploads what differs:
 
-- the Worker `cf-infra`, with the page, the launcher, the apps and the scripts that install them as static files;
+- the Worker `cf-infra`, with static files: the page, the bootstrap scripts, and the [registry](docs/delivery.md#the-registry) with the launcher and the apps;
 - that Worker at `apps.gunesis.net`, and nowhere else;
 - the Worker `cf-infra-relay`, with the [relay](docs/data-relay.md#the-relay) and without an address. The repository variable `HOST_KEY` says [which computer is its host](docs/data-relay.md#which-computer-is-the-host). It is only needed for a central app: without it, delivery publishes none, and the relay accepts no computer.
 
@@ -59,6 +59,6 @@ pnpm install
 pnpm test
 ```
 
-To move to a new release of Node.js, change the version in `src/node-release.json` and the hashes, from `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. Do this for every security release.
+To move to a new release of Node.js, change `node` in `deliver.ts`. Do this for every security release. The pnpm of users is in both scripts in `src/bootstrap/`, with the hashes from its release page.
 
 To support a new contract version, update `@gunesis-game/pnpm-plugin-cf-infra` in `package.json` and adapt `src/launcher/app/` to the new interfaces.

@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AppInstaller } from './app-installer.ts';
-import type { AppPacker } from './app-packer.ts';
+import type { AppLister } from './app-lister.ts';
 import type { ContractChecker } from './contract-checker.ts';
+import type { ListedApp } from './launcher/listed-app.ts';
 import type { Outcome } from './outcome.ts';
-import type { PackedApp } from './packed-app.ts';
 import type { PagePlatform } from './page-platform.ts';
 import type { PublishedPage } from './published-page.ts';
 import type { Registry } from './registry.ts';
@@ -17,7 +17,7 @@ export class Delivery {
   readonly #registry: Registry;
   readonly #installer: AppInstaller;
   readonly #checker: ContractChecker;
-  readonly #packer: AppPacker;
+  readonly #lister: AppLister;
   readonly #site: SiteBuilder;
   /** Absent in a dry run. */
   readonly #platform: PagePlatform | undefined;
@@ -28,7 +28,7 @@ export class Delivery {
     registry: Registry,
     installer: AppInstaller,
     checker: ContractChecker,
-    packer: AppPacker,
+    lister: AppLister,
     site: SiteBuilder,
     platform: PagePlatform | undefined,
     buildId: string,
@@ -36,7 +36,7 @@ export class Delivery {
     this.#registry = registry;
     this.#installer = installer;
     this.#checker = checker;
-    this.#packer = packer;
+    this.#lister = lister;
     this.#site = site;
     this.#platform = platform;
     this.#buildId = buildId;
@@ -62,7 +62,7 @@ export class Delivery {
     const input = this.#hash(JSON.stringify([this.#buildId, releases]));
     if (this.#platform && unread.length === 0 && published?.input === input) return [await this.#unchanged(this.#platform, published), ...this.#centralApp(published.central)];
 
-    const apps: PackedApp[] = [];
+    const apps: ListedApp[] = [];
     const central: string[] = [];
     const failed = [...unread];
     for (const release of releases) {
@@ -102,17 +102,18 @@ export class Delivery {
   }
 
   /** Adds the release to `apps` if it complies, and to `central` if it is the central app, also when the rest fails. */
-  async #take(release: Release, apps: PackedApp[], central: string[]): Promise<Outcome> {
+  async #take(release: Release, apps: ListedApp[], central: string[]): Promise<Outcome> {
     const subject = `${release.name}@${release.version}`;
     try {
       return await this.#installer.use(release, async (root) => {
-        const { app, problems, compliant } = await this.#checker.check(await realpath(join(root, 'node_modules', release.name)));
+        const packageDir = await realpath(join(root, 'node_modules', release.name));
+        const { app, problems, compliant } = await this.#checker.check(packageDir);
         if (!app) return { subject, status: 'not an app', details: [] };
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
         if (compliant.wiring.relayed !== undefined) central.push(subject);
-        const packed = this.#packer.pack(root, release, compliant);
-        apps.push(packed);
-        return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
+        const listed = this.#lister.list(packageDir, release, compliant);
+        apps.push(listed);
+        return { subject, status: 'compliant', details: [listed.pathUrl] };
       });
     } catch (error) {
       return { subject, status: 'failed', details: [(error as Error).message] };
@@ -120,20 +121,20 @@ export class Delivery {
   }
 
   /** Takes out the apps that keep data, for when there is no central app. Returns the names of their packages. */
-  #refuseData(apps: PackedApp[], outcomes: Outcome[]): string[] {
-    const refused = apps.filter(({ listed }) => listed.wiring.stateful.length > 0);
+  #refuseData(apps: ListedApp[], outcomes: Outcome[]): string[] {
+    const refused = apps.filter(({ wiring }) => wiring.stateful.length > 0);
     for (const app of refused) {
-      const { package: name, version, wiring } = app.listed;
+      const { package: name, version, wiring } = app;
       apps.splice(apps.indexOf(app), 1);
       const subject = `${name}@${version}`;
       const details = [`the app keeps data, in ${wiring.stateful.map((data) => data.name).join(', ')}, but there is no central app`];
       outcomes[outcomes.findLastIndex((outcome) => outcome.subject === subject)] = { subject, status: 'failed', details };
     }
-    return refused.map(({ listed }) => listed.package);
+    return refused.map((app) => app.package);
   }
 
   /** Takes the version that users have now instead of the latest one. Returns whether that worked. */
-  async #keep(name: string, version: string, apps: PackedApp[], central: string[], outcomes: Outcome[]): Promise<boolean> {
+  async #keep(name: string, version: string, apps: ListedApp[], central: string[], outcomes: Outcome[]): Promise<boolean> {
     const found: string[] = [];
     let outcome: Outcome;
     try {
@@ -151,18 +152,18 @@ export class Delivery {
     return kept;
   }
 
-  async #publish(apps: PackedApp[], { input, central }: Omit<PublishedPage, 'apps'>, published: PublishedPage | undefined, lost: string[]): Promise<Outcome[]> {
+  async #publish(apps: ListedApp[], { input, central }: Omit<PublishedPage, 'apps'>, published: PublishedPage | undefined, lost: string[]): Promise<Outcome[]> {
     // A fixed order, so that the same apps always give the same page.
-    const sorted = apps.toSorted((a, b) => a.listed.name < b.listed.name ? -1 : 1);
-    const versions = Object.fromEntries(sorted.map(({ listed }) => [listed.name, listed.version]));
-    const files = this.#site.build(sorted);
+    const sorted = apps.toSorted((a, b) => a.name < b.name ? -1 : 1);
+    const versions = Object.fromEntries(sorted.map(({ name, version }) => [name, version]));
+    const files = await this.#site.build(sorted);
     const details = [`${apps.length} apps, ${files.size} files`];
     if (!this.#platform) return [{ subject: 'the page', status: 'built', details: [...details, 'nothing was uploaded'] }];
     const subject = this.#platform.address;
     if (lost.length > 0) return [{ subject, status: 'failed', details: ['nothing was published, because these apps would disappear:', ...lost] }];
     // The central app that users have stays, because another one does not have their data.
     if (central.length > 1) return [{ subject, status: 'failed', details: ['nothing was published, because there is more than one central app'] }];
-    if (apps.some(({ listed }) => listed.computer === '')) {
+    if (apps.some(({ computer }) => computer === '')) {
       return [{ subject, status: 'failed', details: ['nothing was published, because no computer is chosen for the central app; set the repository variable HOST_KEY to what the launcher shows on that computer, after "This computer:"'] }];
     }
     try {

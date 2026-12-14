@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
@@ -24,7 +23,7 @@ export class App implements Bootstrap {
 
 test('signs the user in and runs an app with the contract\'s capabilities', async (t) => {
   const computer = await Computer.start(t);
-  computer.publish([await computer.app()]);
+  await computer.publish([await computer.app()]);
   const page = await computer.open();
   assert.match(page, /ann@example\.test/);
   assert.match(page, /demo<\/a> <small>1\.0\.1/);
@@ -46,7 +45,7 @@ test('signs the user in and runs an app with the contract\'s capabilities', asyn
 
 test('opens an address inside an app, also in a browser that only knows the launcher', async (t) => {
   const computer = await Computer.start(t);
-  computer.publish([await computer.app(source('return new Response(request.url);'))]);
+  await computer.publish([await computer.app(source('return new Response(request.url);'))]);
   await computer.open();
   const address = computer.url('/notes/x?y=1&z=%2F');
   const opened = await computer.browser.open(address);
@@ -60,7 +59,7 @@ test('opens an address inside an app, also in a browser that only knows the laun
 
 test('refuses other websites, other browsers and other host names', async (t) => {
   const computer = await Computer.start(t);
-  computer.publish([await computer.app(source('return new Response("secret");')), await computer.app(source('return new Response("secret");'), 'other')]);
+  await computer.publish([await computer.app(source('return new Response("secret");')), await computer.app(source('return new Response("secret");'), 'other')]);
   await computer.open();
   const cookie = await computer.enter();
   const stranger = new FakeBrowser();
@@ -92,10 +91,10 @@ test('refuses other websites, other browsers and other host names', async (t) =>
   assert.equal(await status(computer.browser, headers.location!), 403);
 });
 
-test('an app can only read its own folder', async (t) => {
+test('an app can only read what is installed', async (t) => {
   const computer = await Computer.start(t);
   const secret = join(computer.home, 'sign-in.json');
-  computer.publish([await computer.app(source(`
+  await computer.publish([await computer.app(source(`
     const attempts: Record<string, () => unknown> = {
       own: () => readFileSync(join(process.cwd(), 'package.json')),
       token: () => readFileSync(${JSON.stringify(secret)}),
@@ -126,7 +125,7 @@ import { Worker } from 'node:worker_threads';`))]);
 
 test('survives everything that an app does wrong', async (t) => {
   const computer = await Computer.start(t);
-  computer.publish([await computer.app(source(`
+  await computer.publish([await computer.app(source(`
     if (path === 'throw') throw new Error('secret detail');
     if (path === 'nothing') return undefined as unknown as Response;
     if (path === 'exit') process.exit(3);
@@ -156,7 +155,7 @@ test('survives everything that an app does wrong', async (t) => {
 
 test('passes on bodies of any kind, and stops when the browser does', async (t) => {
   const computer = await Computer.start(t);
-  computer.publish([await computer.app(source(`
+  await computer.publish([await computer.app(source(`
     if (path === 'echo') return new Response(await request.arrayBuffer(), { headers: [['set-cookie', 'a=1'], ['set-cookie', 'b=2'], ['content-length', '3']] });
     if (path === 'empty') return new Response(null, { status: 204 });
     if (path === 'state') return new Response(state);
@@ -189,7 +188,7 @@ test('passes on bodies of any kind, and stops when the browser does', async (t) 
 
 test('keeps the user signed in after a restart, until Access refuses', async (t) => {
   const computer = await Computer.start(t);
-  computer.publish([await computer.app(source('return new Response("fine");'))]);
+  await computer.publish([await computer.app(source('return new Response("fine");'))]);
   computer.page.lifetime = 0;
   await computer.open();
   await computer.stop();
@@ -211,12 +210,12 @@ test('keeps the user signed in after a restart, until Access refuses', async (t)
 test('updates apps while it runs, and removes old ones', async (t) => {
   const computer = await Computer.start(t);
   const slow = source('if (path === "slow") await new Promise((resolve) => setTimeout(resolve, 2000)); return new Response("one");');
-  computer.publish([await computer.app(slow), await computer.app(undefined, 'other')]);
+  await computer.publish([await computer.app(slow), await computer.app(undefined, 'other')]);
   assert.match(await computer.open(), /other/);
   await computer.enter();
   const pending = computer.browser.send(computer.url('/notes/slow'), own);
   await wait(700);
-  computer.publish([await computer.app(source('return new Response("two");'))]);
+  await computer.publish([await computer.app(source('return new Response("two");'))]);
   const page = await computer.update();
   assert.match(page, /1\.0\.2/);
   assert.doesNotMatch(page, /other/);
@@ -224,30 +223,32 @@ test('updates apps while it runs, and removes old ones', async (t) => {
   assert.equal((await pending).text, 'one');
   await computer.stop();
   await computer.open();
-  assert.deepEqual(readdirSync(join(computer.home, 'apps')), ['demo']);
-  assert.equal(readdirSync(join(computer.home, 'apps/demo')).length, 1);
+  // The project with the latest apps, which the launcher runs from now.
+  assert.deepEqual(readdirSync(join(computer.home, 'projects')), [readFileSync(join(computer.home, 'current'), 'utf8')]);
 });
 
-test('keeps the other apps when one cannot be installed', async (t) => {
+test('keeps what runs when an update cannot be installed', async (t) => {
   const computer = await Computer.start(t);
-  const [good, damaged, escaping] = [await computer.app(), await computer.app(undefined, 'damaged'), await computer.app(undefined, 'other')];
-  computer.publish([good, damaged, escaping]);
-  computer.page.files.set(damaged.listed.file, `${damaged.content} `);
-  const content = JSON.stringify({ entry: 'app/a.js', modules: { 'app/a.js': '', 'app/../../../../evil.js': 'bad' } });
-  const list = JSON.parse(computer.page.files.get('/apps.json')!);
-  list.apps[2].sha256 = createHash('sha256').update(content).digest('hex');
-  computer.page.files.set('/apps.json', JSON.stringify(list)).set(escaping.listed.file, content);
-  const page = await computer.open();
-  assert.match(page, /open\?app=demo/);
-  assert.match(page, /damaged could not be updated: the download of .* is damaged/);
-  assert.match(page, /other could not be updated: .*evil\.js.* cannot be the name of a module/);
-  assert.doesNotMatch(page, /open\?app=(?:damaged|other)/);
+  await computer.publish([await computer.app(source('return new Response("one");'))]);
+  await computer.open();
+  await computer.enter();
+  assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'one');
+  await computer.publish([await computer.app(source('return new Response("two");'))]);
+  const { files } = computer.page;
+  const archive = '/npm/@gunesis-game/demo/-/demo-1.0.2.tgz';
+  const good = files.get(archive)!;
+  files.delete(archive);
+  assert.match(await computer.update(), /The apps could not be updated: pnpm install failed/);
+  assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'one');
+  files.set(archive, good);
+  assert.doesNotMatch(await computer.update(), /could not be updated/);
+  assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'two');
 });
 
 test('updates itself at the start, and then goes on', async (t) => {
   const computer = await Computer.start(t);
-  const next = computer.pack('// newer\n');
-  computer.publish([await computer.app()], next);
+  const next = await Computer.pack(computer.page, computer.port, { newer: true });
+  await computer.publish([await computer.app()], next);
   const { text } = await computer.run();
   // The old launcher stops as soon as the user has signed in, also while the browser waits.
   await computer.browser.open(computer.address(text)).catch(() => {});
@@ -256,7 +257,8 @@ test('updates itself at the start, and then goes on', async (t) => {
     assert.ok(count < 100);
     await wait(100);
   }
-  assert.equal(readFileSync(join(computer.home, 'launcher.mjs'), 'utf8'), next);
+  const project = join(computer.home, 'projects', readFileSync(join(computer.home, 'current'), 'utf8'));
+  assert.equal(JSON.parse(readFileSync(join(project, 'node_modules', next.name, 'package.json'), 'utf8')).version, next.version);
   // In the same tab, without a second one.
   assert.match(await computer.settled(), /open\?app=demo/);
   assert.equal(log().match(/open this address/g)?.length, 1);
@@ -265,7 +267,7 @@ test('updates itself at the start, and then goes on', async (t) => {
 
 test('runs once, and says why it cannot start', async (t) => {
   const computer = await Computer.start(t);
-  computer.publish([]);
+  await computer.publish([]);
   assert.match(await computer.open(), /There are no apps yet/);
   const again = await computer.run();
   assert.equal(again.failed, false);
@@ -282,7 +284,7 @@ test('runs once, and says why it cannot start', async (t) => {
 
 test('runs once when it is started several times at the same moment, also after it was stopped by force', async (t) => {
   const computer = await Computer.start(t);
-  computer.publish([]);
+  await computer.publish([]);
   // What a launcher that was stopped by force leaves behind on Linux.
   if (process.platform !== 'win32') writeFileSync(join(computer.home, 'launcher.sock'), '');
   const starts = await Promise.all(Array.from({ length: 4 }, () => computer.run()));

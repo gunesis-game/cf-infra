@@ -1,17 +1,18 @@
-import { execFile } from 'node:child_process';
 import { copyFile, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
+import type { Pnpm } from './pnpm.ts';
 import type { Release } from './release.ts';
 
-/** Installs one published app and its dependencies in a folder of its own. Never runs package scripts. */
+/** Installs one published app and its dependencies in a folder of its own, to check it. */
 export class AppInstaller {
   readonly #contractDir: string;
+  readonly #pnpm: Pnpm;
 
   /** Takes the folder of the contract package, whose registry and supply-chain settings apply to the installation. */
-  constructor(contractDir: string) {
+  constructor(contractDir: string, pnpm: Pnpm) {
     this.#contractDir = contractDir;
+    this.#pnpm = pnpm;
   }
 
   /** Calls back with the installation folder, and removes it afterwards. */
@@ -22,20 +23,10 @@ export class AppInstaller {
       await copyFile(join(this.#contractDir, 'pnpm-workspace.yaml'), join(root, 'pnpm-workspace.yaml'));
       const manifest = { private: true, type: 'module', dependencies: { [release.name]: release.version } };
       await writeFile(join(root, 'package.json'), JSON.stringify(manifest));
-      await this.#install(root);
+      await this.#pnpm.run(root, 'install', '--prod', '--ignore-pnpmfile');
       return await callback(root);
     } finally {
       await rm(root, { recursive: true, force: true });
-    }
-  }
-
-  async #install(root: string): Promise<void> {
-    const { CF_INFRA_TOKEN: _token, ...env } = process.env;
-    try {
-      await promisify(execFile)('pnpm', ['install', '--prod', '--ignore-scripts', '--ignore-pnpmfile'], { cwd: root, env });
-    } catch (error) {
-      const { stdout, stderr } = error as { stdout?: string; stderr?: string };
-      throw new Error(`pnpm install failed: ${(stderr || stdout || String(error)).trim().slice(-2000)}`);
     }
   }
 }

@@ -9,7 +9,7 @@ import type { LogFile } from './log-file.ts';
 import type { RelayConnection } from './relay-connection.ts';
 
 /**
- * Runs one app in a process of its own, which can read the files of the app, use the folders that it needs, and
+ * Runs one app in a process of its own, which can read the installed packages, use the folders that it needs, and
  * nothing else.
  * The process starts with the first request, and starts again after it stopped.
  */
@@ -84,7 +84,7 @@ export class AppProcess {
         cwd: folder,
         // The user's environment can have secrets. Windows adds a few values of its own, such as the name of the user.
         env: {},
-        execArgv: ['--permission', ...allowed, '--disable-sigusr1'],
+        execArgv: ['--permission', ...allowed, '--disable-sigusr1', '--disable-warning=ExperimentalWarning'],
         serialization: 'advanced',
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         windowsHide: true,

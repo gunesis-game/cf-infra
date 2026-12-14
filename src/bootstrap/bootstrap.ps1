@@ -12,20 +12,16 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $base = Join-Path $env:LOCALAPPDATA 'cf-infra'
-$nodes = Join-Path $base 'node'
-$current = Join-Path $nodes 'current'
 $folders = Join-Path $base 'folders'
-$launcher = Join-Path $base 'launcher.mjs'
+$projects = Join-Path $base 'projects'
+$current = Join-Path $base 'current'
+$pnpm = Join-Path $base 'pnpm\pnpm.exe'
 
-# Returns the path of a Node.js that was installed here and works.
-function Find-OwnNode {
-  if (-not (Test-Path -LiteralPath $current)) { return $null }
-  $version = ([IO.File]::ReadAllText($current)).Trim()
-  $program = Join-Path (Join-Path $nodes $version) 'node.exe'
-  if (-not (Test-Path -LiteralPath $program)) { return $null }
-  try { if ((& $program --version) -eq "v$version") { return $program } } catch { }
-  return $null
-}
+# For the launcher, and for pnpm, which then keeps everything in our folder.
+$env:CF_INFRA_HOME = $base
+$env:PNPM_CONFIG_STORE_DIR = Join-Path $base 'store'
+$env:PNPM_CONFIG_CACHE_DIR = Join-Path $base 'cache'
+$env:PNPM_CONFIG_STATE_DIR = Join-Path $base 'state'
 
 # Everything that -Remove removes. What is in the folders of apps belongs to those apps.
 function Get-Removable {
@@ -33,38 +29,51 @@ function Get-Removable {
   elseif (Test-Path -LiteralPath $base) { Get-Item -Force -LiteralPath $base }
 }
 
-function Install-OwnNode {
-  $version = '@@NODE_VERSION@@'
+function Start-Launcher([string[]]$Options) {
+  $modules = Join-Path (Join-Path $projects ([IO.File]::ReadAllText($current)).Trim()) 'node_modules'
+  & (Join-Path $modules '.bin\node.exe') --disable-warning=ExperimentalWarning (Join-Path $modules '@gunesis-game\cf-infra-launcher\launcher\start.mjs') @Options
+}
+
+function Install-Pnpm {
   $processor = $env:PROCESSOR_ARCHITECTURE
   if ($env:PROCESSOR_ARCHITEW6432) { $processor = $env:PROCESSOR_ARCHITEW6432 }
-  if ($processor -eq 'AMD64') { $system = 'win-x64'; $expected = '@@SHA256_WIN_X64@@' }
-  elseif ($processor -eq 'ARM64') { $system = 'win-arm64'; $expected = '@@SHA256_WIN_ARM64@@' }
+  if ($processor -eq 'AMD64') { $system = 'win32-x64'; $expected = '0b8b9573e705d006127853a4cc4f8214d549e112600ad07d0ac2041e2a197adb' }
+  elseif ($processor -eq 'ARM64') { $system = 'win32-arm64'; $expected = 'ef9a467d5ef60e5c35cbeb7a940466b5f2f82adb62580d4af88903bb1dfc19fa' }
   else { throw "The apps do not run on this computer, because it has a $processor processor." }
-
-  Write-Host "Downloading Node.js $version (about 100 MB)..."
-  $target = Join-Path $nodes $version
-  New-Item -ItemType Directory -Force -Path $target | Out-Null
-  $unfinished = Join-Path $target "node.$PID.unfinished"
+  Write-Host 'Downloading pnpm...'
+  $unfinished = Join-Path $base "pnpm.$PID.unfinished"
+  New-Item -ItemType Directory -Force -Path $unfinished | Out-Null
   try {
+    $archive = Join-Path $unfinished 'pnpm.zip'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/v$version/$system/node.exe" -OutFile $unfinished
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-$system.zip" -OutFile $archive
     # Not with Get-FileHash, which Windows PowerShell does not find when it is started from PowerShell 7.
-    $content = [IO.File]::OpenRead($unfinished)
+    $content = [IO.File]::OpenRead($archive)
     try { $actual = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($content)).Replace('-', '') } finally { $content.Dispose() }
-    if ($actual -ne $expected) { throw 'The download of Node.js is damaged. Run this again.' }
-    $program = Join-Path $target 'node.exe'
-    Move-Item -Force -LiteralPath $unfinished -Destination $program
+    if ($actual -ne $expected) { throw 'The download of pnpm is damaged. Run this again.' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, (Join-Path $unfinished 'pnpm'))
+    Move-Item -LiteralPath (Join-Path $unfinished 'pnpm') -Destination (Split-Path $pnpm)
   } finally {
-    if (Test-Path -LiteralPath $unfinished) { Remove-Item -Force -LiteralPath $unfinished }
+    Remove-Item -Recurse -Force -LiteralPath $unfinished
   }
-  [IO.File]::WriteAllText($current, $version)
-  return $program
+}
+
+# The launcher and its Node.js. The launcher installs the next projects itself, with the apps.
+function Install-FirstProject {
+  $first = Join-Path $projects 'first'
+  New-Item -ItemType Directory -Force -Path $first | Out-Null
+  [IO.File]::WriteAllText((Join-Path $first 'package.json'), '@@PROJECT@@')
+  [IO.File]::WriteAllBytes((Join-Path $first 'launcher.tgz'), [Convert]::FromBase64String('@@LAUNCHER@@'))
+  Push-Location -LiteralPath $first
+  try { & $pnpm install --prod --ignore-scripts } finally { Pop-Location }
+  if ($LASTEXITCODE -ne 0) { throw 'The launcher could not be installed.' }
+  [IO.File]::WriteAllText($current, 'first')
 }
 
 try {
-  $node = Find-OwnNode
   if ($Remove) {
-    if ($node -and (Test-Path -LiteralPath $launcher)) { & $node $launcher --stop }
+    if (Test-Path -LiteralPath $current) { Start-Launcher '--stop' }
     for ($try = 1; $rest = @(Get-Removable); $try++) {
       # Windows keeps a program until it has really stopped.
       try { $rest | Remove-Item -Recurse -Force } catch { if ($try -ge 10) { throw }; Start-Sleep -Seconds 1 }
@@ -73,14 +82,9 @@ try {
     else { Write-Host 'Everything is removed.' }
     exit 0
   }
-  if (-not $node) { $node = Install-OwnNode }
-  # The launcher updates itself, so one that is there is never older than the one in this script.
-  if (-not (Test-Path -LiteralPath $launcher)) {
-    $unfinished = "$launcher.$PID.unfinished"
-    [IO.File]::WriteAllBytes($unfinished, [Convert]::FromBase64String('@@LAUNCHER@@'))
-    Move-Item -Force -LiteralPath $unfinished -Destination $launcher
-  }
-  & $node $launcher
+  if (-not (Test-Path -LiteralPath $pnpm)) { Install-Pnpm }
+  if (-not (Test-Path -LiteralPath $current)) { Install-FirstProject }
+  Start-Launcher
   exit $LASTEXITCODE
 } catch {
   Write-Host "This did not work: $_" -ForegroundColor Red

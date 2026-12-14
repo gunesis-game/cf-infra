@@ -3,23 +3,21 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { PageSources } from '../../src/page-sources.ts';
 import { SiteBuilder } from '../../src/site-builder.ts';
 import { Computer } from './computer.ts';
 
 const windows = process.platform === 'win32';
 const name = windows ? 'bootstrap.ps1' : 'bootstrap.sh';
-// A download of 60 to 100 MB from nodejs.org, so only where that is asked for, such as in CI.
+// Downloads pnpm and Node.js, about 80 MB, so only where that is asked for, such as in CI.
 const download = process.env.CF_INFRA_TEST_DOWNLOAD === '1';
-const release = JSON.parse(readFileSync(join(import.meta.dirname, '../../src/node-release.json'), 'utf8'));
 
-test(`${name} installs, starts and removes everything`, { timeout: 600_000 }, async (t) => {
+test(`${name} installs, starts and removes everything`, { timeout: 600_000, skip: !download }, async (t) => {
   const computer = await Computer.empty(t);
-  const node = download ? release : { ...release, version: process.versions.node };
-  if (!download) computer.installNode();
-  computer.publish([await computer.app()], computer.launcher, node);
-  const template = readFileSync(join(import.meta.dirname, '../../src/bootstrap', name), 'utf8');
+  await computer.publish([await computer.app()], computer.launcher, '26.15.0');
+  const site = new SiteBuilder(computer.projects(computer.launcher, '26.15.0'), computer.launcher, new PageSources(join(import.meta.dirname, '../../src')).read());
   const script = join(computer.fixtures.dir({}), name);
-  writeFileSync(script, new SiteBuilder(computer.launcher, node, { [name]: template }).build([]).get(`/${name}`)!);
+  writeFileSync(script, (await site.build([])).get(`/${name}`)!);
   const output = `${script}.txt`;
   const run = (...options: string[]): Promise<{ text: string; failed: boolean }> => new Promise((resolve) => {
     const [program, ...args] = windows ? ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script] : ['sh', script];
@@ -35,11 +33,10 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000 }, as
 
   const first = await run();
   assert.equal(first.failed, false, first.text);
-  assert.equal(first.text.includes('Downloading Node.js'), download);
+  assert.match(first.text, /Downloading pnpm/);
   assert.match(await computer.settled((await computer.browser.open(computer.address(first.text))).text), /open\?app=demo/);
   await computer.enter();
   assert.equal((await computer.browser.open(computer.url('/notes/'))).status, 200);
-  assert.equal(readFileSync(join(computer.home, 'launcher.mjs'), 'utf8'), computer.launcher);
 
   const second = await run();
   assert.equal(second.failed, false, second.text);

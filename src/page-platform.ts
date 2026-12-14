@@ -59,8 +59,8 @@ export class PagePlatform {
   }
 
   /** Publishes the files, unless they and the rest are already there. Returns whether it changed anything. */
-  async publish(files: ReadonlyMap<string, string>, { input, apps, central }: PublishedPage): Promise<boolean> {
-    const content = this.#hash(JSON.stringify([[...files], this.#code.main, [...this.#code.modules], this.#headers, this.#relay.binding]));
+  async publish(files: ReadonlyMap<string, string | Buffer>, { input, apps, central }: PublishedPage): Promise<boolean> {
+    const content = this.#hash(JSON.stringify([[...files].map(([path, file]) => [path, this.#hash(file)]), this.#code.main, [...this.#code.modules], this.#headers, this.#relay.binding]));
     const memory = JSON.stringify({ input, apps, central, content });
     if (Buffer.byteLength(memory) > this.#memoryLimit) throw new Error('the page has too many apps to remember, see #memoryLimit in src/page-platform.ts');
     const access = await this.#access();
@@ -129,13 +129,13 @@ export class PagePlatform {
   }
 
   /** Returns the token with which the files are attached to the Worker. Cloudflare only asks for files that it does not have. */
-  async #uploadFiles(files: ReadonlyMap<string, string>): Promise<string> {
-    const byHash = new Map<string, { content: string; type: string }>();
+  async #uploadFiles(files: ReadonlyMap<string, string | Buffer>): Promise<string> {
+    const byHash = new Map<string, { content: string | Buffer; type: string }>();
     const manifest: Record<string, { hash: string; size: number }> = {};
     for (const [path, content] of files) {
       const type = this.#types[extname(path)] ?? 'application/octet-stream';
       // With the type, because Cloudflare keeps that with the content.
-      const hash = this.#hash(`${type}\n${content}`).slice(0, 32);
+      const hash = this.#hash(`${type}\n`, content).slice(0, 32);
       byHash.set(hash, { content, type });
       manifest[path] = { hash, size: Buffer.byteLength(content) };
     }
@@ -197,7 +197,9 @@ export class PagePlatform {
     return this.#api.call('GET', '/workers/domains');
   }
 
-  #hash(text: string): string {
-    return createHash('sha256').update(text).digest('hex');
+  #hash(...parts: (string | Buffer)[]): string {
+    const hash = createHash('sha256');
+    for (const part of parts) hash.update(part);
+    return hash.digest('hex');
   }
 }

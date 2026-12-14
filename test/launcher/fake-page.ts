@@ -6,16 +6,19 @@ import type { TestContext } from 'node:test';
 import { AccessTokens } from '../../src/worker/access-tokens.ts';
 import { PageWorker } from '../../src/worker/page-worker.ts';
 import { AccessSigner } from '../access-signer.ts';
+import { FakeRegistry } from '../fake-registry.ts';
 import { FakeRelay } from '../fake-relay.ts';
 import type { FakeSocket } from '../fake-socket.ts';
 import { WebSocketPipe } from './web-socket-pipe.ts';
 
-type Answer = [status: number, headers: Record<string, string>, content: string];
+type Answer = [status: number, headers: Record<string, string>, content: string | Buffer];
 
 /** The page with Cloudflare Access in front of it, as far as the launcher can see. The connections to the relay go through our real Worker. */
 export class FakePage {
   readonly origin: string;
-  files = new Map<string, string>();
+  files = new Map<string, string | Buffer>();
+  /** Where delivery gets the packages from. */
+  readonly registry = new FakeRegistry();
   /** Who signs in. */
   user = { user: 'u1', email: 'ann@example.test' };
   readonly relay = new FakeRelay();
@@ -89,7 +92,11 @@ export class FakePage {
     if (user === undefined) return this.#json({ error: 'invalid_token' }, 401);
     // What the Worker behind the page answers.
     if (url.pathname === '/identity') return this.#json(user);
-    const file = this.files.get(url.pathname);
+    // Cloudflare redirects to the one way in which it writes an address.
+    const path = url.pathname.split('/').map(decodeURIComponent).join('/');
+    const written = path.split('/').map(encodeURIComponent).join('/');
+    const file = this.files.get(path);
+    if (file !== undefined && written !== url.pathname) return [307, { location: written }, ''];
     return file === undefined ? [404, {}, ''] : [200, {}, file];
   }
 

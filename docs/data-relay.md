@@ -1,12 +1,12 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay is online since the same day, and a computer connects to it, and delivery accepts apps that keep data, but there is no central app yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the registry, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay is online since the same day, and a computer connects to it, and delivery accepts apps that keep data, but there is no central app yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
-| **The page** | Cloudflare, static files | Starts the download of the bootstrap script, and holds the list of apps and their files |
+| **The page** | Cloudflare, static files | Starts the download of the bootstrap script, and holds the list of apps and the [registry](delivery.md#the-registry) |
 | **The launcher** | The computer of each user | Our program. Signs the user in, downloads the apps and runs them in Node.js |
 | **The relay** | Cloudflare | Passes [state and hydration](#state-and-hydration) between the launchers and one of them, the [host](#which-computer-is-the-host). Keeps no data and runs no app code |
 
@@ -57,18 +57,18 @@ One script does both: `bootstrap.ps1` for Windows, `bootstrap.sh` for Linux.
 
    | Step | Skipped when |
    | --- | --- |
-   | Download Node.js from nodejs.org into a folder of our own, and check it against the hash in the script | our folder has a working Node.js |
-   | Save the launcher, which is inside the script, in the same folder | our folder has a launcher. It updates itself, so it is never older than the one in the script |
+   | Download pnpm from its release page into a folder of our own, and check it against the hash in the script | our folder has it |
+   | Let pnpm install Node.js and the launcher, which is inside the script | our folder has a launcher. It updates itself, so it is never older than the one in the script |
    | Start the launcher | it is already running |
 
-5. The launcher runs in the background. It opens a page of its own in Ann's browser, at `127.0.0.1`, which goes to the sign-in unless the launcher still has a valid token. Access then asks once whether the launcher may act for her, and she clicks **Allow**. It then downloads new versions of the apps, and the page lists them. The page also has buttons to look for updates and to stop.
+5. The launcher runs in the background. It opens a page of its own in Ann's browser, at `127.0.0.1`, which goes to the sign-in unless the launcher still has a valid token. Access then asks once whether the launcher may act for her, and she clicks **Allow**. It then lets pnpm install the apps, and the page lists them. The page also has buttons to look for updates and to stop.
 
-Ann keeps the script, and runs it again whenever she wants to start the apps. An old copy keeps working, because the launcher updates itself, Node.js and the apps from the list on the page.
+Ann keeps the script, and runs it again whenever she wants to start the apps. An old copy keeps working, because the launcher lets pnpm install new versions of itself, Node.js and the apps.
 
 - **The page and the scripts are static files behind Access.** Ann's browser is signed in already, so the download needs nothing extra, and it costs no Worker request.
 - **No token in the script.** It is the same file for everyone, and anyone who got a copy would still have to sign in.
-- **Unfinished installs:** the script downloads to a temporary name and renames it after the check, so that an interrupted install is not taken for a finished one.
-- **An existing Node.js** on the computer is neither used nor changed.
+- **Unfinished installs:** the file `current` names the project to run. It is written when pnpm is done, so an interrupted install is tried again.
+- **An existing Node.js or pnpm** on the computer is neither used nor changed. Everything that ours downloads is in our folder.
 - **Windows does not run scripts by default**, also not with **Run with PowerShell** in the File Explorer. `-ExecutionPolicy Bypass` allows this one script and changes no setting. A company can forbid it with a group policy.
 - **Smart App Control**, if it is on, stops a downloaded `.ps1` file that is opened from the File Explorer, until the user removes the mark that Windows puts on downloads.
 - **Removing everything:** the same script with `-Remove` on Windows or `--remove` on Linux.
@@ -76,9 +76,9 @@ Ann keeps the script, and runs it again whenever she wants to start the apps. An
 ### The Node.js version
 
 - The contract sets the major version, in `engines` of the contract package.
-- This repository pins the exact release and its hash for each system. It must be an LTS release.
-- The pin is in `src/node-release.json`, with the hashes that nodejs.org publishes.
-- The launcher installs a newly pinned release next to the old one. If it finds one, or a new launcher, before any app runs, it restarts itself at once. Otherwise the next start uses it. Node 26 had five security releases between June and December 2026, so a pinned version must not be left to age.
+- This repository pins the exact release, in `deliver.ts`. It must be an LTS release.
+- It is a dependency of the project that pnpm installs, with the hash for each system in the lockfile.
+- If the launcher finds another Node.js, or a new launcher, before any app runs, it restarts itself at once. Otherwise the next start uses it. Node 26 had five security releases between June and December 2026, so a pinned version must not be left to age.
 
 ## Signing in
 
@@ -91,23 +91,24 @@ Access has **Managed OAuth** for programs that are not browsers. The launcher us
 
 ## How apps get to the computer
 
-Our workflow publishes, and only the launcher downloads:
+Our workflow publishes a registry and a project, and pnpm installs that:
 
-1. The workflow takes the package from GitHub Packages, installs its dependencies without running scripts, and checks it, as it does today.
-2. It strips the types (`src/app-packer.ts`) and puts the modules of the app and its dependencies into **one file**. No bundler is needed, because the launcher unpacks the modules.
-3. It uploads that file as a static file on the page, next to the list (`src/site-builder.ts`):
+1. The workflow takes the packages from GitHub Packages, checks them, and makes the [registry](delivery.md#the-registry).
+2. It puts everything that a computer needs in one project, and that project in the list of apps, `/apps.json`:
 
 ```json
 {
-  "node": { "version": "26.15.0", "sha256": { "win-x64": "…", "linux-x64": "…" } },
-  "launcher": { "file": "/launcher-4f1c….mjs", "sha256": "…" },
+  "project": {
+    "package.json": "{ \"dependencies\": { \"node\": \"runtime:26.15.0\", \"@gunesis-game/cf-infra-launcher\": \"…\", \"@gunesis-game/lobby\": \"1.4.0\" } }",
+    "pnpm-workspace.yaml": "…",
+    "pnpm-lock.yaml": "…"
+  },
   "apps": [
     {
       "name": "lobby",
       "package": "@gunesis-game/lobby",
       "version": "1.4.0",
-      "file": "/apps/lobby-9b2e….json",
-      "sha256": "…",
+      "entry": "src/lobby.ts",
       "pathUrl": "http://lobby.localhost:4100/lobby/",
       "wiring": {
         "takes": ["Mount", "Orders", "SavedOrders"],
@@ -123,12 +124,12 @@ Our workflow publishes, and only the launcher downloads:
 
 An app can also have `computer`, the key of the only computer that runs it. Delivery writes that for the central app, see [which computer is the host](#which-computer-is-the-host). The launcher of every other computer leaves the app out.
 
-4. The launcher requests the list when it starts, and once a day while it runs. It downloads what is new, checks the hash, and unpacks it into its own folder. It refuses module names that lead out of that folder.
+3. The launcher requests the list when it starts, and once a day while it runs. It saves the files of the project in a folder of its own, `projects/<hash>`, and runs `pnpm install --frozen-lockfile` there (`src/launcher/installer.ts`). Then the apps run from that folder. If pnpm fails, what ran before goes on. Old projects are removed at the next start.
 
 - Users never contact GitHub Packages. It needs a GitHub token even for public packages, and would give users packages that nobody checked.
-- Users need no pnpm, and no install scripts run.
-- The hash finds damaged downloads. It does not protect against someone who can change the page, because the list is there too.
-- The build refuses native add-ons, which differ per system, and an app whose file is over 12.5 MiB, half of what Cloudflare accepts.
+- pnpm gets the token of the launcher for our registry in an environment variable. It is never in a file, and no scripts of packages run.
+- pnpm checks every download against the lockfile. That does not protect against someone who can change the page, because the lockfile is there too.
+- Node.js does not run TypeScript below `node_modules`. `src/launcher/typescript.mjs` does that, for the launcher and the apps.
 
 ## Running an app
 
@@ -138,7 +139,7 @@ An app can also have `computer`, the key of the only computer that runs it. Deli
 - A request of more than 16 MiB gets `413`. An answer can have any size, and goes to the browser while the app makes it.
 - **Every app runs through the same code.** `src/launcher/app-runner.ts` has the processes, and `src/launcher/app/app-starter.ts` gives the constructor what it takes. Nothing there depends on which app it is.
 - **At most one process of an app runs on a computer.** A new version starts after the earlier one has ended, which can finish its answers first, for at most a minute. Requests wait for that.
-- **Node's permission model** limits each app to reading its own folder, and using the [folders that it asked for](#the-folders-of-an-app). Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
+- **Node's permission model** limits each app to reading what is installed, which includes the code of the other apps, and using the [folders that it asked for](#the-folders-of-an-app). Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
 - If no answer comes through the relay within 10 seconds, `handle` answers `503`. The item may have been saved anyway. The launcher does not try again, because that could add an item twice.
 - Log messages go to a file per app on the user's computer, of at most 5 MiB, and one older file. The owner does not see them.
 

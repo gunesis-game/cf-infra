@@ -20,15 +20,30 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 2. **Skip what is unchanged** (`src/delivery.ts`): the Worker has a variable with a hash of every release and of this repository's sources, and with the version of each app on the page. If nothing changed, only Access and the addresses are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
 4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create, what its constructor takes, and whether it is the [central app](data-relay.md#state-and-hydration). There can be only one: if there are two, the run fails, names both and publishes nothing.
-5. **Pack** (`src/app-packer.ts`): strip types with Node, let V8 find the imports, and put the modules of the app and its dependencies in one file. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app that needs data kept, described by interfaces that extend `Stateful`, is refused after this step if there is no central app.
-6. **Make the page** (`src/site-builder.ts`): the list of apps, their files, the launcher, the bootstrap scripts and the page itself.
+5. **Lock** (`src/project-builder.ts`): put the launcher, Node.js and all apps in one `package.json`, and let pnpm make the lockfile. An app that needs data kept, described by interfaces that extend `Stateful`, is refused before this step if there is no central app.
+6. **Make the page** (`src/site-builder.ts`): the list of apps with that project, the [registry](#the-registry), the bootstrap scripts and the page itself.
 7. **Publish** (`src/page-platform.ts`), only when started by hand: see [below](#publishing).
 
-App code is never run in a workflow: it is only read, parsed and uploaded.
+App code is never run in a workflow: it is only read, checked and uploaded.
 
 Steps 1 and 3 to 6 run every day, with `deliver --dry-run` in a job without Cloudflare credentials. Without a Cloudflare account to compare with, step 2 is skipped and every package is checked each time.
 
 Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost-admission.md) still refuses every write to Cloudflare, except the few that the owner approved for this page: `scripts/cost-admission.ts` lists them, `src/cloudflare-api.ts` checks each one, and nothing can override it. Tests cover step 7 with an in-memory account.
+
+## The registry
+
+`https://apps.gunesis.net/npm/` is a registry for pnpm that is only static files (`src/package-registry.ts`). For each of our packages:
+
+| File | What it is |
+| --- | --- |
+| `/npm/@gunesis-game/lobby` | The description that pnpm reads: the versions, their dependencies and the hash of each archive |
+| `/npm/@gunesis-game/lobby/-/lobby-1.4.0.tgz` | The archive, exactly as the author published it |
+
+- **Nobody can publish to it.** Authors publish to GitHub Packages, and this workflow copies from there what complies. Packages of others are not copied: pnpm gets those from npmjs.
+- **There is no history.** It has exactly the versions in the lockfile: the apps, the packages of ours that they depend on, and the launcher, whose version comes from what is in it.
+- **The lockfile has no addresses of ours**, because the archives are where pnpm expects them. So the workflow can make it with the same files on its own computer, and it works for the page.
+- Cloudflare writes `@` as `%40` in addresses, and redirects pnpm to that. pnpm follows, with its token.
+- The supply-chain settings of the contract apply on every computer too. Only the pinned Node.js may be newer than they allow, because a security release must not wait.
 
 ## When something is wrong
 
@@ -79,10 +94,10 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 
 | Resource | Free plan | Here |
 | --- | --- | --- |
-| Requests for static files | free, unlimited | the page, and every download of the launcher |
+| Requests for static files | free, unlimited | the page, and every download of pnpm |
 | Worker requests | 100,000 per day | about 4 an hour for each launcher in use, so about 1,000 a day for 25 people who use it for 10 hours |
 | CPU per request | 10 ms | 10 ms, enforced with `limits.cpu_ms`; one signature is checked |
-| Static files | 20,000 per version, 25 MiB each | 7 and one per app, at most 12.5 MiB each |
+| Static files | 20,000 per version, 25 MiB each | 7, and two per package of ours, at most 12.5 MiB each |
 | Workers, Access applications | 100, 50 | 1, 1 |
 | Variables | 5 KB each | at most 2,500 bytes, enough to remember about 100 apps |
 | Logs | 0.5 GB per day | only when the keys of Access cannot be read |
@@ -97,7 +112,7 @@ Assessed for version 0.7.1.
 
 **For an HTTP app with sign-in and logs: yes.** The launcher implements every interface that it uses.
 
-**For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract does not check module formats, or anything in an app's dependencies, so an app can comply and still be refused by the build here. Its author then only learns that after publishing.
+**For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract checks nothing in an app's dependencies, so an app can comply and still not run.
 
 **For apps that keep data: yes.** `Stateful` and `Hydration` go through the [relay](data-relay.md#state-and-hydration). `Hydration` brings saved data back to the code of an app. It only brings back what the app saved; keeping that consistent is up to its author.
 

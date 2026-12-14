@@ -88,7 +88,7 @@ export interface Files extends StateStore<{ data: Folder; backup: Folder }> {}
   /** An installation folder with the app and one dependency. Returns the folder and the app's own folder in it. */
   async installed(source: string = this.app, name = '@gunesis-game/demo', files: Record<string, string> = {}): Promise<{ root: string; packageDir: string }> {
     const root = this.dir({
-      'node_modules/@gunesis-game/lib/package.json': '{"name":"@gunesis-game/lib","type":"module","exports":{"workerd":"./worker.js","node":"./node.js","default":"./other.cjs"}}',
+      'node_modules/@gunesis-game/lib/package.json': '{"name":"@gunesis-game/lib","version":"1.0.0","type":"module","exports":{"workerd":"./worker.js","node":"./node.js","default":"./other.cjs"}}',
       'node_modules/@gunesis-game/lib/worker.js': "export { suffix } from './suffix.js';\n",
       'node_modules/@gunesis-game/lib/node.js': "export { suffix } from './suffix.js';\n",
       'node_modules/@gunesis-game/lib/suffix.js': "export const suffix = '!';\n",

@@ -2,65 +2,75 @@ import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
-import { AppPacker } from '../../src/app-packer.ts';
+import { AppLister } from '../../src/app-lister.ts';
 import { ContractChecker } from '../../src/contract-checker.ts';
 import { LauncherPacker } from '../../src/launcher-packer.ts';
-import type { NodeRelease } from '../../src/launcher/node-release.ts';
-import type { PackedApp } from '../../src/packed-app.ts';
+import type { ListedApp } from '../../src/launcher/listed-app.ts';
+import { PackageRegistry } from '../../src/package-registry.ts';
+import type { PackedLauncher } from '../../src/packed-launcher.ts';
+import { Pnpm } from '../../src/pnpm.ts';
+import { ProjectBuilder } from '../../src/project-builder.ts';
+import type { Registry } from '../../src/registry.ts';
 import { SiteBuilder } from '../../src/site-builder.ts';
 import { Fixtures } from '../fixtures.ts';
 import { FakeBrowser } from './fake-browser.ts';
 import { FakePage } from './fake-page.ts';
 
-/** A user's computer with the packed launcher on it, and a page to get the apps from. */
+/** A user's computer with the launcher on it, and a page to get the apps from. */
 export class Computer {
   readonly page: FakePage;
   readonly port: number;
   readonly home: string;
   readonly fixtures: Fixtures;
   readonly browser = new FakeBrowser();
-  readonly launcher: string;
-  /** For the apps that are packed here: the computer that runs the central one. */
+  readonly launcher: PackedLauncher;
+  /** For the apps that are published here: the computer that runs the central one. */
   hostKey = '';
   readonly #versions = new Map<string, number>();
 
-  constructor(home: string, fixtures: Fixtures, page: FakePage, port: number) {
+  constructor(home: string, fixtures: Fixtures, page: FakePage, port: number, launcher: PackedLauncher) {
     this.home = home;
     this.fixtures = fixtures;
     this.page = page;
     this.port = port;
-    this.launcher = this.pack();
+    this.launcher = launcher;
   }
 
-  /** What the bootstrap script does: installs Node.js, here the one that runs this test, and the launcher. */
-  install(): void {
-    writeFileSync(join(this.home, 'launcher.mjs'), this.launcher);
-    this.installNode();
+  /** What the bootstrap script does, with the pnpm and the Node.js that run this test. */
+  async install(): Promise<void> {
+    this.installPnpm();
+    const first = join(this.home, 'projects/first');
+    mkdirSync(first, { recursive: true });
+    writeFileSync(join(first, 'package.json'), this.projects().first());
+    writeFileSync(join(first, 'launcher.tgz'), this.launcher.content);
+    await new Pnpm().run(first, 'install', '--prod');
+    writeFileSync(join(this.home, 'current'), 'first');
   }
 
-  installNode(): void {
-    const { version, program } = this.node();
-    mkdirSync(join(this.home, 'node', version), { recursive: true });
-    writeFileSync(join(this.home, 'node/current'), version);
+  installPnpm(): void {
+    const from = process.env.npm_execpath!;
+    const to = join(this.home, 'pnpm', process.platform === 'win32' ? 'pnpm.exe' : 'pnpm');
+    mkdirSync(dirname(to), { recursive: true });
     try {
-      linkSync(process.execPath, program);
+      linkSync(from, to);
     } catch {
-      copyFileSync(process.execPath, program);
+      copyFileSync(from, to);
     }
   }
 
   /** With the `page` of another computer, both get the same apps. */
   static async start(t: TestContext, page?: FakePage): Promise<Computer> {
     const computer = await Computer.empty(t, page);
-    computer.install();
+    await computer.install();
     return computer;
   }
 
-  /** A computer without Node.js and the launcher. */
+  /** A computer without pnpm and the launcher. */
   static async empty(t: TestContext, page?: FakePage): Promise<Computer> {
     let computer: Computer | undefined;
     // Before the folder is removed, because Windows does not remove a program that is running.
@@ -69,7 +79,8 @@ export class Computer {
       await computer?.stop();
     });
     const fixtures = new Fixtures(t);
-    computer = new Computer(join(fixtures.dir({ 'cf-infra/.keep': '' }), 'cf-infra'), fixtures, page ?? await FakePage.start(t), await Computer.freePort());
+    const [shared, port] = [page ?? await FakePage.start(t), await Computer.freePort()];
+    computer = new Computer(join(fixtures.dir({ 'cf-infra/.keep': '' }), 'cf-infra'), fixtures, shared, port, await Computer.pack(shared, port));
     return computer;
   }
 
@@ -81,40 +92,51 @@ export class Computer {
     return port;
   }
 
-  node(): { version: string; program: string } {
-    const { node: version } = process.versions;
-    return { version, program: join(this.home, 'node', version, process.platform === 'win32' ? 'node.exe' : 'node') };
-  }
-
   /** The launcher for this page and port. `extra` makes it a different version. */
-  pack(extra = ''): string {
-    return `${new LauncherPacker(join(import.meta.dirname, '../../src')).pack({ page: this.page.origin, port: this.port })}${extra}`;
+  static async pack(page: FakePage, port: number, extra = {}): Promise<PackedLauncher> {
+    return new LauncherPacker(join(import.meta.dirname, '../../src'), new Pnpm()).pack({ page: page.origin, port, ...extra });
   }
 
-  /** Packs an app as the workflow does. Each call for the same name gives a newer version. */
-  async app(source?: string, name = 'demo', files?: Record<string, string>): Promise<PackedApp> {
+  /** Publishes an app to the registry, and checks it as the workflow does. Each call for the same name gives a newer version. */
+  async app(source?: string, name = 'demo', files?: Record<string, string>): Promise<ListedApp> {
     const { root, packageDir } = await this.fixtures.installed(source, `@gunesis-game/${name}`, files);
     const { compliant, problems } = await new ContractChecker(check, wiring).check(packageDir);
     if (compliant === undefined) throw new Error(problems.join('\n'));
     const patch = (this.#versions.get(name) ?? 0) + 1;
     this.#versions.set(name, patch);
-    return new AppPacker(this.port, this.hostKey).pack(root, { name: `@gunesis-game/${name}`, version: `1.0.${patch}`, integrity: '' }, compliant);
+    const version = `1.0.${patch}`;
+    this.fixtures.manifest(packageDir, (manifest) => Object.assign(manifest, { version, dependencies: { '@gunesis-game/lib': '^1.0.0' } }));
+    await this.page.registry.publish(join(root, 'node_modules/@gunesis-game/lib'));
+    await this.page.registry.publish(packageDir);
+    return new AppLister(this.port, this.hostKey).list(packageDir, { name: `@gunesis-game/${name}`, version, integrity: '' }, compliant);
   }
 
-  publish(apps: PackedApp[], launcher = this.launcher, node: NodeRelease = { version: this.node().version, sha256: {} }): void {
-    this.page.files = new SiteBuilder(launcher, node, {}).build(apps);
+  projects(launcher = this.launcher, node?: string): ProjectBuilder {
+    const settings = readFileSync(join(dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json'))), 'pnpm-workspace.yaml'), 'utf8');
+    return new ProjectBuilder(new PackageRegistry(this.page.registry as unknown as Registry, launcher), launcher, node, this.page.origin, settings, new Pnpm());
+  }
+
+  async publish(apps: ListedApp[], launcher = this.launcher, node?: string): Promise<void> {
+    this.page.files = await new SiteBuilder(this.projects(launcher, node), launcher, {}).build(apps);
+  }
+
+  /** What the bootstrap script sets. */
+  environment(): NodeJS.ProcessEnv {
+    const pnpm = { PNPM_CONFIG_STORE_DIR: join(this.home, 'store'), PNPM_CONFIG_CACHE_DIR: join(this.home, 'cache'), PNPM_CONFIG_STATE_DIR: join(this.home, 'state') };
+    return { ...process.env, ...pnpm, CF_INFRA_HOME: this.home, CF_INFRA_NO_BROWSER: '1', SECRET: 'of the user' };
   }
 
   /** Runs the launcher as the bootstrap script does. Returns what it prints. */
   async run(...options: string[]): Promise<{ text: string; failed: boolean }> {
     return new Promise((resolve) => {
-      const env = { ...process.env, CF_INFRA_NO_BROWSER: '1', SECRET: 'of the user' };
-      execFile(process.execPath, [join(this.home, 'launcher.mjs'), ...options], { env }, (error, stdout, stderr) => resolve({ text: stdout + stderr, failed: error !== null }));
+      const project = join(this.home, 'projects', readFileSync(join(this.home, 'current'), 'utf8'));
+      const start = join(project, 'node_modules', this.launcher.name, 'launcher/start.mjs');
+      execFile(process.execPath, ['--disable-warning=ExperimentalWarning', start, ...options], { env: this.environment() }, (error, stdout, stderr) => resolve({ text: stdout + stderr, failed: error !== null }));
     });
   }
 
   async stop(): Promise<void> {
-    if (existsSync(join(this.home, 'launcher.mjs'))) await this.run('--stop');
+    if (existsSync(join(this.home, 'current'))) await this.run('--stop');
     await wait(500);
   }
 

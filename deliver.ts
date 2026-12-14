@@ -1,5 +1,5 @@
 /** Entry point of `pnpm run deliver`. It only creates the classes and connects them; all logic is in src/. */
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -7,15 +7,17 @@ import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 import { host } from './scripts/access.ts';
 import { assertLiveAdmission } from './scripts/cost-admission.ts';
 import { AppInstaller } from './src/app-installer.ts';
-import { AppPacker } from './src/app-packer.ts';
+import { AppLister } from './src/app-lister.ts';
 import { BuildId } from './src/build-id.ts';
 import { CloudflareApi } from './src/cloudflare-api.ts';
 import { ContractChecker } from './src/contract-checker.ts';
 import { Delivery } from './src/delivery.ts';
 import { LauncherPacker } from './src/launcher-packer.ts';
-import node from './src/node-release.json' with { type: 'json' };
+import { PackageRegistry } from './src/package-registry.ts';
 import { PagePlatform } from './src/page-platform.ts';
 import { PageSources } from './src/page-sources.ts';
+import { Pnpm } from './src/pnpm.ts';
+import { ProjectBuilder } from './src/project-builder.ts';
 import { Registry } from './src/registry.ts';
 import { RelayPlatform } from './src/relay-platform.ts';
 import { Report } from './src/report.ts';
@@ -33,6 +35,9 @@ const required = (name: string): string => {
 const sources = join(import.meta.dirname, 'src');
 /** Every computer uses the same port, because it is part of the address of each app. */
 const port = 4100;
+/** The Node.js that pnpm installs on every computer. It must be an LTS release. */
+const node = '26.15.0';
+const page = `https://${host}`;
 
 /** The computer that runs the central app. */
 const hostKey = process.env.HOST_KEY ?? '';
@@ -43,12 +48,19 @@ const platform = (): PagePlatform => {
   return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay'), hostKey));
 };
 
+const contract = dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')));
+const pnpm = new Pnpm();
+const registry = new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch);
+const launcher = await new LauncherPacker(sources, pnpm).pack({ page, port });
+const settings = readFileSync(join(contract, 'pnpm-workspace.yaml'), 'utf8');
+const projects = new ProjectBuilder(new PackageRegistry(registry, launcher), launcher, node, page, settings, pnpm);
+
 const delivery = new Delivery(
-  new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch),
-  new AppInstaller(dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')))),
+  registry,
+  new AppInstaller(contract, pnpm),
   new ContractChecker(check, wiring),
-  new AppPacker(port, hostKey),
-  new SiteBuilder(new LauncherPacker(sources).pack({ page: `https://${host}`, port }), node, new PageSources(sources).read()),
+  new AppLister(port, hostKey),
+  new SiteBuilder(projects, launcher, new PageSources(sources).read()),
   values['dry-run'] ? undefined : platform(),
   new BuildId(import.meta.dirname).compute() + hostKey,
 );

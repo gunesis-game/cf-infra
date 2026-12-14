@@ -1,65 +1,40 @@
+import { createHash } from 'node:crypto';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Settings } from './launcher/settings.ts';
-import { ModuleCollector } from './module-collector.ts';
+import type { PackedLauncher } from './packed-launcher.ts';
+import type { Pnpm } from './pnpm.ts';
 
-/** Puts the launcher into one file that Node.js can run. The file unpacks its modules next to itself when it starts. */
+/** Lets pnpm pack the launcher. Its version comes from what is in it, so it only changes when that does. */
 export class LauncherPacker {
+  readonly name = '@gunesis-game/cf-infra-launcher';
   readonly #sourceDir: string;
+  readonly #pnpm: Pnpm;
 
   /** Takes the `src` folder of this repository. */
-  constructor(sourceDir: string) {
+  constructor(sourceDir: string, pnpm: Pnpm) {
     this.#sourceDir = sourceDir;
+    this.#pnpm = pnpm;
   }
 
-  pack(settings: Settings): string {
-    const modules = new Map<string, string>();
-    const collector = new ModuleCollector(modules, this.#sourceDir, 'code');
-    const main = collector.add(join(this.#sourceDir, 'launcher/main.ts'));
-    const starter = collector.add(join(this.#sourceDir, 'launcher/app/app-starter.ts'));
-    // The start of the process of an app. Written here because the collector refuses import(), which only this needs.
-    modules.set('run-app.js', [
-      "import { pathToFileURL } from 'node:url';",
-      `import { AppStarter } from './${starter}';`,
-      'const send = process.send.bind(process);',
-      "process.on('disconnect', () => process.exit());",
-      '// A promise that the app forgot must not stop the requests of others.',
-      "process.on('unhandledRejection', (error) => console.error(error));",
-      "const { app } = await new Promise((resolve) => process.once('message', resolve));",
-      '// The contract guarantees that the Bootstrap class is the only export, whatever its name is.',
-      'const [App] = Object.values(await import(pathToFileURL(app.entry)));',
-      'const starter = new AppStarter(app, App, send);',
-      "process.on('message', (message) => starter.receive(message));",
-      "send({ type: 'ready' });",
-      '',
-    ].join('\n'));
-    modules.set('package.json', '{"type":"module"}');
-    modules.set('settings.json', JSON.stringify(settings));
-    return [
-      "import { createHash } from 'node:crypto';",
-      "import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';",
-      "import { dirname, join } from 'node:path';",
-      "import { pathToFileURL } from 'node:url';",
-      `const modules = ${JSON.stringify(Object.fromEntries(modules))};`,
-      "const id = createHash('sha256').update(JSON.stringify(modules)).digest('hex').slice(0, 16);",
-      "const parent = join(import.meta.dirname, 'launcher');",
-      'const folder = join(parent, id);',
-      'if (!existsSync(folder)) {',
-      '  mkdirSync(parent, { recursive: true });',
-      "  const unfinished = mkdtempSync(join(parent, 'unfinished-'));",
-      '  for (const [name, code] of Object.entries(modules)) {',
-      '    mkdirSync(dirname(join(unfinished, name)), { recursive: true });',
-      '    writeFileSync(join(unfinished, name), code);',
-      '  }',
-      '  try {',
-      '    renameSync(unfinished, folder);',
-      '  } catch (error) {',
-      '    rmSync(unfinished, { recursive: true, force: true });',
-      '    // Another start can have been first.',
-      '    if (!existsSync(folder)) throw error;',
-      '  }',
-      '}',
-      `await import(pathToFileURL(join(folder, ${JSON.stringify(main)})).href);`,
-      '',
-    ].join('\n');
+  async pack(settings: Settings): Promise<PackedLauncher> {
+    const folder = mkdtempSync(join(tmpdir(), 'cf-infra-launcher-'));
+    try {
+      writeFileSync(join(folder, 'settings.json'), JSON.stringify(settings));
+      // The launcher has the types of its messages in common with the relay.
+      for (const part of ['launcher', 'relay']) cpSync(join(this.#sourceDir, part), join(folder, part), { recursive: true });
+      const hash = createHash('sha256');
+      for (const name of readdirSync(folder, { recursive: true, encoding: 'utf8' }).sort()) {
+        if (/\.\w+$/.test(name)) hash.update(`${name.replaceAll('\\', '/')}\n`).update(readFileSync(join(folder, name)));
+      }
+      // The letter is there because a version may not have a number that starts with 0.
+      const version = `0.0.0-v${hash.digest('hex').slice(0, 16)}`;
+      writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: this.name, version, type: 'module' }));
+      await this.#pnpm.run(folder, 'pack', '--out', 'launcher.tgz');
+      return { name: this.name, version, content: readFileSync(join(folder, 'launcher.tgz')) };
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   }
 }

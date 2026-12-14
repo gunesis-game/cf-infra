@@ -1,43 +1,34 @@
-import { createHash } from 'node:crypto';
 import type { AppList } from './launcher/app-list.ts';
-import type { NodeRelease } from './launcher/node-release.ts';
-import type { PackedApp } from './packed-app.ts';
+import type { ListedApp } from './launcher/listed-app.ts';
+import type { PackedLauncher } from './packed-launcher.ts';
+import type { ProjectBuilder } from './project-builder.ts';
 
 /** Makes the static files of the page. */
 export class SiteBuilder {
-  readonly #launcher: string;
-  readonly #node: NodeRelease;
+  readonly #projects: Pick<ProjectBuilder, 'first' | 'build'>;
+  readonly #launcher: PackedLauncher;
   readonly #sources: Readonly<Record<string, string>>;
 
-  /** Takes the packed launcher, the release of Node.js for it, and the other files by name. */
-  constructor(launcher: string, node: NodeRelease, sources: Readonly<Record<string, string>>) {
+  /** Takes the files that do not depend on any app, by name. */
+  constructor(projects: Pick<ProjectBuilder, 'first' | 'build'>, launcher: PackedLauncher, sources: Readonly<Record<string, string>>) {
+    this.#projects = projects;
     this.#launcher = launcher;
-    this.#node = node;
     this.#sources = sources;
   }
 
   /** Returns the content of each file, by its path on the page. */
-  build(apps: PackedApp[]): Map<string, string> {
-    const sha256 = createHash('sha256').update(this.#launcher).digest('hex');
-    const file = `/launcher-${sha256.slice(0, 16)}.mjs`;
-    const list: AppList = { node: this.#node, launcher: { file, sha256 }, apps: apps.map(({ listed }) => listed) };
+  async build(apps: ListedApp[]): Promise<Map<string, string | Buffer>> {
+    const { project, files } = await this.#projects.build(apps);
+    const list: AppList = { project, apps };
     return new Map([
       ['/apps.json', JSON.stringify(list)],
-      [file, this.#launcher],
       ...Object.entries(this.#sources).map(([name, source]): [string, string] => [`/${name}`, this.#fill(source)]),
-      ...apps.map(({ listed, content }): [string, string] => [listed.file, content]),
+      ...files,
     ]);
   }
 
+  /** The bootstrap scripts have the launcher in them, because nobody has signed in yet when they run. */
   #fill(source: string): string {
-    const values: Record<string, string> = {
-      NODE_VERSION: this.#node.version,
-      LAUNCHER: Buffer.from(this.#launcher).toString('base64'),
-    };
-    for (const [system, sha256] of Object.entries(this.#node.sha256)) values[`SHA256_${system.replace('-', '_').toUpperCase()}`] = sha256;
-    return source.replace(/@@(\w+)@@/g, (_match, name: string) => {
-      if (values[name] === undefined) throw new Error(`a file of the page needs ${name}, which has no value`);
-      return values[name];
-    });
+    return source.replaceAll('@@PROJECT@@', this.#projects.first()).replaceAll('@@LAUNCHER@@', this.#launcher.content.toString('base64'));
   }
 }

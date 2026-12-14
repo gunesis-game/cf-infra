@@ -12,7 +12,7 @@ export class Starter {
 
   start(): Promise<StarterMessage> {
     return new Promise((resolve, reject) => {
-      const child = fork(this.#file, ['--background'], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], execArgv: ['--disable-sigusr1'], windowsHide: true } as Parameters<typeof fork>[2]);
+      const child = fork(this.#file, ['--background'], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], execArgv: ['--disable-sigusr1', '--disable-warning=ExperimentalWarning'], windowsHide: true } as Parameters<typeof fork>[2]);
       child.on('error', reject);
       child.on('exit', (code) => reject(new Error(`the launcher stopped at once (${code})`)));
       child.on('message', (message) => {
