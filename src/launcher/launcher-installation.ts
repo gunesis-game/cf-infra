@@ -34,6 +34,7 @@ export class LauncherInstallation {
         'sha512-' + createHash('sha512').update(archive.bytes).digest('base64') !== archive.integrity) throw new Error('Invalid trusted launcher archive');
     const parent = this.#home.in('native-launchers');
     await mkdir(parent, { recursive: true, mode: 0o700 });
+    if (!(await lstat(parent)).isDirectory()) throw new Error('Invalid launcher installation parent');
     const directory = join(parent, archive.hash + '-' + randomUUID());
     await mkdir(directory, { mode: 0o700 });
     try {
@@ -50,7 +51,7 @@ export class LauncherInstallation {
       const manifest = JSON.parse(await readFile(join(root,'package.json'),'utf8'));
       if (manifest.name !== '@gunesis-game/cf-infra-launcher' || manifest.version !== archive.version || manifest.dependencies || manifest.optionalDependencies || manifest.peerDependencies || manifest.scripts) throw new Error('Unexpected installed launcher manifest');
       const entry = join(root,'launcher','bin.mjs');
-      if (!(await lstat(entry)).isFile()) throw new Error('Missing launcher entry');
+      if (!(await lstat(entry)).isFile() || relative(root, await realpath(entry)) !== join('launcher', 'bin.mjs')) throw new Error('Missing launcher entry');
       await promisify(execFile)(process.execPath, [entry, '--verify-install'], { cwd: directory, env: { ...env, CF_INFRA_HOME: this.#home.path }, timeout: 15_000, windowsHide: true });
       return entry;
     } catch (error) {

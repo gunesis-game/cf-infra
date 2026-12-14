@@ -28,7 +28,9 @@ if (-not (Test-Path -LiteralPath $program)) {
     try { $actual = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '') } finally { $stream.Dispose() }
     if ($actual -ne $expected) { throw 'Invalid pnpm archive checksum' }
     $unpacked = Join-Path $temp 'release'
-    Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
+    # Windows PowerShell 5.1 supports the two-argument .NET Framework overload.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $unpacked)
     if ((& (Join-Path $unpacked 'pnpm.exe') --version) -ne $version -or $LASTEXITCODE -ne 0) { throw 'Invalid pnpm version' }
     Move-Item -LiteralPath $unpacked -Destination $target
   } finally { Remove-Item -Recurse -Force -LiteralPath $temp }

@@ -88,7 +88,7 @@ snapshots:
     await writeFile(auth, (await readFile(auth, 'utf8')).replace('packages.gunesis.net', new URL(local).host));
     const config = join(cwd, '.npmrc');
     await writeFile(config, (await readFile(config, 'utf8')).replace(origin, local));
-    await run(cwd, [...args, '--store-dir', join(root, 'store')], env);
+    await run(cwd, args, env);
   });
   const lockSha256 = createHash('sha256').update(lock).digest('hex');
   const installed = await installer.install({ ...release, lockSha256 }, Buffer.from(lock));
