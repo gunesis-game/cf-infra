@@ -1,3 +1,4 @@
+import { registryHeaders } from '../scripts/registry-headers.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,7 @@ test('plans binary registry assets deterministically and uploads only requested 
   const bytes = Buffer.from([0, 255, 13, 10, 128]);
   await writeFile(join(root, 'tarballs', 'app.tgz'), bytes);
   await writeFile(join(root, 'catalogue.json'), '[]');
-  await writeFile(join(root, '_headers'), 'private');
+  await writeFile(join(root, '_headers'), registryHeaders);
   const plan = new RegistryAssetPlan();
   await plan.read(root);
   assert.equal(Object.keys(plan.manifest).length, 2);
@@ -26,6 +27,8 @@ test('plans binary registry assets deterministically and uploads only requested 
   const second = new RegistryAssetPlan();
   await second.read(root);
   assert.equal(second.digest, plan.digest);
+  await writeFile(join(root, '_headers'), '/*\n  Cache-Control: public\n');
+  await assert.rejects(new RegistryAssetPlan().read(root), /cache policy/);
 });
 
 test('rejects oversized assets before uploading', async t => {

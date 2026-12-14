@@ -9,6 +9,7 @@ on:
       - 'deliver.ts'
       - 'src/**'
       - 'scripts/package-snapshot.ts'
+      - 'scripts/registry-headers.ts'
       - 'scripts/cost-admission.ts'
       - 'package.json'
       - 'pnpm-lock.yaml'

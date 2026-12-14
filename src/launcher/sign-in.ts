@@ -17,6 +17,7 @@ export class SignIn {
   /** Takes the origin of the page, and the address on this computer that the browser returns to. */
   constructor(page: string, redirect: string, home: HomeFolder, resource: 'page' | 'registry' = 'page') {
     if (resource === 'registry' && page !== 'https://packages.gunesis.net') throw new Error('Unexpected registry origin');
+    if (resource === 'registry' && redirect !== 'http://127.0.0.1:4100/registry-signed-in') throw new Error('Unexpected registry callback');
     this.#file = resource === 'page' ? 'sign-in.json' : 'registry-sign-in.json';
     this.#identityPath = resource === 'page' ? '/identity' : undefined;
     this.#page = page;
@@ -34,6 +35,11 @@ export class SignIn {
 
   async signedIn(): Promise<boolean> {
     return this.#ready();
+  }
+
+  async registryToken(): Promise<string> {
+    if (this.#identityPath !== undefined) throw new Error('A registry sign-in is required');
+    return this.token();
   }
 
   async token(): Promise<string> {
@@ -122,15 +128,15 @@ export class SignIn {
     let identity: Identity | undefined;
     if (this.#identityPath !== undefined) {
       const { user, email } = await this.#json(await fetch(this.#url(this.#identityPath), this.#options({ headers: { authorization: `Bearer ${token}` } })));
-    if (typeof user !== 'string' || typeof email !== 'string' || !user || !email) throw new Error('the page did not say who is signed in');
-          identity = Object.freeze({ user, email });
+      if (typeof user !== 'string' || typeof email !== 'string' || !user || !email) throw new Error('the page did not say who is signed in');
+      identity = Object.freeze({ user, email });
     }
     // Renewed a minute early, so that a request does not arrive with a token that just ended.
     this.#current = { token, until: Date.now() + Math.max(Number(seconds) - 60, 0) * 1000, identity };
   }
 
   #ask(endpoint: string, values: Record<string, string>): Promise<Response> {
-    return fetch(endpoint, this.#options({ method: 'POST', body: new URLSearchParams({ ...values, resource: this.#page }) }));
+    return fetch(this.#safe(endpoint, 'token endpoint'), this.#options({ method: 'POST', body: new URLSearchParams({ ...values, resource: this.#page }) }));
   }
 
   async #json(response: Response): Promise<any> {
@@ -138,10 +144,11 @@ export class SignIn {
     return response.json();
   }
 
-  /** Tokens are only sent over HTTPS, or to the page itself. */
+  /** Pin registry discovery and saved refresh endpoints to the protected resource. */
   #safe(address: unknown, name: string): string {
     const url = URL.parse(String(address));
-    if (url === null || (url.protocol !== 'https:' && url.origin !== this.#page)) throw new Error(`the page has no safe ${name}`);
+    if (url === null || url.username || url.password || url.hash || (this.#identityPath === undefined && url.protocol !== 'https:') ||
+        (url.origin !== this.#page && (this.#identityPath === undefined || url.protocol !== 'https:'))) throw new Error(`the page has no safe ${name}`);
     return url.href;
   }
 

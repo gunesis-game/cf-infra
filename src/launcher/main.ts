@@ -18,7 +18,7 @@ if (!process.argv.slice(2).includes('--verify-install')) {
   await runtime.run((folders, log) => {
     const signIn = new SignIn('https://packages.gunesis.net', `http://127.0.0.1:${settings.port}/registry-signed-in`, home, 'registry');
     const registry = new RegistryFiles(signIn);
-    const installer = new RegistryAppInstaller(registry, new PnpmInstaller(home, pnpm, () => signIn.token()), folders);
+    const installer = new RegistryAppInstaller(registry, new PnpmInstaller(home, pnpm, () => signIn.registryToken()), folders);
     return {
       installer,
       registrySignIn: signIn,

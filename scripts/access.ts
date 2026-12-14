@@ -76,13 +76,13 @@ export function applicationBody(googleId: string, policyId: string) {
 }
 
 /** Whether an application covers any part of our address, also through a path or a wildcard. */
-export function covers(app: App): boolean {
+export function covers(app: App, target = host): boolean {
   const addresses = [app.domain, ...app.self_hosted_domains ?? [], ...(app.destinations ?? []).map(({ uri }) => uri)];
   return addresses.some((address) => {
-    const name = address?.replace(/^https?:\/\//, '').split(/[/:]/)[0].toLowerCase();
+    const name = address?.trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/:]/)[0].replace(/\.$/, '');
     if (!name) return false;
-    const pattern = name.split('*').map((part) => part.replaceAll('.', '\\.')).join('.*');
-    return new RegExp(`^${pattern}$`).test(host);
+    const pattern = name.split('*').map(part => RegExp.escape(part)).join('.*');
+    return new RegExp(`^${pattern}$`).test(target);
   });
 }
 

@@ -1,37 +1,57 @@
-import { applicationBody, applicationDifferences, googleProvider, isManagedPolicy, name as policyName } from '../scripts/access.ts';
+import { RegistryEdge } from './registry-edge.ts';
+import type { SignIn } from './launcher/sign-in.ts';
+import { registryHeaders } from '../scripts/registry-headers.ts';
+import { applicationBody, applicationDifferences, covers, emails, googleProvider, isManagedPolicy, name as policyName } from '../scripts/access.ts';
 import type { App } from '../scripts/access.ts';
 import type { CloudflareApi } from './cloudflare-api.ts';
 import type { RegistryAssetPlan } from './registry-asset-plan.ts';
 
 /** Read-only preflight and a proposed assets-only upload. Every mutation still goes through cost admission. */
 export class RegistryPlatform {
-  readonly #api: Pick<CloudflareApi, 'call' | 'list'>;
+  readonly #api: Pick<CloudflareApi, 'call' | 'list' | 'workerRoutes'>;
   readonly #worker = 'cf-infra-packages';
   readonly #host = 'packages.gunesis.net';
   readonly #tag = 'cf-infra-managed';
-  constructor(api: Pick<CloudflareApi, 'call' | 'list'>) { this.#api = api; }
+  constructor(api: Pick<CloudflareApi, 'call' | 'list' | 'workerRoutes'>) { this.#api = api; }
 
   async verify(): Promise<void> {
     const google = googleProvider(await this.#api.list('/access/identity_providers', 100)).id;
     const policies = (await this.#api.list('/access/policies', 100)).filter(p => p.name === policyName);
-    if (policies.length !== 1 || !isManagedPolicy(policies[0], google)) throw new Error('Registry requires the existing managed Access policy');
+    if (policies.length !== 1 || !policies[0].id || policies[0].reusable !== true || !isManagedPolicy(policies[0], google)) throw new Error('Registry requires the existing managed Access policy');
+    const [policy] = policies;
+    for (const rule of policy.include) {
+      const address = rule.email.email;
+      if (address.includes('*') || emails(address).length !== 1) throw new Error('Registry requires explicit email addresses');
+    }
     const apps = await this.#api.list('/access/apps', 100) as App[];
-    const covering = apps.filter(app => [app.domain, ...(app.self_hosted_domains ?? []), ...(app.destinations ?? []).map(d => d.uri)].some(address => {
-      const host = address?.replace(/^https?:\/\//, '').split(/[/:]/)[0].toLowerCase();
-      return host && new RegExp('^' + host.split('*').map(p => p.replaceAll('.', '\\.')).join('.*') + '$').test(this.#host);
-    }));
-    const expected = { ...applicationBody(google, policies[0].id), name: this.#worker, domain: this.#host, destinations: [{ type: 'public', uri: this.#host }] };
-    if (covering.length !== 1 || !covering[0].aud || applicationDifferences(covering[0], expected).length) throw new Error('Registry requires an exact, protected Managed OAuth application');
+    const covering = apps.filter(app => app.name === this.#worker || covers(app, this.#host));
+    const [app] = covering;
+    const expected = { ...applicationBody(google, policy.id), name: this.#worker, domain: this.#host, destinations: [{ type: 'public', uri: this.#host }] };
+    if (covering.length !== 1 || !app.id || !app.aud || apps.some(other => other !== app && other.aud === app.aud) ||
+        app.options_preflight_bypass !== false || app.destinations?.length !== 1 ||
+        (app.self_hosted_domains ?? []).some(domain => domain !== this.#host) ||
+        applicationDifferences(app, expected).length) throw new Error('Registry requires an exact, protected Managed OAuth application');
     const scripts = await this.#api.call('GET', '/workers/scripts') as { id: string; tags?: string[] }[];
-    const worker = scripts.find(s => s.id === this.#worker);
-    if (!worker?.tags?.includes(this.#tag)) throw new Error('Registry Worker must first be provisioned without private assets');
+    const workers = scripts.filter(s => s.id === this.#worker);
+    if (workers.length !== 1 || !Array.isArray(workers[0].tags) || !workers[0].tags.includes(this.#tag)) throw new Error('Registry Worker must first be provisioned without private assets');
     const subdomain = await this.#api.call('GET', '/workers/scripts/' + this.#worker + '/subdomain');
     if (subdomain.enabled !== false || subdomain.previews_enabled !== false) throw new Error('Registry public preview addresses must be disabled');
-    const domains = await this.#api.call('GET', '/workers/domains') as { hostname: string; service: string; enabled?: boolean; previews_enabled?: boolean }[];
-    if (domains.some(d => (d.service === this.#worker && d.hostname !== this.#host) || (d.hostname === this.#host && d.service !== this.#worker))) throw new Error('Registry has an unexpected domain');
-    if (!domains.some(d => d.hostname === this.#host && d.service === this.#worker && d.enabled !== false && !d.previews_enabled)) throw new Error('Registry protected custom domain must first be attached');
-    // Zone routes are not covered by the account custom-domain API. Live admission remains closed
-    // until provisioning also establishes that no alternative zone routes can reach this Worker.
+    const domains = await this.#api.call('GET', '/workers/domains');
+    const matching = domains.filter((domain: { hostname: string; service: string }) =>
+      domain.service === this.#worker || domain.hostname.toLowerCase().replace(/\.$/, '') === this.#host);
+    const [domain] = matching;
+    if (matching.length !== 1 || domain.hostname !== this.#host || domain.service !== this.#worker ||
+        domain.environment !== 'production' || domain.zone_name !== 'gunesis.net' || !domain.zone_id ||
+        domain.enabled !== true || domain.previews_enabled !== false) throw new Error('Registry requires one protected production domain');
+    const routes = await this.#api.workerRoutes(domain.zone_id);
+    if (routes.some(route => route.script === this.#worker || covers({ id: '', name: '', domain: route.pattern }, this.#host))) {
+      throw new Error('Unexpected Worker route for the registry');
+    }
+  }
+
+  async verifyEdge(plan: Pick<RegistryAssetPlan, 'bytesAt'>, name: string, session: Pick<SignIn, 'registryToken'>, fetcher: typeof fetch): Promise<void> {
+    await this.verify();
+    await new RegistryEdge(session, fetcher).verify(plan, name);
   }
 
   async publish(plan: RegistryAssetPlan): Promise<boolean> {
@@ -57,7 +77,7 @@ export class RegistryPlatform {
     form.append('metadata', new Blob([JSON.stringify({
       compatibility_date: '2026-12-01',
       tags: [this.#tag, tag],
-      assets: { jwt, config: { html_handling: 'none', not_found_handling: 'none', _headers: '/*\n  Cache-Control: private, no-cache\n  X-Content-Type-Options: nosniff\n' } },
+      assets: { jwt, config: { html_handling: 'none', not_found_handling: 'none', _headers: registryHeaders } },
     })], { type: 'application/json' }));
     await this.#api.call('PUT', path, form);
     return true;

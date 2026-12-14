@@ -9,7 +9,7 @@ const hash = createHash('sha256').update(lock).digest('hex');
 const release = { name: '@gunesis-game/demo', version: '1.0.0', entry: 'src/app.js', integrity: 'sha512-' + createHash('sha512').update('archive').digest('base64'), lockSha256: hash, lockPath: '/locks/' + hash + '.yaml' };
 test('registry reads use the registry token and verify the lockfile', async () => {
   const calls: string[] = [];
-  const files = new RegistryFiles({ token: async () => 'registry-token' }, (async (url: string, init: RequestInit) => {
+  const files = new RegistryFiles({ registryToken: async () => 'registry-token' }, (async (url: string, init: RequestInit) => {
     calls.push(url);
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer registry-token');
     assert.equal(init.redirect, 'error');
@@ -21,7 +21,7 @@ test('registry reads use the registry token and verify the lockfile', async () =
   await assert.rejects(files.lockfile({ ...release, lockPath: '//example.com/secret' }), /Invalid lockfile path/);
 });
 test('rejects corrupted lockfiles and invalid catalogue entries', async () => {
-  const files = new RegistryFiles({ token: async () => 'token' }, (async (url: string) => url.endsWith('/catalogue.json') ? Response.json([{ ...release, lockPath: '/wrong' }]) : new Response('corrupt')) as typeof fetch);
+  const files = new RegistryFiles({ registryToken: async () => 'token' }, (async (url: string) => url.endsWith('/catalogue.json') ? Response.json([{ ...release, lockPath: '/wrong' }]) : new Response('corrupt')) as typeof fetch);
   await assert.rejects(files.catalogue(), /Invalid registry release/);
   await assert.rejects(files.lockfile(release), /integrity mismatch/);
 });

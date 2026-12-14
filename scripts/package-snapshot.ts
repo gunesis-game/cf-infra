@@ -1,3 +1,4 @@
+import { registryHeaders } from './registry-headers.ts';
 import { RetainedLockfiles } from '../src/retained-lockfiles.ts';
 import { RetainedReleases } from '../src/retained-releases.ts';
 import { PortableLockfile } from '../src/portable-lockfile.ts';
@@ -142,7 +143,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       catalogue.push({ ...release, lockSha256, lockPath: '/' + lockPath });
     }
     await save('catalogue.json', Buffer.from(JSON.stringify(catalogue)));
-    await save('_headers', Buffer.from('/tarballs/*\n  Cache-Control: private, max-age=31536000, immutable\n/@gunesis-game/*\n  Cache-Control: private, no-cache\n'));
+    await save('_headers', Buffer.from(registryHeaders));
     await rename(temporary, destination);
     return { files: count, bytes: total };
   } finally {

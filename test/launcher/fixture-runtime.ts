@@ -11,7 +11,7 @@ const { directory, page, port, registry } = JSON.parse(process.env.TEST_COMPUTER
 const home = new HomeFolder(directory);
 const runtime = new LauncherRuntime(home, { page, port });
 await runtime.run(folders => {
-  const files = new RegistryFiles({ token: async () => 'fixture' }, async input => {
+  const files = new RegistryFiles({ registryToken: async () => 'fixture' }, async input => {
     const data = JSON.parse(await readFile(registry, 'utf8'));
     const path = new URL(String(input)).pathname;
     return path === '/catalogue.json' ? Response.json(data.catalogue) : new Response(data.locks[path]);

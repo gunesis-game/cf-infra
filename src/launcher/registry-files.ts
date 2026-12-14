@@ -4,10 +4,10 @@ import { createHash } from 'node:crypto';
 
 /** Reads only authenticated registry catalogue and hash-addressed lockfiles. */
 export class RegistryFiles {
-  readonly #signIn: Pick<SignIn, 'token'>;
+  readonly #signIn: Pick<SignIn, 'registryToken'>;
   readonly #fetch: typeof fetch;
 
-  constructor(signIn: Pick<SignIn, 'token'>, fetcher: typeof fetch = fetch) {
+  constructor(signIn: Pick<SignIn, 'registryToken'>, fetcher: typeof fetch = fetch) {
     this.#signIn = signIn;
     this.#fetch = fetcher;
   }
@@ -54,7 +54,7 @@ export class RegistryFiles {
 
   async #get(path: string, limit = 1024 * 1024): Promise<Buffer> {
     const response = await this.#fetch('https://packages.gunesis.net' + path, {
-      headers: { authorization: 'Bearer ' + await this.#signIn.token() },
+      headers: { authorization: 'Bearer ' + await this.#signIn.registryToken() },
       redirect: 'error', signal: AbortSignal.timeout(60_000),
     });
     if (!response.ok || !response.body) throw new Error('Registry answered ' + response.status);

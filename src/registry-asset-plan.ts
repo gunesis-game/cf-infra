@@ -1,3 +1,4 @@
+import { registryHeaders } from '../scripts/registry-headers.ts';
 import { RegistryFiles } from './launcher/registry-files.ts';
 import type { PackageRelease } from './launcher/package-release.ts';
 import { createHash } from 'node:crypto';
@@ -22,7 +23,7 @@ export class RegistryAssetPlan {
   }
 
   get digest(): string {
-    return createHash('sha256').update(JSON.stringify(this.#manifest)).digest('hex');
+    return createHash('sha256').update(registryHeaders).update(JSON.stringify(this.#manifest)).digest('hex');
   }
 
   get bytes(): number { return this.#total; }
@@ -35,7 +36,7 @@ export class RegistryAssetPlan {
 
   /** Exercise the launcher reader against exactly the bytes selected for upload. No network or credentials. */
   async verify(releases: readonly PackageRelease[], launcher: Buffer) {
-    const files = new RegistryFiles({ token: async () => 'dry-run' }, async input => {
+    const files = new RegistryFiles({ registryToken: async () => 'dry-run' }, async input => {
       const url = new URL(String(input));
       if (url.origin !== 'https://packages.gunesis.net') throw new Error('Unexpected registry origin');
       const item = this.#manifest[url.pathname];
@@ -80,7 +81,10 @@ export class RegistryAssetPlan {
         continue;
       }
       if (!info.isFile()) throw new Error('Registry assets must be regular files');
-      if (path === '/_headers') continue;
+      if (path === '/_headers') {
+        if (info.size !== Buffer.byteLength(registryHeaders) || await readFile(file, 'utf8') !== registryHeaders) throw new Error('Unexpected registry cache policy');
+        continue;
+      }
       if (Object.keys(this.#manifest).length >= 2000 || info.size > 5 * 1024 * 1024 || this.#total + info.size > 100 * 1024 * 1024) throw new Error('Registry asset ceiling exceeded');
       const bytes = await readFile(file);
       if (bytes.length !== info.size) throw new Error('Registry asset changed while reading');
