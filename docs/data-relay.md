@@ -276,7 +276,7 @@ On 2026-12-13, with the real Cloudflare and one waiting computer, which sends on
 | Messages to the relay | 5 | 1,440, charged as 72 requests | 100,000 requests |
 | Rows written | 5 | 1,440 | 100,000 |
 
-So the relay does hibernate between messages. Nothing was measured yet with an app that sends messages, or with more than one computer. The rows were those of an earlier version, which saved the count with almost every message. It also changed what it remembers about the connection each time, and that was not counted as rows. The version that only saves when connections open and close has not been measured yet, also not whether the part of a closed connection can still be read then, as it can in the tests.
+So the relay does hibernate between messages. Nothing was measured yet with an app that sends messages, or with more than one computer. The rows were those of an earlier version, which saved the count with almost every message. It also changed what it remembers about the connection each time, and that was not counted as rows. The version that only saves when connections open and close was measured on 2026-12-14, with [requests over HTTP](channel-entrance.md#tried-with-the-real-cloudflare) while no computer was connected: one read and two saves for each connection. The second save happens only if the part of the closed connection can still be read, so it can, as in the tests.
 
 Nothing else costs money: Node.js comes from nodejs.org, and neither the script nor the launcher is signed.
 
@@ -327,7 +327,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 7. Let delivery accept every app that complies. Approved by the owner and done on 2026-12-13.
 8. Let [programs use an app](#programs-that-use-an-app) with a key. Done on 2026-12-14, tested, and online since the same day. Not yet tried with the first published app, `agent-nav-mcp`, which is for such programs.
 9. Move to contract 0.9.1: [messages and channels](#messages-and-channels) instead of requests for data. Done on 2026-12-14, in code and tests. Online since the same day, with `agent-nav-mcp` 0.2.1, which was made for it.
-10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, in code and tests. Not online yet.
+10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, and online since the same day. [Tried](channel-entrance.md#tried-with-the-real-cloudflare) with a real program, but no app has answered one yet.
 11. Try a hub and an app that sends to it with the real relay, also from a second computer. Nobody has published one yet.
 
 ## Sources

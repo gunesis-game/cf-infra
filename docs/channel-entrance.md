@@ -1,6 +1,6 @@
 # Sending to a channel over HTTP
 
-**Status: approved by the owner on 2026-12-14, and built, in code and tests. Not online yet.** The approval is one of the exceptions in [AGENTS.md](../AGENTS.md#approved-exceptions), and what it covers is [below](#what-the-owner-decided).
+**Status: approved by the owner, built and online since 2026-12-14. A program can sign in and reach the relay. No app has answered one yet, because none is on a channel.** The approval is one of the exceptions in [AGENTS.md](../AGENTS.md#approved-exceptions), and what it covers is [below](#what-the-owner-decided).
 
 ## The problem
 
@@ -76,7 +76,7 @@ One request to a hub is one Worker request, and 1.1 Durable Object requests: one
 | --- | --- | --- | --- |
 | Durable Object requests | 16,100 | 110, under 1% | 2,200, 14% |
 | Worker requests | 50,000 | 100, under 1% | 2,000, 4% |
-| Durable Object duration | 6,450 GB-s | under 1 GB-s | about 20 GB-s, under 1% |
+| Durable Object duration | 6,450 GB-s | about 2 GB-s, under 1% | about 40 GB-s, under 1% |
 
 100 is one person who tries it. 2,000 is ten people with 200 each.
 
@@ -120,16 +120,27 @@ One request to a hub is one Worker request, and 1.1 Durable Object requests: one
 - A protocol that needs something from the headers works only if the body has it too.
 - How to take back the sign-in of one program is not documented. Removing the person from the list always works.
 
-## To find out first
+## Tried with the real Cloudflare
 
-Checked on 2026-12-14 with the address that is online, without signing in: a `POST` below `/channels/` gets `401`, and points to a description of the sign-in for exactly that address, as the OAuth standard asks.
+On 2026-12-14, right after the first upload, the owner added `https://apps.gunesis.net/channels/notes` to Claude on the web and signed in with Google. Nobody was subscribed to that channel. Claude said that the account was authorized, and that connecting failed. From Cloudflare's analytics:
 
-Not documented, so this has to be tried right after the first upload:
+- **The sign-in works.** Without a token, the address answers `401` and points to a description of the sign-in for exactly that address.
+- **Requests from a data centre get through.** All 22 requests with a sign-in that are in the statistics by path got our `503`, as they should without a subscriber.
+- **One attempt to connect was about 24 requests**, because that program tries again after a `503`. So about four such attempts use up the 100 requests a day of the test.
 
-1. whether the second application has that description too, and its token is refused for the rest of `apps.gunesis.net`;
-2. whether Cloudflare lets requests through that come from a data centre instead of a person's computer.
+| For 24 requests | Used | Each |
+| --- | --- | --- |
+| Worker requests | 24 | 1 |
+| Events in the relay | 72 | 3: the connection, the message and the end of the connection |
+| Duration | 0.46 GB-s | 0.02 GB-s |
+| Rows read and written | 24 and 48 | 1 and 2, because no computer was connected |
 
-If the first fails, the host name of its own is the way out, with a new approval.
+The analytics count every event in full. Cloudflare charges a request for a connection and one for 20 messages, and does not mention the end of a connection. So this agrees with the 1.1 requests [above](#cost). Even if all three were charged in full, 100 requests a day would be 300, under 2% of our ceiling.
+
+Not tried yet:
+
+1. **whether the token of such a program is refused for the rest of `apps.gunesis.net`.** It is in the tests, with Access imitated. If it fails, the host name of its own is the way out, with a new approval;
+2. an answer from an app.
 
 ## What the owner decided
 
@@ -141,8 +152,9 @@ If the first fails, the host name of its own is the way out, with a new approval
 
 1. Create the issue on cf-infra-app. Done on 2026-12-14.
 2. Build it, with tests that imitate Access and Cloudflare. Done on 2026-12-14.
-3. Set `ACCESS_RETURN_ADDRESSES`, if a program on the internet should be tried. Run **Setup Cloudflare**, and then **Deliver** with `publish`, each with the approval of the owner.
-4. Answer the questions above, look at the real use, and record both in [data-relay.md](data-relay.md).
+3. Set `ACCESS_RETURN_ADDRESSES`, if a program on the internet should be tried. Run **Setup Cloudflare**, and then **Deliver** with `publish`, each with the approval of the owner. Done on 2026-12-14.
+4. Try it, and look at the real use. [Done](#tried-with-the-real-cloudflare) on 2026-12-14, without an app that answers.
+5. Try the two things that are left there.
 
 ## Example: an AI assistant that uses MCP
 
