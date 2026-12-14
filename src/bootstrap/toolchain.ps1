@@ -1,4 +1,4 @@
-# Candidate bootstrap: provision a private pnpm and Node toolchain.
+# Private bootstrap: provision a private pnpm and Node toolchain.
 [CmdletBinding()]
 param([Parameter(Mandatory=$true)][string]$Base)
 $ErrorActionPreference = 'Stop'
@@ -15,7 +15,7 @@ switch ($processor) {
   default { throw 'Unsupported processor' }
 }
 $env:PNPM_HOME = Join-Path $Base 'home'
-$env:PNPM_CONFIG_GLOBAL_SHIMS = '{"node":false}'
+$env:PNPM_CONFIG_GLOBAL_SHIMS = '{"node":true}'
 $target = Join-Path $Base "pnpm-$version"
 $program = Join-Path $target 'pnpm.exe'
 if (-not (Test-Path -LiteralPath $program)) {

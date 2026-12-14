@@ -21,3 +21,7 @@ The checked-in src/retained-releases.json starts empty. It can record explicitly
 ### Historical lockfiles
 
 Reviewed historical lockfile sources can be supplied through src/retained-lockfiles.json with the SHA256 of the previously published portable lockfile. The dry run reconstructs each lockfile using the same approved-release integrity checks, requires the original digest, and includes it under the original content-addressed path. Duplicate active lockfiles are not written twice. Both retention policies start empty. Automatic capture is still pending; do not commit private dependency metadata to this public repository. If lockfile sources are private, an approved private source is needed before populating this policy.
+
+## pnpm-first bootstrap candidate
+
+The dry run now builds both self-contained native bootstrap scripts from the same pnpm-packed launcher archive as the registry. Each embeds the standalone pnpm provisioning script, initial launcher archive and SHA256, and a native startup helper. Provisioning precedes offline package installation and atomic launcher activation; an existing validated update pointer takes precedence. No bootstrap candidates are published and existing production bootstrap scripts remain unchanged. The pnpm runtime shim layout and clean-machine execution still require real Windows/Linux verification. Uninstall parity, shared installation code consolidation, and production cutover are not yet implemented.

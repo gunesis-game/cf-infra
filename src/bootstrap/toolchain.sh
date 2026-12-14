@@ -1,5 +1,5 @@
 #!/bin/sh
-# Candidate bootstrap: provision the toolchain inside cf-infra, never modify shell profiles.
+# Private bootstrap: provision the toolchain inside cf-infra, never modify shell profiles.
 set -eu
 umask 077
 base="${1:?toolchain directory required}"
@@ -13,7 +13,7 @@ case "$(uname -s):$(uname -m)" in
   *) echo "Unsupported system" >&2; exit 1 ;;
 esac
 export PNPM_HOME="$base/home"
-export PNPM_CONFIG_GLOBAL_SHIMS='{"node":false}'
+export PNPM_CONFIG_GLOBAL_SHIMS='{"node":true}'
 program="$base/pnpm-$version/pnpm"
 if [ ! -x "$program" ]; then
   temp="$(mktemp -d "$base/.pnpm-XXXXXX")"

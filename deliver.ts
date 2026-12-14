@@ -15,6 +15,7 @@ import { BuildId } from './src/build-id.ts';
 import { CloudflareApi } from './src/cloudflare-api.ts';
 import { ContractChecker } from './src/contract-checker.ts';
 import { Delivery } from './src/delivery.ts';
+import { NativeBootstrap } from './src/native-bootstrap.ts';
 import { LauncherArchive } from './src/launcher-archive.ts';
 import { LauncherPacker } from './src/launcher-packer.ts';
 import node from './src/node-release.json' with { type: 'json' };
@@ -65,7 +66,10 @@ const delivery = new Delivery(
   values['dry-run'] ? async (releases, supporting, lockfiles) => {
     const directory = await mkdtemp(join(tmpdir(), 'cf-infra-registry-'));
     try {
-      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles, await new LauncherArchive(join(sources, 'launcher')).pack(), new RetainedReleases(retained), new RetainedLockfiles(historicalLocks));
+      const archive = await new LauncherArchive(join(sources, 'launcher')).pack();
+      const bootstraps = await new NativeBootstrap(join(sources, 'bootstrap')).build(archive.bytes);
+      console.log('Built native bootstrap candidates: %d bytes', Object.values(bootstraps).reduce((sum, value) => sum + Buffer.byteLength(value), 0));
+      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles, archive, new RetainedReleases(retained), new RetainedLockfiles(historicalLocks));
       const assets = new RegistryAssetPlan();
       await assets.read(join(directory, 'assets'));
       console.log('Validated registry snapshot: %d files, %d bytes; asset manifest %s', result.files, result.bytes, assets.digest);
