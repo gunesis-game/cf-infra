@@ -21,21 +21,17 @@ import { Starter } from './starter.ts';
 import { join, resolve } from 'node:path';
 import type { LauncherBackend } from './launcher-backend.ts';
 
-/** The foreground command and background server are shared by both entry points. */
+/** Foreground commands and background server for the native launcher. */
 export class LauncherRuntime {
   readonly #home: HomeFolder;
-  readonly #code: string;
-  readonly #entry: string;
   readonly #settings: Settings;
 
-  constructor(home: HomeFolder, code: string, entry: string, settings: Settings) {
+  constructor(home: HomeFolder, settings: Settings) {
     this.#home = home;
-    this.#code = code;
-    this.#entry = entry;
     this.#settings = settings;
   }
 
-  async run(connect: (files: PageFiles, folders: AppFolders, log: LogFile, end: () => void, keys: BrowserKeys) => LauncherBackend): Promise<void> {
+  async run(connect: (folders: AppFolders, log: LogFile) => LauncherBackend): Promise<void> {
     const home = this.#home;
     const commands = new LauncherCommands(home);
     const file = resolve(process.argv[1]);
@@ -50,7 +46,7 @@ export class LauncherRuntime {
       process.exitCode = failed ? 1 : 0;
       return;
     }
-    const codeDir = this.#code;
+    const codeDir = resolve(import.meta.dirname, '..');
     const { page, port } = this.#settings;
     const log = new LogFile(home.in('logs', 'launcher.log'));
     const tell = (text: string, failed = false): Promise<void> => {
@@ -67,16 +63,13 @@ export class LauncherRuntime {
     };
 
     const signIn = new SignIn(page, `http://127.0.0.1:${port}/signed-in`, home);
-    // From a launcher that restarted itself. Not for the programs that this one starts.
-    const before = process.env.CF_INFRA_BROWSER_KEYS;
-    delete process.env.CF_INFRA_BROWSER_KEYS;
-    const keys = new BrowserKeys(before);
+    const keys = new BrowserKeys();
     const files = new PageFiles(page, signIn);
-    const backend = connect(files, new AppFolders(home), log, end, keys);
+    const backend = connect(new AppFolders(home), log);
     const server = new LocalServer(port, keys, signIn, new StartPage(), log, backend.registrySignIn);
     const key = new ComputerKey(home);
     const connection = new RelayConnection(new RelayLinks(page, signIn), (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
-    const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, this.#entry), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
+    const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(import.meta.dirname, 'run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
     const receiver = new RelayReceiver(connection, runner, files);
     const launcher = new Launcher(signIn, files, backend, runner, receiver, key, () => {
       runner.stop();
@@ -96,17 +89,11 @@ export class LauncherRuntime {
       // Only one program can have the port, so only one launcher runs.
       await server.listen(launcher);
       await commands.receive(command);
-      backend.started?.();
       launcher.update();
       setInterval(() => launcher.update(), 24 * 60 * 60 * 1000);
-      if (before === undefined) {
-        const address = server.entry();
-        open(address);
-        await tell(started(address));
-      } else {
-        // The browser has a tab already, which goes on with this launcher.
-        log.line('The apps are running again, after an update of the launcher.');
-      }
+      const address = server.entry();
+      open(address);
+      await tell(started(address));
     } catch (error) {
       const { code, message } = error as NodeJS.ErrnoException;
       const taken = code === 'EADDRINUSE';

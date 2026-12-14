@@ -3,25 +3,12 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 /**
  * Proves that a request comes from the browser of the user who started the launcher, and not from another website or
  * another user of the computer. Every host name has a cookie of its own, which lasts until the launcher stops.
- * If it restarts itself, the next one takes these over, so that the open tab goes on.
  */
 export class BrowserKeys {
   readonly #cookie = 'cf-infra-launcher';
-  readonly #secret: Buffer;
-  readonly #tickets: Map<string, { host: string; until: number }>;
+  readonly #secret = randomBytes(32);
+  readonly #tickets = new Map<string, { host: string; until: number }>();
   readonly #lifetime = 5 * 60 * 1000;
-
-  /** Takes what `handOver` of the launcher before this one returned, if that restarted itself. */
-  constructor(before?: string) {
-    const { secret, tickets } = before === undefined ? { secret: undefined, tickets: [] } : JSON.parse(before);
-    this.#secret = secret === undefined ? randomBytes(32) : Buffer.from(secret, 'base64url');
-    this.#tickets = new Map(tickets);
-  }
-
-  /** Everything that the next launcher needs to accept the same browser. A secret. */
-  handOver(): string {
-    return JSON.stringify({ secret: this.#secret.toString('base64url'), tickets: [...this.#tickets] });
-  }
 
   /** A key that can be changed once for the cookie of that host. */
   ticket(host: string): string {

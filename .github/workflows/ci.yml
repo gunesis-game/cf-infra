@@ -77,6 +77,5 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
       - name: Test the launcher and the bootstrap script
         env:
-          CF_INFRA_TEST_DOWNLOAD: '1'
           CF_INFRA_TEST_NATIVE: '1'
         run: pnpm run test:launcher

@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { realpath, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AppInstaller } from './app-installer.ts';
-import type { AppPacker } from './app-packer.ts';
+import type { AppCatalogue } from './app-catalogue.ts';
 import type { ContractChecker } from './contract-checker.ts';
 import type { Outcome } from './outcome.ts';
-import type { PackedApp } from './packed-app.ts';
+import type { ApprovedApp } from './approved-app.ts';
 import type { PagePlatform } from './page-platform.ts';
 import type { PublishedPage } from './published-page.ts';
 import type { Registry } from './registry.ts';
@@ -19,7 +19,7 @@ export class Delivery {
   readonly #registry: Registry;
   readonly #installer: AppInstaller;
   readonly #checker: ContractChecker;
-  readonly #packer: AppPacker;
+  readonly #catalogue: AppCatalogue;
   readonly #site: SiteBuilder;
   /** Absent in a dry run. */
   readonly #platform: PagePlatform | undefined;
@@ -32,7 +32,7 @@ export class Delivery {
     registry: Registry,
     installer: AppInstaller,
     checker: ContractChecker,
-    packer: AppPacker,
+    catalogue: AppCatalogue,
     site: SiteBuilder,
     platform: PagePlatform | undefined,
     buildId: string,
@@ -42,7 +42,7 @@ export class Delivery {
     this.#registry = registry;
     this.#installer = installer;
     this.#checker = checker;
-    this.#packer = packer;
+    this.#catalogue = catalogue;
     this.#site = site;
     this.#platform = platform;
     this.#buildId = buildId;
@@ -70,7 +70,7 @@ export class Delivery {
     const input = this.#hash(JSON.stringify([this.#buildId, releases]));
     if (this.#platform && unread.length === 0 && published?.input === input) return [await this.#unchanged(this.#platform, published), ...this.#centralApp(published.central)];
 
-    const apps: PackedApp[] = [];
+    const apps: ApprovedApp[] = [];
     const central: string[] = [];
     const failed = [...unread];
     for (const release of releases) {
@@ -97,13 +97,10 @@ export class Delivery {
       if (central.length === 0) lost.push(...this.#refuseData(apps, outcomes));
     }
     if (this.#snapshot && !this.#platform && failed.length === 0 && central.length <= 1 && apps.length > 0 && !outcomes.some(o => o.status === 'failed' || o.status === 'not compliant')) {
-      const approved = apps.map(({ release }) => {
-        if (!release) throw new Error('Missing original approved release');
-        return release;
-      });
+      const approved = apps.map(app => app.release);
       if (!this.#libraries) throw new Error('Missing supporting library policy');
       const lockfiles = new Map(apps.map(app => {
-        if (!app.release || !app.lockfile) throw new Error('Missing pnpm lockfile');
+        if (!app.lockfile) throw new Error('Missing pnpm lockfile');
         return [app.release.name, app.lockfile] as const;
       }));
       const graphs = new Map(apps.map(app => [app.listed.package, app.dependencyGraph]));
@@ -124,7 +121,7 @@ export class Delivery {
   }
 
   /** Adds the release to `apps` if it complies, and to `central` if it is the central app, also when the rest fails. */
-  async #take(release: Release, apps: PackedApp[], central: string[]): Promise<Outcome> {
+  async #take(release: Release, apps: ApprovedApp[], central: string[]): Promise<Outcome> {
     const subject = `${release.name}@${release.version}`;
     try {
       return await this.#installer.use(release, async (root) => {
@@ -132,11 +129,11 @@ export class Delivery {
         if (!app) return { subject, status: 'not an app', details: [] };
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
         if (compliant.wiring.relayed !== undefined) central.push(subject);
-        const packed = this.#packer.pack(root, release, compliant);
+        const approvedApp = this.#catalogue.describe(root, release, compliant);
         const dependencyGraph = this.#snapshot ? await this.#installer.dependencies(root) : undefined;
         const lockfile = this.#snapshot ? await readFile(join(root, 'pnpm-lock.yaml'), 'utf8') : undefined;
-        apps.push({ ...packed, dependencyGraph, lockfile });
-        return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
+        apps.push({ ...approvedApp, dependencyGraph, lockfile });
+        return { subject, status: 'compliant', details: [approvedApp.listed.pathUrl] };
       });
     } catch (error) {
       return { subject, status: 'failed', details: [(error as Error).message] };
@@ -144,7 +141,7 @@ export class Delivery {
   }
 
   /** Takes out the apps that keep data, for when there is no central app. Returns the names of their packages. */
-  #refuseData(apps: PackedApp[], outcomes: Outcome[]): string[] {
+  #refuseData(apps: ApprovedApp[], outcomes: Outcome[]): string[] {
     const refused = apps.filter(({ listed }) => listed.wiring.stateful.length > 0);
     for (const app of refused) {
       const { package: name, version, wiring } = app.listed;
@@ -157,7 +154,7 @@ export class Delivery {
   }
 
   /** Takes the version that users have now instead of the latest one. Returns whether that worked. */
-  async #keep(name: string, version: string, apps: PackedApp[], central: string[], outcomes: Outcome[]): Promise<boolean> {
+  async #keep(name: string, version: string, apps: ApprovedApp[], central: string[], outcomes: Outcome[]): Promise<boolean> {
     const found: string[] = [];
     let outcome: Outcome;
     try {
@@ -175,7 +172,7 @@ export class Delivery {
     return kept;
   }
 
-  async #publish(apps: PackedApp[], { input, central }: Omit<PublishedPage, 'apps'>, published: PublishedPage | undefined, lost: string[]): Promise<Outcome[]> {
+  async #publish(apps: ApprovedApp[], { input, central }: Omit<PublishedPage, 'apps'>, published: PublishedPage | undefined, lost: string[]): Promise<Outcome[]> {
     // A fixed order, so that the same apps always give the same page.
     const sorted = apps.toSorted((a, b) => a.listed.name < b.listed.name ? -1 : 1);
     const versions = Object.fromEntries(sorted.map(({ listed }) => [listed.name, listed.version]));

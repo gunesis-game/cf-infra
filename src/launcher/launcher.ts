@@ -80,18 +80,15 @@ export class Launcher implements LauncherActions {
     if (await this.#signIn.identity() === undefined || !await this.#apps.ready()) return;
     const list = await this.#files.list();
     const problems: string[] = [];
-    const program = await this.#apps.update(list).catch((error: Error) => {
+    await this.#apps.update().catch((error: Error) => {
       // The apps can still run with what is there.
       this.#log.line(`the launcher: ${error.stack}`);
       problems.push(`The launcher could not be updated: ${error.message}`);
     });
-    // Only before any app runs, because it ends what the user is doing. Otherwise the next start uses it.
-    if (program !== undefined && this.#apps.restart && this.processes.size === 0) return this.#apps.restart(program);
     this.#apps.installer.refresh?.();
     const apps = list.apps.filter(({ computer }) => computer === undefined || computer === this.computer);
     if (this.processes.size === 0) {
       await this.#apps.installer.clean(apps);
-      if (program === undefined && problems.length === 0) this.#apps.cleanRuntime?.(list.node);
     }
     for (const app of apps) {
       try {

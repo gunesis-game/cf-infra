@@ -15,6 +15,7 @@ type Answer = [status: number, headers: Record<string, string>, content: string]
 /** The page with Cloudflare Access in front of it, as far as the launcher can see. The connections to the relay go through our real Worker. */
 export class FakePage {
   readonly origin: string;
+  registry?: string;
   files = new Map<string, string>();
   /** Who signs in. */
   user = { user: 'u1', email: 'ann@example.test' };

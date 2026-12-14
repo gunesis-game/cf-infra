@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
 import type { AppInstaller } from '../src/app-installer.ts';
-import { AppPacker } from '../src/app-packer.ts';
+import { AppCatalogue } from '../src/app-catalogue.ts';
 import { ContractChecker } from '../src/contract-checker.ts';
 import { Delivery } from '../src/delivery.ts';
 import type { Outcome } from '../src/outcome.ts';
@@ -35,15 +35,15 @@ export class DeliveryRun {
   }
 
   async run(buildId = 'b1'): Promise<Outcome[]> {
-    const node = { version: '26.0.0', sha256: { 'win-x64': 'a', 'win-arm64': 'b', 'linux-x64': 'c', 'linux-arm64': 'd' } };
+    const scripts = { 'native-bootstrap.sh': 'sh native', 'native-bootstrap.ps1': 'ps native' };
     const packer = new WorkerPacker(this.#sources);
     const relay = new RelayPlatform(this.cloudflare, packer.pack('relay'), this.hostKey);
     return new Delivery(
       new Registry('Gunesis-Game', 'token', this.cloudflare.fetch),
       { use: this.#install.bind(this) } as Pick<AppInstaller, 'use'> as AppInstaller,
       new ContractChecker(check, wiring),
-      new AppPacker(4100, this.hostKey),
-      new SiteBuilder('the launcher', node, new PageSources(this.#sources).read()),
+      new AppCatalogue(4100, this.hostKey),
+      new SiteBuilder(new PageSources(this.#sources).read(), scripts),
       this.#dryRun ? undefined : new PagePlatform(this.cloudflare, packer.pack(), relay),
       buildId + this.hostKey,
     ).run();

@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { PackedApp } from '../../src/packed-app.ts';
+import type { ApprovedApp } from '../../src/approved-app.ts';
 import { Computer } from './computer.ts';
 
 const own = { headers: { 'sec-fetch-site': 'same-origin' } };
@@ -109,7 +108,7 @@ export class Central implements Bootstrap {
 const description = { app: '@gunesis-game/demo', name: 'Orders', fields: [{ name: 'product', type: 'string', list: false, optional: false }] };
 
 /** A computer that was chosen to run the central app. */
-async function start(t: TestContext): Promise<{ host: Computer; apps: PackedApp[] }> {
+async function start(t: TestContext): Promise<{ host: Computer; apps: ApprovedApp[] }> {
   const host = await Computer.start(t);
   host.publish([]);
   host.page.user = { user: 'owner', email: 'owner@example.test' };
@@ -207,7 +206,7 @@ test('replaces the central app, and never runs two', async (t) => {
   // One that cannot be installed does not end the one that runs.
   const broken = await host.app(undefined, 'central', central('three'));
   host.publish([apps[0], broken]);
-  host.page.files.set(broken.listed.file, 'damaged');
+  host.damage(broken);
   assert.match(await host.update(), /central could not be updated/);
   assert.equal((await get()).headers['x-version'], 'two');
   // Another package is the central app. It has folders of its own, like every app.
@@ -236,8 +235,7 @@ test('two computers with different users share the data', async (t) => {
   const list = JSON.parse(host.page.files.get('/apps.json')!);
   host.page.user = { user: 'u1', email: 'ann@example.test' };
   for (const listed of list.apps) listed.pathUrl = listed.pathUrl.replace(`:${host.port}`, `:${user.port}`);
-  list.launcher = { file: '/launcher-user.mjs', sha256: createHash('sha256').update(user.launcher).digest('hex') };
-  host.page.files = new Map([...host.page.files, ['/apps.json', JSON.stringify(list)], ['/launcher-user.mjs', user.launcher]]);
+  host.page.files.set('/apps.json', JSON.stringify(list));
   // Only the chosen computer runs the central app.
   const shown = await user.open();
   assert.ok(shown.includes('app=demo') && !shown.includes('app=central'), shown);

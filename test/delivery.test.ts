@@ -20,7 +20,7 @@ test('publishes the page with a compliant app, and does nothing the second time'
   const { cloudflare } = delivery;
   assert.deepEqual(await delivery.run(), [
     { subject: '@gunesis-game/demo@1.0.0', status: 'compliant', details: ['http://demo.localhost:4100/notes/'] },
-    { subject: 'https://apps.gunesis.net', status: 'published', details: ['1 apps, 8 files'] },
+    { subject: 'https://apps.gunesis.net', status: 'published', details: ['1 apps, 6 files'] },
   ]);
   // A new Worker gets no files until its own addresses are off, and only then the address that Access protects.
   assert.deepEqual(cloudflare.changes, [relay, relaySubdomain, worker, subdomain, session, files, files, worker, domains]);
@@ -32,8 +32,10 @@ test('publishes the page with a compliant app, and does nothing the second time'
   assert.ok(modules.has(metadata.main_module));
   assert.deepEqual(metadata.bindings.slice(0, 2).map(({ name, text }) => [name, text]), [['ISSUER', 'https://team.cloudflareaccess.com'], ['AUDIENCE', 'tag']]);
   const { launcher, apps } = JSON.parse(page.get('/apps.json')!.content);
-  assert.equal(page.get(launcher.file)!.content, 'the launcher');
-  assert.ok(page.has(apps[0].file));
+  assert.equal(launcher, undefined);
+  assert.equal(apps[0].file, undefined);
+  assert.equal(page.get('/bootstrap.sh')!.content, 'sh native');
+  assert.equal(page.get('/bootstrap.ps1')!.content, 'ps native');
   assert.match(metadata.assets.config._headers, /^\/\n  Cache-Control: .*no-transform\n/);
   assert.match(page.get('/index.html')!.type, /^text\/html/);
   assert.match(page.get('/page.js')!.type, /^text\/javascript/);

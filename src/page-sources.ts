@@ -17,8 +17,6 @@ export class PageSources {
       'index.html': this.#text('page/index.html'),
       'page.css': this.#text('page/page.css'),
       'page.js': stripTypeScriptTypes(this.#text('page/page.ts')),
-      'bootstrap.ps1': this.#text('bootstrap/bootstrap.ps1'),
-      'bootstrap.sh': this.#text('bootstrap/bootstrap.sh'),
     };
   }
 

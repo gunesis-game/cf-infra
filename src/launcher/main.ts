@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute } from 'node:path';
 import { HomeFolder } from './home-folder.ts';
 import { LauncherRuntime } from './launcher-runtime.ts';
 import { LauncherInstallation } from './launcher-installation.ts';
@@ -14,8 +14,8 @@ const home = new HomeFolder(directory);
 const settings = { page: 'https://apps.gunesis.net', port: 4100 };
 const pnpm = home.in('toolchain', 'pnpm-12.29.0', process.platform === 'win32' ? 'pnpm.exe' : 'pnpm');
 if (!process.argv.slice(2).includes('--verify-install')) {
-  const runtime = new LauncherRuntime(home, resolve(import.meta.dirname, '..'), 'launcher/run-app.mjs', settings);
-  await runtime.run((_files, folders, log) => {
+  const runtime = new LauncherRuntime(home, settings);
+  await runtime.run((folders, log) => {
     const signIn = new SignIn('https://packages.gunesis.net', `http://127.0.0.1:${settings.port}/registry-signed-in`, home, 'registry');
     const registry = new RegistryFiles(signIn);
     const installer = new RegistryAppInstaller(registry, new PnpmInstaller(home, pnpm, () => signIn.token()), folders);
@@ -29,7 +29,6 @@ if (!process.argv.slice(2).includes('--verify-install')) {
           await new LauncherInstallation(home, pnpm).activate(archive);
           log.line('Native launcher update installed for next startup');
         }
-        return undefined;
       },
     };
   });

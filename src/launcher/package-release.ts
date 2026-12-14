@@ -1,4 +1,4 @@
-/** Original package approved by delivery, independent of the legacy packed representation. */
+/** Original package and package-relative entry approved by delivery. */
 export interface PackageRelease {
   readonly name: string;
   readonly version: string;

@@ -7,9 +7,6 @@ export interface ListedApp {
   /** The whole name of the package. */
   readonly package: string;
   readonly version: string;
-  /** Where its packed file is on the page. */
-  readonly file: string;
-  readonly sha256: string;
   /** The real address of the app, which its `Mount` gets. */
   readonly pathUrl: string;
   readonly wiring: AppWiring;

@@ -3,19 +3,19 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { ModuleCollector } from '../src/module-collector.ts';
+import { ModulePolicy } from '../src/module-policy.ts';
 import { Fixtures } from './fixtures.ts';
 
 /** Collects an app that was installed with its dependency, after adding a line to one of the two. */
-async function collect(t: TestContext, where: 'app' | 'dependency', line: string): Promise<Map<string, string>> {
+async function collect(t: TestContext, where: 'app' | 'dependency', line: string): Promise<number> {
   const fixtures = new Fixtures(t);
   const { root, packageDir } = await fixtures.installed(where === 'app' ? `${line}\n${fixtures.app}` : undefined);
   const extra = { 'old.cjs': '', 'data.json': '{}' };
   if (where === 'app') fixtures.write(join(packageDir, 'src'), extra);
   else fixtures.write(join(root, 'node_modules/@gunesis-game/lib'), { ...extra, 'suffix.js': `${line}\nexport const suffix = '!';\n` });
-  const modules = new Map<string, string>();
-  new ModuleCollector(modules, root, 'app').add(join(packageDir, 'src/app.ts'));
-  return modules;
+  const policy = new ModulePolicy(root);
+  policy.check(join(packageDir, 'src/app.ts'));
+  return policy.count;
 }
 
 const refused: [string, RegExp][] = [
@@ -43,7 +43,7 @@ test('accepts text that only looks like a dynamic import', async (t) => {
   const modules = await collect(t, 'app', `// import('a')
 /* import('b') */
 const loader = { text: "import('c')", pattern: /import('d')/, template: \`import('e')\`, url: import.meta.url };`);
-  assert.ok(modules.size > 1);
+  assert.ok(modules > 1);
 });
 
 test('handles circular imports and leaves equal text in strings alone', async (t) => {
@@ -52,9 +52,8 @@ test('handles circular imports and leaves equal text in strings alone', async (t
     'a.ts': "import { b } from './b.ts';\nexport const a: string = './b.ts';\nexport const both = () => a + b();\n",
     'b.ts': "import { a } from './a.ts';\nexport const b = (): string => a;\n",
   });
-  const modules = new Map<string, string>();
-  const main = new ModuleCollector(modules, root, 'app').add(join(root, 'a.ts'));
-  assert.deepEqual([...modules.keys()].sort(), ['app/a.ts.js', 'app/b.ts.js']);
-  const dir = fixtures.dir({ 'package.json': '{"type":"module"}', ...Object.fromEntries(modules) });
-  assert.equal((await import(pathToFileURL(join(dir, main)).href)).both(), './b.ts./b.ts');
+  const policy = new ModulePolicy(root);
+  policy.check(join(root, 'a.ts'));
+  assert.equal(policy.count, 2);
+  assert.equal((await import(pathToFileURL(join(root, 'a.ts')).href)).both(), './b.ts./b.ts');
 });

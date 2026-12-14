@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
@@ -224,43 +223,23 @@ test('updates apps while it runs, and removes old ones', async (t) => {
   assert.equal((await pending).text, 'one');
   await computer.stop();
   await computer.open();
-  assert.deepEqual(readdirSync(join(computer.home, 'apps')), ['demo']);
-  assert.equal(readdirSync(join(computer.home, 'apps/demo')).length, 1);
+  assert.equal(readdirSync(join(computer.home, 'pnpm-apps/demo')).length, 2);
+  assert.equal((await computer.browser.send(computer.local('/'))).status, 200);
 });
 
 test('keeps the other apps when one cannot be installed', async (t) => {
   const computer = await Computer.start(t);
   const [good, damaged, escaping] = [await computer.app(), await computer.app(undefined, 'damaged'), await computer.app(undefined, 'other')];
   computer.publish([good, damaged, escaping]);
-  computer.page.files.set(damaged.listed.file, `${damaged.content} `);
-  const content = JSON.stringify({ entry: 'app/a.js', modules: { 'app/a.js': '', 'app/../../../../evil.js': 'bad' } });
-  const list = JSON.parse(computer.page.files.get('/apps.json')!);
-  list.apps[2].sha256 = createHash('sha256').update(content).digest('hex');
-  computer.page.files.set('/apps.json', JSON.stringify(list)).set(escaping.listed.file, content);
+  computer.damage(damaged);
+  const data = JSON.parse(readFileSync(computer.registry, 'utf8'));
+  data.catalogue.pop();
+  writeFileSync(computer.registry, JSON.stringify(data));
   const page = await computer.open();
   assert.match(page, /open\?app=demo/);
-  assert.match(page, /damaged could not be updated: the download of .* is damaged/);
-  assert.match(page, /other could not be updated: .*evil\.js.* cannot be the name of a module/);
+  assert.match(page, /damaged could not be updated: Registry lockfile integrity mismatch/);
+  assert.match(page, /other could not be updated: No approved registry release/);
   assert.doesNotMatch(page, /open\?app=(?:damaged|other)/);
-});
-
-test('updates itself at the start, and then goes on', async (t) => {
-  const computer = await Computer.start(t);
-  const next = computer.pack('// newer\n');
-  computer.publish([await computer.app()], next);
-  const { text } = await computer.run();
-  // The old launcher stops as soon as the user has signed in, also while the browser waits.
-  await computer.browser.open(computer.address(text)).catch(() => {});
-  const log = (): string => readFileSync(join(computer.home, 'logs/launcher.log'), 'utf8');
-  for (let count = 0; log().match(/The apps are running/g)?.length !== 2; count++) {
-    assert.ok(count < 100);
-    await wait(100);
-  }
-  assert.equal(readFileSync(join(computer.home, 'launcher.mjs'), 'utf8'), next);
-  // In the same tab, without a second one.
-  assert.match(await computer.settled(), /open\?app=demo/);
-  assert.equal(log().match(/open this address/g)?.length, 1);
-  assert.match(await computer.open(), /open\?app=demo/);
 });
 
 test('runs once, and says why it cannot start', async (t) => {
