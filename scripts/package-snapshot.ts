@@ -28,9 +28,26 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
   await mkdir(dirname(destination), { recursive: true });
   const temporary = await mkdtemp(join(dirname(destination), '.package-snapshot-'));
   let count = 0, total = 0;
-  async function read(url: string): Promise<Buffer> {
-    if (new URL(url).origin !== registry) throw new Error('Unexpected upstream origin');
-    const response = await fetcher(url, { signal: AbortSignal.timeout(60_000), headers: { authorization: 'Bearer ' + token, accept: '*/*' }, redirect: 'error' });
+  async function read(url: string, archive = false): Promise<Buffer> {
+    const source = new URL(url);
+    if (source.origin !== registry || source.username || source.password || source.search || source.hash) throw new Error('Unexpected upstream origin');
+    const signal = AbortSignal.timeout(60_000);
+    let response = await fetcher(url, { signal, headers: { authorization: 'Bearer ' + token, accept: '*/*' }, redirect: archive ? 'manual' : 'error' });
+    if (archive && [301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      const location = response.headers.get('location');
+      if (!location || !URL.canParse(location)) throw new Error('Invalid archive redirect');
+      const target = new URL(location);
+      if (target.origin !== 'https://pkg-npm.githubusercontent.com' || target.username || target.password || target.hash) {
+        throw new Error('Unexpected archive redirect host');
+      }
+      // The signed URL is a credential. Never log it, forward registry headers or follow another hop.
+      try {
+        response = await fetcher(target.href, { signal, credentials: 'omit', redirect: 'error' });
+      } catch {
+        throw new Error('Archive download failed');
+      }
+    }
     if (!response.ok || !response.body) throw new Error('Upstream request failed: ' + response.status);
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -59,7 +76,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
         const meta = raw as { name: string; version: string; dist: { tarball: string; integrity: string; shasum?: string } };
         if (!versionPattern.test(version) || meta.name !== name || meta.version !== version || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(meta.dist?.integrity)) throw new Error('Invalid version metadata');
         if (count >= maxFiles - 1) throw new Error('Snapshot file ceiling exceeded');
-        const bytes = await read(meta.dist.tarball);
+        const bytes = await read(meta.dist.tarball, true);
         const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
         if (integrity !== meta.dist.integrity || integrity !== approved.integrity) throw new Error('Package integrity mismatch');
         const shasum = createHash('sha1').update(bytes).digest('hex');

@@ -26,7 +26,7 @@ test('exports only approved versions, original bytes and consumer metadata', asy
   const fake = (async (input: string, init: RequestInit) => {
     calls.push(input);
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-token');
-    assert.equal(init.redirect, 'error');
+    assert.equal(init.redirect, input === tarball ? 'manual' : 'error');
     return input === tarball ? new Response(bytes) : Response.json(metadata);
   }) as typeof fetch;
   const output = join(root, 'assets');
@@ -114,4 +114,28 @@ snapshots:
   await assets.verify([release], bytes);
   await assert.rejects(assets.verify([release], Buffer.from('different')), /launchers differ/);
   await assert.rejects(assets.verify([{ ...release, entry: 'other.js' }], bytes), /Catalogue differs/);
+});
+
+test('one GitHub archive redirect strips credentials and rejects other destinations', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'registry-redirect-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const signed = 'https://pkg-npm.githubusercontent.com/archive?signature=fixture';
+  let destination = 'https://pkg-npm.githubusercontent.com.example.org/archive';
+  let downloads = 0;
+  const fake = (async (url: string, init: RequestInit) => {
+    if (url === tarball) return Response.redirect(destination);
+    if (url.startsWith(upstream + '/')) return Response.json(metadata);
+    assert.equal(url, signed);
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(new Headers(init.headers).has('authorization'), false);
+    downloads++;
+    return new Response(bytes);
+  }) as typeof fetch;
+  const build = () => snapshot([release], origin, join(root, 'assets'), 'test-token', fake);
+  await assert.rejects(build(), /Unexpected archive redirect/);
+  assert.equal(downloads, 0);
+  destination = signed;
+  await build();
+  assert.equal(downloads, 1);
 });
