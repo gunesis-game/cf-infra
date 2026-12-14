@@ -40,7 +40,8 @@ export class ProjectBuilder {
       const manifest = this.#manifest([[this.#launcher.name, this.#launcher.version], ...apps.map((app): [string, string] => [app.package, app.version])]);
       await writeFile(join(folder, 'package.json'), manifest);
       await this.#packages.serve(async (origin) => {
-        await writeFile(join(folder, 'pnpm-workspace.yaml'), this.#workspace(origin));
+        // With a cache of its own, because pnpm remembers packages by their address, and another registry can have had this port.
+        await writeFile(join(folder, 'pnpm-workspace.yaml'), `${this.#workspace(origin)}cacheDir: ${JSON.stringify(join(folder, 'cache'))}\n`);
         await this.#pnpm.run(folder, 'install', '--lockfile-only', '--ignore-pnpmfile');
       });
       const lockfile = await readFile(join(folder, 'pnpm-lock.yaml'), 'utf8');

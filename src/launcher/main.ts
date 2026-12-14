@@ -68,7 +68,7 @@ if (options.includes('--stop')) {
   const launcher = new Launcher(
     signIn,
     files,
-    new Installer(home, signIn, page),
+    new Installer(home, signIn, page, log),
     new AppFolders(home),
     runner,
     receiver,

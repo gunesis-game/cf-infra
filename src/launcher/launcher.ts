@@ -30,6 +30,8 @@ export class Launcher implements LauncherActions {
   readonly #own: string;
   #updating: Promise<void> | undefined;
   #again = false;
+  /** pnpm first waits for every other pnpm of the user, so nobody waits for this except the next update. */
+  #cleaning: Promise<void> | undefined;
 
   constructor(
     signIn: SignIn,
@@ -96,6 +98,7 @@ export class Launcher implements LauncherActions {
   async #update(): Promise<void> {
     if (await this.#signIn.identity() === undefined) return;
     const list = await this.#files.list();
+    await this.#cleaning;
     const name = await this.#installer.install(list.project);
     const folder = this.#installer.folder(name);
     const first = this.processes.size === 0;
@@ -108,7 +111,7 @@ export class Launcher implements LauncherActions {
     this.#runner.keepOnly(new Set(apps.map(({ name }) => name)));
     this.#receiver.update(list.apps);
     this.problems = [];
-    if (first) await this.#installer.clean([name, this.#own]);
+    if (first) this.#cleaning = this.#installer.clean([name, this.#own]).catch((error: Error) => this.#log.line(`cleaning: ${error.message}`));
   }
 
   /** Whether the project has another launcher or another Node.js than the ones that run now. */
