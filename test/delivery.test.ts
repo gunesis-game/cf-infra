@@ -102,16 +102,16 @@ test('never takes the central app away from the apps that need it', async (t) =>
 
 test('publishes nothing if no computer is chosen for the central app', async (t) => {
   const delivery = new DeliveryRun(t, { demo: '1.0.0', central: '1.0.0' });
-  delivery.hostKey = '';
+  delivery.centralComputer = '';
   const { status, details } = (await delivery.run()).at(-1)!;
   assert.equal(status, 'failed');
   assert.match(details[0], /no computer is chosen for the central app/);
   assert.deepEqual(delivery.cloudflare.changes, []);
   // Every computer runs the other apps. The list says which one runs this one.
-  delivery.hostKey = 'c'.repeat(43);
+  delivery.centralComputer = 'c'.repeat(43);
   assert.equal((await delivery.statuses()).at(-1), 'page: published');
   const { apps } = JSON.parse(delivery.cloudflare.latest.files.get('/apps.json')!.content);
-  assert.deepEqual(apps.map(({ name, computer }) => [name, computer]), [['central', delivery.hostKey], ['demo', undefined]]);
+  assert.deepEqual(apps.map(({ name, computer }) => [name, computer]), [['central', delivery.centralComputer], ['demo', undefined]]);
 });
 
 test('names the central app, also when nothing changed', async (t) => {
@@ -250,16 +250,16 @@ test('publishes the relay without an address, and again only for another key', a
 
   // No package changed.
   cloudflare.changes.length = 0;
-  delivery.hostKey = 'k'.repeat(43);
+  delivery.centralComputer = 'k'.repeat(43);
   // The list can name the key too, so everything is made again.
   assert.deepEqual(await delivery.statuses(), ['demo@1.0.0: compliant', 'page: published']);
   assert.deepEqual(await delivery.statuses(), ['page: up to date']);
   assert.deepEqual(cloudflare.changes.filter((change) => change === relay), [relay]);
-  assert.equal(cloudflare.relays[1].metadata.bindings[0].text, delivery.hostKey);
-  delivery.hostKey = 'HOST_KEY=k';
+  assert.equal(cloudflare.relays[1].metadata.bindings[0].text, delivery.centralComputer);
+  delivery.centralComputer = 'CENTRAL_COMPUTER=k';
   await assert.rejects(delivery.run(), /is not a key/);
 
-  delivery.hostKey = '';
+  delivery.centralComputer = '';
   cloudflare.domains.push({ hostname: 'relay.gunesis.net', service: 'cf-infra-relay', enabled: true, previews_enabled: false });
   assert.match((await delivery.run()).at(-1)!.details[0], /has the address relay\.gunesis\.net, but may have none/);
   cloudflare.domains.pop();

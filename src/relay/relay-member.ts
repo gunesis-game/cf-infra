@@ -6,8 +6,8 @@ export interface RelayMember {
   readonly since: number;
   readonly identity: Identity;
   readonly count: number;
-  /** Whether the computer proved that it is the host. */
-  readonly host: boolean;
-  /** What the computer has to sign to become the host. Absent if it did not ask, or answered already. */
+  /** What the computer has to sign to prove which one it is. Absent after its answer. */
   readonly nonce?: string;
+  /** The public key of the computer, after it proved that. */
+  readonly computer?: string;
 }

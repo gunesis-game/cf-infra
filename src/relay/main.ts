@@ -15,8 +15,8 @@ const messagesPerDay = 16_100 * 20 * 0.9;
 
 /** The Durable Object. There is one, for everyone. */
 export class RelayObject extends Relay {
-  constructor(state: RelayState, { HOST_KEY }: { readonly HOST_KEY: string }) {
-    super(state, HOST_KEY, () => {
+  constructor(state: RelayState, { CENTRAL_COMPUTER }: { readonly CENTRAL_COMPUTER: string }) {
+    super(state, CENTRAL_COMPUTER, () => {
       const { 0: webSocket, 1: socket } = new WebSocketPair();
       return { socket, response: new Response(null, { status: 101, webSocket } as ResponseInit) };
     }, new DailyCount(state.storage.kv, messagesPerDay));

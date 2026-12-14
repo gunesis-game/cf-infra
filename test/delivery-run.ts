@@ -24,7 +24,7 @@ export class DeliveryRun {
   /** Versions that cannot be installed. */
   readonly broken = new Set<string>();
   /** The key of the computer that runs the central app. */
-  hostKey = 'h'.repeat(43);
+  centralComputer = 'h'.repeat(43);
   readonly #fixtures: Fixtures;
   readonly #dryRun: boolean;
   readonly #sources = join(import.meta.dirname, '../src');
@@ -40,15 +40,15 @@ export class DeliveryRun {
     const archives = (apps: ListedApp[]): [string, Buffer][] => apps.map((app) => [`/npm/${app.package}.tgz`, Buffer.from(app.package)]);
     const projects = { first: () => 'the first project', build: async (apps: ListedApp[]) => ({ project: { 'pnpm-lock.yaml': '' }, files: new Map(archives(apps)) }) };
     const packer = new WorkerPacker(this.#sources);
-    const relay = new RelayPlatform(this.cloudflare, packer.pack('relay'), this.hostKey);
+    const relay = new RelayPlatform(this.cloudflare, packer.pack('relay'), this.centralComputer);
     return new Delivery(
       new Registry('Gunesis-Game', 'token', this.cloudflare.fetch),
       { use: this.#install.bind(this) } as Pick<AppInstaller, 'use'> as AppInstaller,
       new ContractChecker(check, wiring),
-      new AppLister(4100, this.hostKey),
+      new AppLister(4100, this.centralComputer),
       new SiteBuilder(projects, launcher, new PageSources(this.#sources).read()),
       this.#dryRun ? undefined : new PagePlatform(this.cloudflare, packer.pack(), relay),
-      buildId + this.hostKey,
+      buildId + this.centralComputer,
     ).run();
   }
 

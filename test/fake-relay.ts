@@ -8,21 +8,20 @@ import { FakeStorage } from './fake-storage.ts';
 
 /** Runs the relay as Cloudflare does when it sleeps after every message: each event gets a new object, and only the connections stay. */
 export class FakeRelay implements RelayNamespace, RelayState {
-  hostKey = '';
+  centralComputer = '';
   /** How often the relay was used, as Cloudflare counts it. */
   readonly counted = { connections: 0, messages: 0 };
   /** How many messages the relay takes on one day. */
   limit = Infinity;
   readonly storage = { kv: new FakeStorage() };
-  readonly #sockets: { socket: RelaySocket; tags: string[] }[] = [];
+  readonly #sockets: RelaySocket[] = [];
 
-  acceptWebSocket(socket: RelaySocket, tags: string[]): void {
-    if (tags.length > 10 || tags.some((tag) => tag.length > 256)) throw new Error('these tags are not allowed');
-    this.#sockets.push({ socket, tags });
+  acceptWebSocket(socket: RelaySocket): void {
+    this.#sockets.push(socket);
   }
 
-  getWebSockets(tag?: string): RelaySocket[] {
-    return this.#sockets.filter(({ tags }) => tag === undefined || tags.includes(tag)).map(({ socket }) => socket);
+  getWebSockets(): RelaySocket[] {
+    return [...this.#sockets];
   }
 
   idFromName(name: string): unknown {
@@ -50,7 +49,7 @@ export class FakeRelay implements RelayNamespace, RelayState {
   }
 
   #relay(): Relay {
-    return new Relay(this, this.hostKey, () => {
+    return new Relay(this, this.centralComputer, () => {
       const socket = new FakeSocket();
       // Node.js does not make a response with this status.
       return { socket, response: { status: 101, socket } as unknown as Response };

@@ -55,7 +55,7 @@ export class App implements Bootstrap {
 }
 `;
 /** A central app, as an author could write it. Counts its instances, so that a test can see when it was started. */
-const central = (version: string): Record<string, string> => ({
+const centralApp = (version: string): Record<string, string> => ({
   'src/files.ts': "import type { Folder } from '../config/folder.ts';\nimport type { StateStore } from '../config/state-store.ts';\n\nexport interface Files extends StateStore<{ data: Folder; backup: Folder }> {}\n",
   'src/app.ts': `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -108,22 +108,22 @@ export class Central implements Bootstrap {
 const description = { app: '@gunesis-game/demo', name: 'Orders', fields: [{ name: 'product', type: 'string', list: false, optional: false }] };
 
 /** A computer that was chosen to run the central app. */
-async function start(t: TestContext): Promise<{ host: Computer; apps: ListedApp[] }> {
-  const host = await Computer.start(t);
-  await host.publish([]);
-  host.page.user = { user: 'owner', email: 'owner@example.test' };
-  const shown = await host.open();
-  host.hostKey = /This computer: ([\w-]{43})</.exec(shown)![1];
-  host.page.relay.hostKey = host.hostKey;
-  const apps = [await host.app(app, 'demo', orders), await host.app(undefined, 'central', central('one'))];
+async function start(t: TestContext): Promise<{ computer: Computer; apps: ListedApp[] }> {
+  const computer = await Computer.start(t);
+  await computer.publish([]);
+  computer.page.user = { user: 'owner', email: 'owner@example.test' };
+  const shown = await computer.open();
+  computer.centralComputer = /This computer: ([\w-]{43})</.exec(shown)![1];
+  computer.page.relay.centralComputer = computer.centralComputer;
+  const apps = [await computer.app(app, 'demo', orders), await computer.app(undefined, 'central', centralApp('one'))];
   // Without an app that takes its requests, a computer has nothing to do with the relay.
-  await host.publish([apps[0]]);
-  assert.match(await host.update(), /app=demo/);
-  assert.ok(!host.page.requests.includes('UPGRADE /relay'));
-  await host.publish(apps);
-  await host.update();
-  await until(() => log(host).includes('the host is connected'));
-  return { host, apps };
+  await computer.publish([apps[0]]);
+  assert.match(await computer.update(), /app=demo/);
+  assert.ok(!computer.page.requests.includes('UPGRADE /relay'));
+  await computer.publish(apps);
+  await computer.update();
+  await until(() => log(computer).includes('connected to the relay'));
+  return { computer, apps };
 }
 
 async function until(done: () => Promise<boolean> | boolean): Promise<void> {
@@ -134,12 +134,12 @@ async function until(done: () => Promise<boolean> | boolean): Promise<void> {
 }
 
 const log = (computer: Computer, name = 'launcher'): string => readFileSync(join(computer.home, 'logs', `${name}.log`), 'utf8');
-const starts = (host: Computer, app = 'central'): string => readFileSync(`${host.home}/folders/${app}/backup/starts.txt`, 'utf8');
+const starts = (computer: Computer, app = 'central'): string => readFileSync(`${computer.home}/folders/${app}/backup/starts.txt`, 'utf8');
 
 test('an app reads and writes data on the computer that keeps it', async (t) => {
-  const { host } = await start(t);
-  await host.enter();
-  const send = (path: string, method = 'GET', body?: string) => host.browser.send(host.url(`/notes/${path}`), { method, body, ...own });
+  const { computer } = await start(t);
+  await computer.enter();
+  const send = (path: string, method = 'GET', body?: string) => computer.browser.send(computer.url(`/notes/${path}`), { method, body, ...own });
   const added = await send('orders', 'POST', '{"product":"tea ☕"}');
   assert.equal(added.status, 201);
   // The description is from the list, and the user from the sign-in.
@@ -150,113 +150,113 @@ test('an app reads and writes data on the computer that keeps it', async (t) => 
   assert.equal(JSON.parse(all.text).length, 2);
   // The central app decides for itself too, like every app.
   assert.equal((await send('orders?id=1', 'DELETE')).status, 403);
-  assert.equal((await send('orders', 'POST', 'x'.repeat(1024 * 1024))).status, 413);
+  assert.equal((await send('orders', 'POST', 'x'.repeat(15 * 1024 * 1024 + 1))).status, 413);
   assert.equal((await send('orders?large=3000000')).text.length, 3_000_000);
   assert.equal((await send(`orders?large=${16 * 1024 * 1024}`)).status, 503);
   assert.equal((await send('orders?escape')).text, 'ERR_ACCESS_DENIED');
   // It starts again after it stopped, with the same data.
   assert.equal((await send('orders?crash')).status, 503);
   assert.equal(JSON.parse((await send('orders')).text).length, 2);
-  assert.equal(starts(host), 'one one ');
+  assert.equal(starts(computer), 'one one ');
   // The saved items come back to the code of the app, whatever the request is, which can still be handed over.
   const saved = [['1', 'owner', 'tea ☕'], ['2', 'owner', 'cake']];
   for (const [path, method, body] of [['saved'], ['saved?id=1'], ['saved', 'POST', 'x']]) assert.deepEqual(JSON.parse((await send(path, method, body)).text), saved);
   assert.deepEqual(JSON.parse((await send('both', 'POST', '{"product":"milk"}')).text), [2, 201, 3]);
   for (const [path, status] of [['saved/refused', 403], ['saved/broken', 503], ['saved/gone', 503], ['copied', 500]] as const) assert.equal((await send(path)).status, status, path);
   // Its own pages come from the same instance, which knows that they are not requests for data.
-  await host.enter('central');
-  assert.equal((await host.browser.send(host.url('/notes/', 'central'), own)).text, 'a page of its own');
-  assert.equal(starts(host), 'one one ');
+  await computer.enter('central');
+  assert.equal((await computer.browser.send(computer.url('/notes/', 'central'), own)).text, 'a page of its own');
+  assert.equal(starts(computer), 'one one ');
   // An app that asks for data that it did not describe is stopped.
   assert.notEqual((await send('steal')).text, 'an app');
-  assert.match(log(host, 'demo'), /a request for data that is not its own/);
+  assert.match(log(computer, 'demo'), /a request for data that is not its own/);
   assert.equal((await send('')).text, 'an app');
   // All of that went over one connection, the requests and the answers.
-  assert.equal(host.page.requests.filter((request) => request === 'UPGRADE /relay').length, 1);
+  assert.equal(computer.page.requests.filter((request) => request === 'UPGRADE /relay').length, 1);
 });
 
 test('says that the data cannot be reached, and recovers', async (t) => {
-  const { host } = await start(t);
-  await host.enter();
-  const get = async (query = '') => (await host.browser.send(host.url(`/notes/orders${query}`), own)).status;
+  const { computer } = await start(t);
+  await computer.enter();
+  const get = async (query = '') => (await computer.browser.send(computer.url(`/notes/orders${query}`), own)).status;
   assert.equal(await get(), 200);
   const pending = get('?slow');
   await wait(300);
-  host.page.dropConnections();
+  computer.page.dropConnections();
   assert.equal(await pending, 503);
   await until(async () => await get() === 200);
   // Another key, as after a mistake in the settings of the relay.
-  host.page.relay.hostKey = 'x'.repeat(43);
-  host.page.dropConnections();
+  computer.page.relay.centralComputer = 'x'.repeat(43);
+  computer.page.dropConnections();
   await until(async () => await get() === 503);
 });
 
 test('replaces the central app, and never runs two', async (t) => {
-  const { host, apps } = await start(t);
-  await host.enter();
-  const get = (query = '') => host.browser.send(host.url(`/notes/orders${query}`), own);
+  const { computer, apps } = await start(t);
+  await computer.enter();
+  const get = (query = '') => computer.browser.send(computer.url(`/notes/orders${query}`), own);
   const pending = get('?slow');
   await wait(700);
-  await host.publish([apps[0], await host.app(undefined, 'central', central('two'))]);
-  await host.update();
+  await computer.publish([apps[0], await computer.app(undefined, 'central', centralApp('two'))]);
+  await computer.update();
   const next = get();
   assert.equal((await pending).headers['x-version'], 'one');
   assert.equal((await next).headers['x-version'], 'two');
-  assert.equal(starts(host), 'one two ');
+  assert.equal(starts(computer), 'one two ');
   // One that cannot be installed does not end the one that runs.
-  const broken = await host.app(undefined, 'central', central('three'));
-  await host.publish([apps[0], broken]);
-  host.page.files.delete(`/npm/${broken.package}/-/central-${broken.version}.tgz`);
-  assert.match(await host.update(), /The apps could not be updated/);
+  const broken = await computer.app(undefined, 'central', centralApp('three'));
+  await computer.publish([apps[0], broken]);
+  computer.page.files.delete(`/npm/${broken.package}/-/central-${broken.version}.tgz`);
+  assert.match(await computer.update(), /The apps could not be updated/);
   assert.equal((await get()).headers['x-version'], 'two');
   // Another package is the central app. It has folders of its own, like every app.
   const last = get('?slow');
   await wait(300);
-  await host.publish([apps[0], await host.app(central('four')['src/app.ts'], 'another', central('four'))]);
-  await host.update();
+  await computer.publish([apps[0], await computer.app(centralApp('four')['src/app.ts'], 'another', centralApp('four'))]);
+  await computer.update();
   const first = get();
   assert.equal((await last).headers['x-version'], 'two');
   assert.equal((await first).headers['x-version'], 'four');
-  assert.equal(starts(host), 'one two ');
-  assert.equal(starts(host, 'another'), 'four ');
-  await host.publish([apps[0]]);
-  await host.update();
+  assert.equal(starts(computer), 'one two ');
+  assert.equal(starts(computer, 'another'), 'four ');
+  await computer.publish([apps[0]]);
+  await computer.update();
   assert.equal((await get()).status, 503);
   // What is in the folders of an app stays when the app is gone.
-  assert.deepEqual(readdirSync(join(host.home, 'folders')).sort(), ['another', 'central']);
-  assert.equal(starts(host), 'one two ');
+  assert.deepEqual(readdirSync(join(computer.home, 'folders')).sort(), ['another', 'central']);
+  assert.equal(starts(computer), 'one two ');
 });
 
 test('two computers with different users share the data', async (t) => {
-  const { host, apps } = await start(t);
-  const user = await Computer.start(t, host.page);
-  await host.enter();
+  const { computer, apps } = await start(t);
+  const other = await Computer.start(t, computer.page);
+  await computer.enter();
   // Really the port is the same on every computer. Here both are on this one, so the second gets a list with its own.
-  host.page.user = { user: 'u1', email: 'ann@example.test' };
-  await user.publish(apps.map((listed) => ({ ...listed, pathUrl: listed.pathUrl.replace(`:${host.port}`, `:${user.port}`) })));
+  computer.page.user = { user: 'u1', email: 'ann@example.test' };
+  await other.publish(apps.map((listed) => ({ ...listed, pathUrl: listed.pathUrl.replace(`:${computer.port}`, `:${other.port}`) })));
   // Only the chosen computer runs the central app.
-  const shown = await user.open();
+  const shown = await other.open();
   assert.ok(shown.includes('app=demo') && !shown.includes('app=central'), shown);
-  await user.enter();
-  const added = await user.browser.send(user.url('/notes/orders'), { method: 'POST', body: '{"product":"tea"}', ...own });
+  await other.enter();
+  const added = await other.browser.send(other.url('/notes/orders'), { method: 'POST', body: '{"product":"tea"}', ...own });
   assert.deepEqual(JSON.parse(added.text), { id: '1', user: 'u1', product: 'tea', state: description });
-  assert.equal((await user.browser.send(user.url('/notes/orders?id=1'), { method: 'DELETE', ...own })).status, 204);
-  const seen = await host.browser.send(host.url('/notes/orders'), own);
+  assert.equal((await other.browser.send(other.url('/notes/orders?id=1'), { method: 'DELETE', ...own })).status, 204);
+  const seen = await computer.browser.send(computer.url('/notes/orders'), own);
   assert.equal(JSON.parse(seen.text)[0].user, 'u1');
   // After a restart, the app goes on where it was.
-  await user.run('--stop');
+  await other.run('--stop');
   await wait(500);
-  await user.open();
-  await user.enter();
-  assert.deepEqual(JSON.parse((await user.browser.send(user.url('/notes/saved'), own)).text), [['1', 'u1', 'tea']]);
+  await other.open();
+  await other.enter();
+  assert.deepEqual(JSON.parse((await other.browser.send(other.url('/notes/saved'), own)).text), [['1', 'u1', 'tea']]);
   // Both may ask, but the app only lets the one who added the item through to the relay.
-  const refused = await host.browser.send(host.url('/notes/rule?id=1'), { method: 'DELETE', ...own });
+  const refused = await computer.browser.send(computer.url('/notes/rule?id=1'), { method: 'DELETE', ...own });
   assert.deepEqual([refused.status, refused.text], [403, 'only your own']);
-  assert.equal((await user.browser.send(user.url('/notes/rule?id=1'), { method: 'DELETE', ...own })).status, 204);
-  assert.ok(!existsSync(join(user.home, 'folders')));
-  // The host goes away.
-  await host.stop();
+  assert.equal((await other.browser.send(other.url('/notes/rule?id=1'), { method: 'DELETE', ...own })).status, 204);
+  assert.ok(!existsSync(join(other.home, 'folders')));
+  // The computer that answers goes away.
+  await computer.stop();
   const before = Date.now();
-  assert.equal((await user.browser.send(user.url('/notes/orders'), own)).status, 503);
+  assert.equal((await other.browser.send(other.url('/notes/orders'), own)).status, 503);
   assert.ok(Date.now() - before < 5000);
 });

@@ -8,17 +8,17 @@
 | --- | --- | --- |
 | **The page** | Cloudflare, static files | Starts the download of the bootstrap script, and holds the list of apps and the [registry](delivery.md#the-registry) |
 | **The launcher** | The computer of each user | Our program. Signs the user in, downloads the apps and runs them in Node.js |
-| **The relay** | Cloudflare | Passes [state and hydration](#state-and-hydration) between the launchers and one of them, the [host](#which-computer-is-the-host). Keeps no data and runs no app code |
+| **The relay** | Cloudflare | Passes [questions about data](#state-and-hydration) and their answers between computers. Keeps no data and runs no app code |
 
 When Ann adds an order:
 
 1. Ann's browser sends the request to the launcher on her own computer.
 2. The launcher passes it to the app with Ann's identity. The app decides whether she may do this, and calls `orders.handle(context)`.
 3. The launcher sends that request to the relay.
-4. The relay adds who sent it, and passes it to the host.
+4. The relay adds who sent it, and passes it to [the computer where the central app runs](#the-computer-of-the-central-app).
 5. The launcher there gives it to the [central app](#state-and-hydration), with Ann's identity. That app decides for itself in the same way, and answers. The answer goes back the same way.
 
-If the host is not connected, the relay says so at once and `handle` answers `503`. That is accepted: apps do not keep data while the host is off.
+If that computer is not connected, the relay says so at once and `handle` answers `503`. That is accepted: apps do not keep data while it is off.
 
 The way back is the same. If the code of an app needs what was saved, for example after a restart, it calls the `handle` of its `Hydration` interface. The launcher then asks through the relay for all items that Ann may see, with an ordinary `GET` in steps 3 to 5, and returns them to the app as they came. It chooses, checks and keeps nothing. If the items cannot be brought back, `handle` throws an error, and an app that does not catch it answers `403` if Ann was refused, and otherwise `503`. What an app did not save is gone after a restart: keeping its state consistent is up to its author.
 
@@ -122,7 +122,7 @@ Our workflow publishes a registry and a project, and pnpm installs that:
 
 `wiring` comes from the function of that name in the contract package: what the constructor takes, the data that is kept for the app, and what brings it back. If the app asks for folders, `folders` has their names. If it takes the requests of the relay, as the [central app](#state-and-hydration) does, `relayed` names the interface for that.
 
-An app can also have `computer`, the key of the only computer that runs it. Delivery writes that for the central app, see [which computer is the host](#which-computer-is-the-host). The launcher of every other computer leaves the app out.
+An app can also have `computer`, the key of the only computer that runs it. Delivery writes that for the central app, see [the computer of the central app](#the-computer-of-the-central-app). The launcher of every other computer leaves the app out.
 
 3. The launcher requests the list when it starts, and once a day while it runs. It saves the files of the project in a folder of its own, `projects/<hash>`, and runs `pnpm install --frozen-lockfile` there (`src/launcher/installer.ts`). Then the apps run from that folder. If pnpm fails, what ran before goes on. Old projects are removed at the next start.
 
@@ -146,59 +146,60 @@ An app can also have `computer`, the key of the only computer that runs it. Deli
 ## The relay
 
 ```
-a user's launcher ──WebSocket──► cf-infra (checks the sign-in) ──► cf-infra-relay ◄── cf-infra ◄──WebSocket── the host's launcher
+a launcher ◄──WebSocket──► cf-infra (checks the sign-in) ◄──► cf-infra-relay
 ```
 
 - **One address**, `apps.gunesis.net`, with one Access application, for the page and every launcher.
-- **The host is the only difference between computers.** The relay passes the requests for data to the one computer that is the **host**, and the answers back. The host is the computer where an app runs that takes those requests. As long as no such app runs, the launcher (`src/launcher/relay-receiver.ts`) does not connect as the host, shows nothing about it and expects nothing.
+- **All connections are alike.** Every computer has one WebSocket, shared by all its apps. It says which computer it is, and then questions and answers go over it in both directions. There are no roles, and no code for one kind of computer only.
+- **The relay only needs to know where questions go.** That is one computer, which `CENTRAL_COMPUTER` names. An answer goes back to the connection that asked.
 - **Two Workers** replace one Worker per app, which would be empty now that apps run on users' computers:
   - `cf-infra` has the static files and checks who signed in. It is the only one with addresses.
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
-- **One WebSocket per device**, shared by all apps of that user. The host has one too: the requests of its own apps go out over it, and the requests for the central app come in over it. `src/launcher/relay-connection.ts` is one WebSocket, from when it opens until it ends. Its user and its role never change. `src/launcher/relay-client.ts` has the current one, and replaces it when it is too old, has ended, or the user or the role changed. The earlier one first finishes what it has.
+- **In the launcher**, `src/launcher/relay-web-socket.ts` is one WebSocket, from when it opens until it ends. `src/launcher/relay-connection.ts` has the current one, and replaces it when it is too old, has ended, or another user signed in. The earlier one first finishes what it has. `src/launcher/question-answerer.ts` answers the questions that come in, with the app here that takes them, if there is one.
 - **Not server-sent events (SSE).** They only go from Cloudflare to the device, so every action would need a request of its own. A Worker cannot pass that on through the connection of another request, so each action would be a whole Durable Object request instead of a twentieth per message: about 34% of our ceiling instead of 4%, and at most about 15,000 actions a day.
 - The Durable Object (`src/relay/`) uses the WebSocket Hibernation API and no timers. What it has to remember about a connection is kept with the connection, so it can be removed from memory at any moment. Its storage has one thing, the [count of the day](#the-limit-of-the-day).
-- The launcher connects when an app first uses data, and closes the connection after 10 minutes without use. Only the host stays connected all the time, because a request can come at any moment. Other computers get nothing that they did not ask for, and an open connection with a message every minute would use about 0.7% of our daily limit for each of them.
+- The launcher connects when an app first uses data, and closes the connection after 10 minutes without use. While an app runs here that answers questions, it stays open, because one can come at any moment. Otherwise nothing comes that was not asked for, and an open connection with a message every minute would use about 0.7% of our daily limit for each computer.
 - The relay takes the user only from what our Worker verified, never from a message. The name of the app does come from the launcher. A changed launcher could name another app, so the central app can rely on the user, but not on the name of the app.
-- It refuses messages over 1 MiB from users and over 16 MiB from the host, half of what Cloudflare accepts.
+- It refuses messages over 16 MiB, half of what Cloudflare accepts. The launcher refuses questions and answers over 15 MiB, because the headers come on top.
 - It closes a connection older than one hour at its next message, so that Access checks the user again. The launcher takes a new connection after 50 minutes, so that users do not notice.
-- Limits: 2,000 messages per connection, without the answers of the host, five connections per user, without the one of the host, and 2,000 requests an hour for all apps of one launcher.
+- Limits: 2,000 messages per connection, without answers, five connections per user, and 2,000 questions an hour for all apps of one launcher.
 - **Not for websites.** Any website can open a WebSocket with the cookies of a user who is signed in. Browsers then say which site it is, in the `Origin` header, and the Worker refuses every connection that has one. The launcher sends none.
-- If the host cannot be reached, the app gets `503` at once. The host finds out with a message every minute whether its connection still works. The relay answers that itself. Cloudflare could do it without waking the relay, but then the count would miss those messages. It then connects again at once. If that comes soon after the last attempt, it waits, from one second up to five minutes, and twice as long each time.
+- If nobody can answer, the app gets `503` at once. A launcher that has to stay connected finds out with a message every minute whether its connection still works. The relay answers that itself. Cloudflare could do it without waking the relay, but then the count would miss those messages. It then connects again at once. If that fails, it tries again with the next message, and less often while it keeps failing, up to every five minutes or so.
 
-### Which computer is the host
+### The computer of the central app
 
-Everyone signs in at the same address, so without proof someone with a changed launcher could take the place of the host and receive the data of others.
+Everyone signs in at the same address, so without proof someone with a changed launcher could receive the questions and data of others.
 
 The owner chooses the computer, and only the list of apps tells it to the launcher:
 
 1. Every computer makes a key pair when its launcher first runs. The launcher shows the public key after "This computer:". It is not a secret, and says nothing about what the computer does.
-2. When there is a central app, the owner saves the key of the computer that should run it as the repository variable `HOST_KEY`, and runs **Deliver** with `publish`. Without that variable, delivery publishes no central app.
+2. When there is a central app, the owner saves the key of the computer that should run it as the repository variable `CENTRAL_COMPUTER`, and runs **Deliver** with `publish`. Without that variable, delivery publishes no central app.
 3. Delivery writes the key in the list, as `computer` of that app. The launcher with that key runs the app, like any other, and connects to the relay because the app takes its requests.
-4. The launcher says over its connection that it wants to be the host. The relay answers with a random text, and the computer signs it with the private key. Only then does the relay send it requests. A signature is worth nothing for another connection.
+4. On every new connection, the relay sends a random text. The launcher answers with its public key and the text signed with the private key, whichever computer it is. The relay sends the questions to the newest connection of the computer with the chosen key. A signature is worth nothing for another connection.
 
-To choose another computer, change the variable in the same way. From then on the relay refuses the earlier one.
+To choose another computer, change the variable in the same way. From then on the relay sends nothing more to the earlier one.
 
-The private key is in `computer.json`, in the folder of the launcher: `%LOCALAPPDATA%\cf-infra` or `~/.local/share/cf-infra`. Removing the launcher removes it too, and then the computer has a new key the next time. Other users of the computer, and the apps, cannot read it. If two computers have the same key, the one that connected last is the host, and the other does not try again until its launcher is started again. A computer that is not accepted as the host keeps its connection, because its apps use it too.
+The private key is in `computer.json`, in the folder of the launcher: `%LOCALAPPDATA%\cf-infra` or `~/.local/share/cf-infra`. Removing the launcher removes it too, and then the computer has a new key the next time. Other users of the computer, and the apps, cannot read it. Never copy it to another computer: the relay cannot tell the two apart, and each would get some of the questions.
 
 Access must protect the **host name** instead of the Worker, because Access on a Worker refuses every WebSocket with `403`. It then covers only that host name, so previews and the `workers.dev` address must stay off, and the Worker must get no other address. The **Setup Cloudflare** workflow creates the Access application before any Worker exists, and turns on WebSockets, which were off for `gunesis.net`. `cf-infra-relay` gets no address at all.
 
 ## State and hydration
 
-One central app, which runs on the host, saves state and returns it. cf-infra knows nothing more about it. How it saves is up to the author of its package.
+One central app, which runs on [one computer](#the-computer-of-the-central-app), saves state and returns it. cf-infra knows nothing more about it. How it saves is up to the author of its package.
 
 State and hydration are the two ways to reach it, and both are requests that the relay carries:
 
-| | What goes to the host | What comes back |
+| | What goes to the central app | What comes back |
 | --- | --- | --- |
 | **State** (`Stateful`) | The request that the app handed over | The answer, as it is |
 | **Hydration** (`Hydration`) | A `GET` for everything that the user may see | The items, for the code of the app |
 
-With each request goes who the user is, and which app and interface it is for. The launcher of the host gives it to the central app.
+With each request goes who the user is, and which app and interface it is for. The launcher there gives it to the central app.
 
 **The central app is an app like any other.** It comes from GitHub Packages, passes the same checks, starts, updates and shows its pages like the rest, and decides for itself what a user may do.
 
 - **There is only one**, because the contract allows one. If the scan finds two, delivery fails, names both and publishes nothing, so the one that was already published stays in use. If there is none, apps that keep data are refused. If it disappears while such apps are on the page, nothing is published either.
-- **It only runs on the host**, because the contract allows one instance. The list of apps names that computer, and the launchers of all others leave the app out, so its own pages can only be opened there.
+- **It only runs on one computer**, because the contract allows one instance. The list of apps names that computer, and the launchers of all others leave the app out, so its own pages can only be opened there.
 - The launcher remembers for each request which app and interface it is for, and `describe` tells that. It answers only for the request that the launcher made, so an app cannot imitate one.
 - The launcher takes the description of the items from the list on the page, never from a message, and the user from the relay. If a user has another version of the app than that list, it gets the list again, at most once a minute.
 
@@ -236,7 +237,7 @@ Estimate for 10 users with 500 actions each per day, and 10 connections per user
 
 | Resource | Per day | Share of our ceiling |
 | --- | --- | --- |
-| Durable Object requests | 500 for messages, bringing saved data back included, 100 for connections, about 75 for the host's heartbeat | 4% |
+| Durable Object requests | 500 for messages, bringing saved data back included, 100 for connections, about 75 for the message every minute | 4% |
 | Durable Object duration | about 25 GB-s, with the 17 ms per message that was [measured](#measured) | under 1% |
 | Worker requests | about 100 for connections, and a few per user for signing in | under 1% |
 | Rows written, for the count | at most about 7,000, of 50,000 | 14% |
@@ -249,7 +250,7 @@ With the same number of connections, the limit is about 140,000 actions a day.
 The relay counts every connection and every message, and stops at 90% of our ceiling, which is 14,490 requests a day (`src/relay/daily-count.ts`). It then closes every connection, because a message on an open one is charged even if nobody reads it, and refuses new ones until midnight in UTC, when Cloudflare's day starts too. Until then, the apps get `503` for their data, and everything else works.
 
 - The last 10% is for attempts to connect while the relay is closed. The page's Worker then asks the relay only every ten minutes, and the launchers try less and less often, up to every five minutes.
-- The count is never too low. It is saved a little ahead of the use, because every save is charged as well. So it can be a little too high, for example by about 290 requests a day for the message that the host sends every minute.
+- The count is never too low. It is saved a little ahead of the use, because every save is charged as well. So it can be a little too high, for example by about 290 requests a day for the message every minute from the computer of the central app.
 - If the count cannot be read or saved, the relay refuses everything.
 - The duration needs no count of its own. There is one relay, so even without a pause it cannot use more than about 11,000 GB-s a day, which is less than both plans include. With the messages that the limit allows, at 17 ms each, it is about 630 GB-s.
 
@@ -276,7 +277,7 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 
 - **Authors are trusted more than before.** Their code runs on users' computers, where a malicious app that gets around Node's permissions can do what the user can. The contract's `check` does not look for malicious code.
 - **The central app sees the data of every app**, and it is written by an author. While there is none, anyone who can publish a package of the organisation can publish one, and its updates are delivered like any other.
-- **Everything is on one computer.** While the host is off or asleep, no app can read or save data. What happens when it is lost is up to the central app.
+- **Everything is on one computer.** While the computer of the central app is off or asleep, no app can read or save data. What happens when it is lost is up to the central app.
 - **Users have to install something**, with a script that Windows does not trust by itself.
 - **Support.** Firewalls, antivirus programs and company rules can stop the launcher on a computer that we cannot see.
 
@@ -298,7 +299,7 @@ The documentation that was read does not settle these, and the design depends on
 - whether the line that runs the script works with Smart App Control on;
 - whether Firefox opens `<app>.localhost` addresses without extra setup. Chromium does: tried on 2026-12-13 with the launcher.
 
-Settled on 2026-12-13 with the real relay: Managed OAuth does accept its token when a WebSocket opens. How to prove which computer is the host is solved, see [which computer is the host](#which-computer-is-the-host).
+Settled on 2026-12-13 with the real relay: Managed OAuth does accept its token when a WebSocket opens. How a computer proves which one it is is solved too, see [the computer of the central app](#the-computer-of-the-central-app).
 
 Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a process of its own, with permissions on and without the token, answered requests from a local server. Reading the user's files, writing files and starting a program were refused. Network access was not refused, because Node only does that since version 25. Node's built-in WebSocket client sent an `Authorization` header.
 
@@ -308,8 +309,8 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 2. Answer the questions above.
 3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access.
 4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. The owner then tried it on Windows with Chrome: an account that is not on the list was refused, the script installed and started the launcher, and after **Allow** the launcher showed who was signed in. After **Deny** it said so, and a second try worked.
-5. Build the relay, and let the launcher of the host answer it. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated.
-6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The host connected also without a central app then, to test the connection. That was removed on 2026-12-14: only the list of apps decides. Online since the same day. Without its key in `HOST_KEY` the owner's computer was refused, and with it the launcher connected by itself. The relay [hibernates](#measured). Not tried yet with the real Cloudflare: an app that reads and saves data, and a second computer.
+5. Build the relay, and let a launcher answer its questions. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated.
+6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The chosen computer connected also without a central app then, to test the connection. That was removed on 2026-12-14: only the list of apps decides. Online since the same day. The owner's computer proved its key there. Since then, all connections became alike, which is tested but not online yet. The relay [hibernates](#measured). Not tried yet with the real Cloudflare: an app that reads and saves data, and a second computer.
 7. Let delivery accept apps that keep data. Approved by the owner and done on 2026-12-13.
 8. Move to contract 0.7.1: the central app is treated like any other, and `Hydration` brings saved data back. Done on 2026-12-13, in code and tests.
 9. Try a central app and the first app that keeps data with the real relay, also from a second computer.

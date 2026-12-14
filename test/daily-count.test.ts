@@ -41,7 +41,7 @@ test('saves seldom while the relay is busy, and wastes little while it is not', 
   assert.equal(used, 16_100 * 20);
   // Cloudflare's free plan has 100,000 a day.
   assert.ok(busy.writes < 5100, String(busy.writes));
-  // The host's message every minute, with the relay removed from memory each time.
+  // A message every minute, with the relay removed from memory each time.
   const quiet = new FakeStorage();
   for (let minute = 0; minute < 24 * 60; minute++) assert.ok(new DailyCount(quiet, 16_100 * 20).take(1));
   assert.equal((quiet.get('used') as { used: number }).used, 24 * 60 * 5);

@@ -9,7 +9,7 @@ import type { WorkerCode } from './worker-code.ts';
 export class RelayPlatform {
   readonly #api: Pick<CloudflareApi, 'call'>;
   readonly #code: WorkerCode;
-  readonly #hostKey: string;
+  readonly #centralComputer: string;
   readonly #worker = 'cf-infra-relay';
   readonly #class = 'RelayObject';
   readonly #ownTag = 'cf-infra-managed';
@@ -17,12 +17,12 @@ export class RelayPlatform {
   /** For one message. Cloudflare's default is 30 seconds. */
   readonly #cpuMs = 1000;
 
-  /** Takes the public key of the host. Empty as long as there is none, and then no computer is accepted. */
-  constructor(api: Pick<CloudflareApi, 'call'>, code: WorkerCode, hostKey: string) {
-    if (!/^(?:[\w-]{43})?$/.test(hostKey)) throw new Error('HOST_KEY is not a key; copy what the launcher shows after "This computer:"');
+  /** Takes the public key of the computer that gets the questions of the apps. Empty as long as there is none. */
+  constructor(api: Pick<CloudflareApi, 'call'>, code: WorkerCode, centralComputer: string) {
+    if (!/^(?:[\w-]{43})?$/.test(centralComputer)) throw new Error('CENTRAL_COMPUTER is not a key; copy what the launcher shows after "This computer:"');
     this.#api = api;
     this.#code = code;
-    this.#hostKey = hostKey;
+    this.#centralComputer = centralComputer;
   }
 
   /** How the Worker of the page reaches the relay. */
@@ -39,7 +39,7 @@ export class RelayPlatform {
     const domain = domains.find(({ service }) => service === this.#worker);
     if (domain !== undefined) throw new Error(`the Worker ${this.#worker} has the address ${domain.hostname}, but may have none; remove it by hand`);
     const variables = {
-      HOST_KEY: this.#hostKey,
+      CENTRAL_COMPUTER: this.#centralComputer,
       PUBLISHED: createHash('sha256').update(JSON.stringify([this.#code.main, [...this.#code.modules], this.#compatibilityDate, this.#cpuMs])).digest('hex'),
     };
     const same = worker !== undefined && await this.#has(variables);

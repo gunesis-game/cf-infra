@@ -6,12 +6,12 @@ import type { Release } from './release.ts';
 /** Describes an app for the list on the page. */
 export class AppLister {
   readonly #port: number;
-  readonly #hostKey: string;
+  readonly #centralComputer: string;
 
   /** Takes the port that the launcher uses on every computer, and the key of the one that runs the central app, or an empty text. */
-  constructor(port: number, hostKey: string) {
+  constructor(port: number, centralComputer: string) {
     this.#port = port;
-    this.#hostKey = hostKey;
+    this.#centralComputer = centralComputer;
   }
 
   /** Takes the folder of the package itself. */
@@ -21,7 +21,7 @@ export class AppLister {
     const address = new URL(`http://${name}.localhost:${this.#port}`);
     // Not resolved against the host, because a path such as "//other.example/" would replace it.
     address.pathname = pathUrl.pathname;
-    const computer = wiring.relayed === undefined ? {} : { computer: this.#hostKey };
+    const computer = wiring.relayed === undefined ? {} : { computer: this.#centralComputer };
     return { name, package: release.name, version: release.version, entry: relative(packageDir, entry).split(sep).join('/'), pathUrl: address.href, wiring, ...computer };
   }
 }

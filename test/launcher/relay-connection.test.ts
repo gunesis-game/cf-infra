@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { ComputerKey } from '../../src/launcher/computer-key.ts';
 import type { LogFile } from '../../src/launcher/log-file.ts';
-import { RelayClient } from '../../src/launcher/relay-client.ts';
+import type { QuestionAnswerer } from '../../src/launcher/question-answerer.ts';
+import { RelayConnection } from '../../src/launcher/relay-connection.ts';
 import type { SignIn } from '../../src/launcher/sign-in.ts';
 import { TestSocket } from './test-socket.ts';
 
@@ -13,22 +14,20 @@ const question = { app: '@a/lobby', version: '1.0.0', name: 'Orders', method: 'G
 /** A launcher with a relay and a clock that the test controls. */
 class Scene {
   user: string | undefined = 'u1';
-  /** Whether the relay can be reached, and takes this computer as the host. */
+  /** Whether the relay can be reached. */
   reachable = true;
-  accepts = true;
   readonly sockets: TestSocket[] = [];
-  readonly lines: string[] = [];
-  /** The requests for the host that wait for `resolve()`. */
+  /** The questions from other computers that wait for `resolve()`. */
   readonly given: PromiseWithResolvers<void>[] = [];
-  readonly client: RelayClient;
+  readonly connection: RelayConnection;
   readonly #t: TestContext;
 
   constructor(t: TestContext) {
     this.#t = t;
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.now() });
     const signIn = { identity: async () => this.user && { user: this.user, email: 'x' }, token: async () => 'token' };
-    const key = { prove: (nonce: string) => `signed ${nonce}` };
-    this.client = new RelayClient(() => this.#open(), signIn as unknown as SignIn, key as unknown as ComputerKey, { line: (text: string) => this.lines.push(text) } as unknown as LogFile);
+    const key = { public: () => 'key', prove: (nonce: string) => `signed ${nonce}` };
+    this.connection = new RelayConnection(() => this.#open(), signIn as unknown as SignIn, key as unknown as ComputerKey, { line() {} } as unknown as LogFile);
   }
 
   get last(): TestSocket {
@@ -40,11 +39,9 @@ class Scene {
     this.sockets.push(socket);
     queueMicrotask(() => {
       if (!this.reachable) return socket.end();
-      socket.dispatchEvent(new Event('open'));
-      if (socket.take()[0] !== '{"host":true}') return;
       socket.say('{"prove":"n"}');
-      assert.deepEqual(socket.take(), ['{"proof":"signed n"}']);
-      socket.say(JSON.stringify({ host: this.accepts }));
+      assert.deepEqual(socket.take(), ['{"computer":"key","proof":"signed n"}']);
+      socket.say('ready');
     });
     return socket as unknown as WebSocket;
   }
@@ -61,7 +58,7 @@ class Scene {
 
   /** An app asks for data. Nothing has answered yet. */
   async ask(): Promise<{ status: Promise<number>; id: number }> {
-    const status = this.client.ask(question, new Uint8Array()).then((answer) => answer.status);
+    const status = this.connection.ask(question, new Uint8Array()).then((answer) => answer.status);
     await this.settle();
     return { status, id: (this.last?.take().at(-1) as { id: number })?.id };
   }
@@ -73,18 +70,18 @@ class Scene {
     assert.equal(await status, 200);
   }
 
-  async serve(): Promise<void> {
-    this.client.serve(this.#answer);
+  /** An app that answers questions starts or stops here. */
+  async answers(starts: boolean): Promise<void> {
+    const answer = async () => {
+      this.given.push(Promise.withResolvers());
+      await this.given.at(-1)!.promise;
+      return { status: 200, headers: [], body: new Uint8Array() };
+    };
+    this.connection.answerWith(starts ? { answer } as unknown as QuestionAnswerer : undefined);
     await this.settle();
   }
 
-  readonly #answer = async () => {
-    this.given.push(Promise.withResolvers());
-    await this.given.at(-1)!.promise;
-    return { status: 200, headers: [], body: new Uint8Array() };
-  };
-
-  /** Minutes in which the relay answers the host. */
+  /** Minutes in which the relay reacts to the message that finds out whether the connection works. */
   async minutes(count: number): Promise<void> {
     for (; count > 0; count--) {
       assert.deepEqual(this.last.take(), ['ping']);
@@ -171,24 +168,26 @@ test('limits how much the apps ask in an hour', async (t) => {
   await scene.good();
 });
 
-test('the host notices a dead connection, and tries less often while nothing works', async (t) => {
+test('notices a dead connection while something here answers, and tries less often while nothing works', async (t) => {
   const scene = new Scene(t);
-  await scene.serve();
-  // It stays open, also if no app here uses it.
+  await scene.answers(true);
+  // It stays open, also if no app here asks.
   await scene.minutes(15);
   assert.equal(scene.sockets.length, 1);
   await scene.pass(10_000);
   assert.ok(!scene.sockets[0].open);
   assert.equal(scene.sockets.length, 2);
-  await scene.minutes(1);
+  scene.last.say('pong');
+  await scene.pass(minute);
   scene.reachable = false;
   scene.last.end();
+  await scene.settle();
   const before = scene.sockets.length;
   for (let count = 0; count < 24 * 60 * 12; count++) await scene.pass(5000);
   // In a whole day. Each attempt that arrives costs a request.
   assert.ok(scene.sockets.length - before < 300, String(scene.sockets.length - before));
   scene.reachable = true;
-  await scene.pass(5 * minute);
+  await scene.pass(6 * minute);
   assert.ok(scene.last.open);
   // A relay that ends each connection at once is no better than one that cannot be reached.
   const opened = scene.sockets.length;
@@ -199,85 +198,45 @@ test('the host notices a dead connection, and tries less often while nothing wor
   assert.ok(scene.sockets.length - opened < 25, String(scene.sockets.length - opened));
 });
 
-test('the host asks and answers over one connection', async (t) => {
+test('asks and answers over one WebSocket', async (t) => {
   const scene = new Scene(t);
-  // An app used its data before the central app started.
-  const first = await scene.ask();
-  await scene.pass(1000);
-  await scene.serve();
-  await scene.serve();
-  assert.equal(scene.sockets.length, 2);
-  scene.sockets[0].pass({ id: first.id, status: 200, headers: [] });
-  assert.equal(await first.status, 200);
-  assert.ok(!scene.sockets[0].open);
+  // An app asked before the one that answers started.
   const own = await scene.ask();
+  await scene.answers(true);
+  assert.deepEqual(scene.last.take(), ['ping']);
   scene.last.pass({ from: 'me', id: own.id });
   scene.given[0].resolve();
   await scene.settle();
   assert.deepEqual(scene.last.take(), [{ to: 'me', id: own.id, status: 200, headers: [] }]);
   scene.last.pass({ id: own.id, status: 200, headers: [] });
   assert.equal(await own.status, 200);
-  assert.equal(scene.sockets.length, 2);
-  // Without the central app, it is open only while apps use it.
-  scene.client.serve(undefined);
-  assert.ok(!scene.last.open);
-  await scene.pass(60 * minute);
-  assert.equal(scene.sockets.length, 2);
-  await scene.good();
-  await scene.pass(10 * minute);
-  assert.ok(!scene.last.open);
-  assert.equal(scene.sockets.length, 3);
-});
-
-test('the host that stops while it connects does not stay the host', async (t) => {
-  const scene = new Scene(t);
-  const ready = scene.serve();
-  while (scene.sockets.length === 0) await Promise.resolve();
-  scene.client.serve(undefined);
-  await ready;
+  // Then it is open only while apps ask, and nothing here answers.
+  await scene.answers(false);
+  scene.last.pass({ from: 'ann', id: 1 });
+  await scene.settle();
+  assert.equal((scene.last.take()[0] as { status: number }).status, 503);
+  await scene.pass(9 * minute);
+  assert.ok(scene.last.open);
+  await scene.pass(minute);
   assert.ok(!scene.last.open);
   await scene.pass(60 * minute);
   assert.equal(scene.sockets.length, 1);
 });
 
-test('the host renews its connection without losing an answer', async (t) => {
+test('renews the WebSocket without losing an answer', async (t) => {
   const scene = new Scene(t);
-  await scene.serve();
+  await scene.answers(true);
   await scene.minutes(49);
   const [old] = scene.sockets;
   old.pass({ from: 'ann', id: 5 });
+  await scene.settle();
   assert.equal(scene.sockets.length, 1);
   await scene.minutes(1);
   assert.equal(scene.sockets.length, 2);
-  // The relay says this to the earlier one. It means nothing.
-  old.say('{"host":false}');
-  assert.ok(!old.open);
-  scene.last.take();
+  assert.ok(old.open);
+  old.take();
   scene.given[0].resolve();
   await scene.settle();
-  assert.deepEqual(scene.last.take(), [{ to: 'ann', id: 5, status: 200, headers: [] }]);
-});
-
-test('the host stops when another computer takes over, and its apps go on', async (t) => {
-  const scene = new Scene(t);
-  scene.accepts = false;
-  await scene.serve();
-  // Not recognised. The relay ends all connections when it gets another key, and then it tries again.
-  await scene.minutes(2);
-  assert.equal(scene.sockets.length, 1);
-  scene.accepts = true;
-  scene.last.end();
-  await scene.settle();
-  assert.equal(scene.sockets.length, 2);
-  await scene.good();
-  scene.last.say('{"host":false}');
-  scene.last.say('pong');
-  await scene.pass(minute);
-  assert.ok(!scene.last.open);
-  await scene.serve();
-  await scene.good();
-  await scene.pass(60 * minute);
-  assert.equal(scene.sockets.length, 3);
-  assert.ok(!scene.last.open);
-  assert.ok(scene.lines.includes('another computer became the host'));
+  assert.deepEqual(old.take(), [{ to: 'ann', id: 5, status: 200, headers: [] }]);
+  assert.ok(!old.open && scene.last.open);
 });

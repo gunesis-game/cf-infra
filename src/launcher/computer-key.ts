@@ -16,7 +16,7 @@ export class ComputerKey {
   }
 
   prove(nonce: string): string {
-    return sign(null, Buffer.from(`cf-infra host ${nonce}`), createPrivateKey(this.#private())).toString('base64url');
+    return sign(null, Buffer.from(`cf-infra ${nonce}`), createPrivateKey(this.#private())).toString('base64url');
   }
 
   #private(): string {

@@ -6,7 +6,7 @@ import { StateUnavailable } from './state-unavailable.ts';
 import type { ToApp } from './to-app.ts';
 
 /** The contract's side of the launcher, in the process of one app: turns a message into a call to its class. */
-export class AppHost {
+export class AppRequests {
   readonly #create: () => Bootstrap;
   readonly #contexts: KnownContexts;
   readonly #send: (message: FromApp) => void;

@@ -164,7 +164,7 @@ export class Delivery {
     // The central app that users have stays, because another one does not have their data.
     if (central.length > 1) return [{ subject, status: 'failed', details: ['nothing was published, because there is more than one central app'] }];
     if (apps.some(({ computer }) => computer === '')) {
-      return [{ subject, status: 'failed', details: ['nothing was published, because no computer is chosen for the central app; set the repository variable HOST_KEY to what the launcher shows on that computer, after "This computer:"'] }];
+      return [{ subject, status: 'failed', details: ['nothing was published, because no computer is chosen for the central app; set the repository variable CENTRAL_COMPUTER to what the launcher shows on that computer, after "This computer:"'] }];
     }
     try {
       const changed = await this.#platform.publish(files, { input, apps: versions, central });

@@ -6,7 +6,7 @@ import type { FromApp } from './app/from-app.ts';
 import type { ToApp } from './app/to-app.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LogFile } from './log-file.ts';
-import type { RelayClient } from './relay-client.ts';
+import type { RelayConnection } from './relay-connection.ts';
 
 /**
  * Runs one app in a process of its own, which can read the installed packages, use the folders that it needs, and
@@ -18,7 +18,7 @@ export class AppProcess {
   readonly #codeDir: string;
   readonly #main: string;
   readonly #log: LogFile;
-  readonly #relay: RelayClient;
+  readonly #relay: RelayConnection;
   readonly #after: Promise<void>;
   readonly #answers = new Map<number, AppAnswer>();
   readonly #startLimit = 30_000;
@@ -31,7 +31,7 @@ export class AppProcess {
    * Takes the folder with the launcher's own modules, and the one in it that starts an app.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayClient, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;

@@ -47,7 +47,7 @@ test('connects a launcher to the relay, and nobody else', async (t) => {
   assert.equal(await open('/relay', {}), 401);
   assert.equal(await open('/relay', { 'cf-access-jwt-assertion': 'a.b.c' }), 401);
   for (const origin of ['https://evil.test', 'https://apps.test', 'null']) assert.equal(await open('/relay', { ...token, origin }), 403);
-  assert.equal(await open('/relay/host', token), 404);
+  assert.equal(await open('/relay/other', token), 404);
   assert.equal(asked.length, 0);
   assert.equal(await open('/relay', token), 200);
   assert.deepEqual(asked.map(({ url }) => new URL(url).pathname), ['/relay']);
