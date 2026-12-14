@@ -9,8 +9,9 @@ const maxTotal = 100 * 1024 * 1024;
 const namePattern = /^@gunesis-game\/[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export async function snapshot(names: string[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch) {
-  if (!token || !names.length || names.length > 50 || new Set(names).size !== names.length || names.some(n => !namePattern.test(n))) throw new Error('Explicit unique organisation package names and a read token required');
+export async function snapshot(releases: readonly { name: string; version: string; integrity: string }[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch) {
+  const names = [...new Set(releases.map(r => r.name))];
+  if (!token || !names.length || names.length > 50 || names.some(n => !namePattern.test(n))) throw new Error('Explicit unique organisation package names and a read token required');
   if (origin !== 'https://packages.gunesis.net') throw new Error('Unexpected proposed registry origin');
   const destination = resolve(output);
   await mkdir(dirname(destination), { recursive: true });
@@ -41,21 +42,26 @@ export async function snapshot(names: string[], origin: string, output: string, 
       if (document.name !== name || !document.versions || !document['dist-tags']) throw new Error('Invalid package metadata');
       const versions: Record<string, unknown> = Object.create(null);
       for (const [version, raw] of Object.entries(document.versions)) {
+        const approved = releases.find(r => r.name === name && r.version === version);
+        if (!approved) continue;
         const meta = raw as { name: string; version: string; dist: { tarball: string; integrity: string; shasum?: string } };
         if (!versionPattern.test(version) || meta.name !== name || meta.version !== version || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(meta.dist?.integrity)) throw new Error('Invalid version metadata');
         if (count >= maxFiles - 1) throw new Error('Snapshot file ceiling exceeded');
         const bytes = await read(meta.dist.tarball);
         const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
-        if (integrity !== meta.dist.integrity) throw new Error('Package integrity mismatch');
+        if (integrity !== meta.dist.integrity || integrity !== approved.integrity) throw new Error('Package integrity mismatch');
         const shasum = createHash('sha1').update(bytes).digest('hex');
         const path = 'tarballs/' + name + '/' + version + '.tgz';
         await save(path, bytes);
         versions[version] = { ...meta, dist: { integrity, shasum, tarball: origin + '/' + path } };
       }
-      if (!Object.keys(versions).length || Object.values(document['dist-tags']).some(v => typeof v !== 'string' || !Object.hasOwn(versions, v))) throw new Error('Invalid distribution tags');
+      const selected = releases.filter(r => r.name === name);
+      if (selected.some(r => !Object.hasOwn(versions, r.version))) throw new Error('Approved version missing');
+      const tags = Object.fromEntries(Object.entries(document['dist-tags']).filter(([, v]) => typeof v === 'string' && Object.hasOwn(versions, v)));
+      if (!tags.latest) tags.latest = selected.at(-1)!.version;
       // Use a flat metadata file, so package names never collide with tarball directories.
       // Encoded scoped-path behavior must be verified at the edge before deployment.
-      await save(name, Buffer.from(JSON.stringify({ name, 'dist-tags': document['dist-tags'], versions })));
+      await save(name, Buffer.from(JSON.stringify({ name, 'dist-tags': tags, versions })));
     }
     await save('_headers', Buffer.from('/tarballs/*\n  Cache-Control: private, max-age=31536000, immutable\n/@gunesis-game/*\n  Cache-Control: private, no-cache\n'));
     await rename(temporary, destination);
@@ -63,11 +69,4 @@ export async function snapshot(names: string[], origin: string, output: string, 
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
-}
-
-if (import.meta.main) {
-  const names = JSON.parse(process.env.PACKAGE_NAMES ?? '[]');
-  if (!Array.isArray(names)) throw new Error('PACKAGE_NAMES must be a JSON array');
-  const result = await snapshot(names, 'https://packages.gunesis.net', process.argv[2], process.env.GITHUB_TOKEN ?? '');
-  console.log('Validated snapshot: %d files, %d bytes', result.files, result.bytes);
 }

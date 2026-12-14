@@ -1,4 +1,7 @@
 /** Entry point of `pnpm run deliver`. It only creates the classes and connects them; all logic is in src/. */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { snapshot } from './scripts/package-snapshot.ts';
 import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +54,15 @@ const delivery = new Delivery(
   new SiteBuilder(new LauncherPacker(sources).pack({ page: `https://${host}`, port }), node, new PageSources(sources).read()),
   values['dry-run'] ? undefined : platform(),
   new BuildId(import.meta.dirname).compute() + hostKey,
+  values['dry-run'] ? async (releases) => {
+    const directory = await mkdtemp(join(tmpdir(), 'cf-infra-registry-'));
+    try {
+      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'));
+      console.log('Validated registry snapshot: %d files, %d bytes', result.files, result.bytes);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  } : undefined,
 );
 
 const report = new Report(await delivery.run());
