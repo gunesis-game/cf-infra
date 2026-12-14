@@ -28,7 +28,7 @@ App code is never run in a workflow: it is only read, checked and uploaded.
 
 Steps 1 and 3 to 6 run every day, with `deliver --dry-run` in a job without Cloudflare credentials. Without a Cloudflare account to compare with, step 2 is skipped and every package is checked each time.
 
-Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost-admission.md) still refuses every write to Cloudflare, except the few that the owner approved for this page: `scripts/cost-admission.ts` lists them, `src/cloudflare-api.ts` checks each one, and nothing can override it. Tests cover step 7 with an in-memory account.
+Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost-admission.md) still refuses every write to Cloudflare, except the few that the owner approved for the page and the relay: `scripts/cost-admission.ts` lists them, `src/cloudflare-api.ts` checks each one, and nothing can override it. Tests cover step 7 with an in-memory account.
 
 ## The registry
 
@@ -97,11 +97,12 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 | Requests for static files | free, unlimited | the page, and every download of pnpm |
 | Worker requests | 100,000 per day | about 4 an hour for each launcher in use, so about 1,000 a day for 25 people who use it for 10 hours |
 | CPU per request | 10 ms | 10 ms, enforced with `limits.cpu_ms`; one signature is checked |
-| Static files | 20,000 per version, 25 MiB each | 7, and two per package of ours, at most 12.5 MiB each |
-| Workers, Access applications | 100, 50 | 1, 1 |
+| Static files | 20,000 per version, 25 MiB each | 8 with the launcher, and two more per package of ours, at most 12.5 MiB each |
+| Workers, Access applications | 100, 50 | 2, 1 |
 | Variables | 5 KB each | at most 2,500 bytes, enough to remember about 100 apps |
 | Logs | 0.5 GB per day | only when the keys of Access cannot be read |
 
+- The [relay](data-relay.md#cost-and-quotas) has its own limits and estimate.
 - The estimate is not a limit: someone who is signed in could ask `/identity` without end. The owner accepted that for this page only.
 - If the account returns to the free plan, remove `limits` from the upload metadata.
 - The daily runs make no Cloudflare calls at all. Publishing an unchanged page makes only read calls.
@@ -115,6 +116,8 @@ Assessed for version 0.7.1.
 **For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract checks nothing in an app's dependencies, so an app can comply and still not run.
 
 **For apps that keep data: yes.** `Stateful` and `Hydration` go through the [relay](data-relay.md#state-and-hydration). `Hydration` brings saved data back to the code of an app. It only brings back what the app saved; keeping that consistent is up to its author.
+
+**One thing differs from its text.** It says that the root finds the one app that answers for the data among the packages that it installs, and reports it if there are two. Here [only running an app decides that](data-relay.md#who-answers), and delivery publishes all of them alike. [cf-infra-app#19](https://github.com/gunesis-game/cf-infra-app/issues/19) asks to correct the text. The interfaces and `check` stay as they are.
 
 **For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, or files too large to keep in memory ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the launcher here.
 

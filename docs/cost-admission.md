@@ -1,6 +1,6 @@
 # Cost admission decision
 
-The existing Workers Paid subscription is not a request cap. The account has no live Workers, KV namespaces or Durable Object namespaces according to preflight run 48956949333; it has three Access users. Historical Worker activity exists. The inventory does not include every shared billing SKU or external workload.
+The existing Workers Paid subscription is not a request cap. The account has no live Workers, KV namespaces or Durable Object namespaces according to preflight run 48956949333, which was before the approved page and relay were uploaded; it has three Access users. Historical Worker activity exists. The inventory does not include every shared billing SKU or external workload.
 
 ## Controls considered
 
@@ -13,7 +13,7 @@ The existing Workers Paid subscription is not a request cap. The account has no 
 
 ## Decision
 
-Keep deployment and custom-domain activation disabled, including direct command execution and real mutation transport. The only exception is the page, see **Approved exceptions** in [AGENTS.md](../AGENTS.md). Continue local development, CI, package preparation and read-only preflight. Do not claim that a sampled estimate, zero inventory or a spending cap constitutes enforceable headroom. To proceed with live usage, a documented provider-side strict account-wide admission mechanism must be established, or the owner must explicitly approve a specific bounded exception to the 50% rule and any residual overage risk. No change to Google or billing is proposed by this decision.
+Keep deployment and custom-domain activation disabled, including direct command execution and real mutation transport. The only exceptions are the page and the relay, see **Approved exceptions** in [AGENTS.md](../AGENTS.md). Continue local development, CI, package preparation and read-only preflight. Do not claim that a sampled estimate, zero inventory or a spending cap constitutes enforceable headroom. To proceed with live usage, a documented provider-side strict account-wide admission mechanism must be established, or the owner must explicitly approve a specific bounded exception to the 50% rule and any residual overage risk. No change to Google or billing is proposed by this decision.
 
 ## Sources
 

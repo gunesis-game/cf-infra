@@ -1,6 +1,6 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the registry, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay is online since the same day, and a computer connects to it, and delivery accepts apps that keep data, but nobody has published an app that answers for them yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, built, and online without apps.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. Delivery accepts apps that keep data and apps that answer for them, but nobody has published any app yet. So with the real Cloudflare, no question has gone through the relay, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -120,7 +120,7 @@ Our workflow publishes a registry and a project, and pnpm installs that:
 }
 ```
 
-`wiring` comes from the function of that name in the contract package: what the constructor takes, the data that is kept for the app, and what brings it back. If the app asks for folders, `folders` has their names. If it [answers questions](#who-answers) of other apps, `relayed` names the interface for that. Only the process of the app uses that.
+`wiring` comes from the function of that name in the contract package: what the constructor takes, the data that is kept for the app, and what brings it back. If the app asks for folders, `folders` has their names. If it [answers questions](#who-answers) of other apps, `relayed` names the interface for that. The process of the app uses that, to know when to say that it answers. The launcher only looks at it to refuse an app that says so without having declared it.
 
 3. The launcher requests the list when it starts, and once a day while it runs. It saves the files of the project in a folder of its own, `projects/<hash>`, and runs `pnpm install --frozen-lockfile` there (`src/launcher/installer.ts`). Then the apps run from that folder. If pnpm fails, what ran before goes on. Old projects are removed at the next start.
 
@@ -153,7 +153,7 @@ a launcher ◄──WebSocket──► cf-infra (checks the sign-in) ◄──�
 - **Two Workers** replace one Worker per app, which would be empty now that apps run on users' computers:
   - `cf-infra` has the static files and checks who signed in. It is the only one with addresses.
   - `cf-infra-relay` has only the Durable Object. `cf-infra` reaches it through a binding, which adds no Worker requests. It is separate because `cf-infra` is deployed again for every new app version, and deploying the Worker of a Durable Object can restart it and close all connections.
-- **In the launcher**, `src/launcher/relay-connection.ts` is the one class with the one WebSocket. `src/launcher/question-answerer.ts` answers the questions that come in, with the app here that takes them, if there is one.
+- **In the launcher**, `src/launcher/relay-connection.ts` is the one class with the one WebSocket. `src/launcher/question-answerer.ts` answers the questions that come in, with the app here that said that it answers.
 - **Not server-sent events (SSE).** They only go from Cloudflare to the device, so every action would need a request of its own. A Worker cannot pass that on through the connection of another request, so each action would be a whole Durable Object request instead of a twentieth per message: about 34% of our ceiling instead of 4%, and at most about 15,000 actions a day.
 - The Durable Object (`src/relay/`) uses the WebSocket Hibernation API and no timers. What it has to remember about a connection is kept with the connection, so it can be removed from memory at any moment. Its storage has one thing, the [count of the day](#the-limit-of-the-day).
 - The launcher connects when an app first uses data, and closes the connection after 10 minutes without use. While an app runs here that answers questions, it stays open, because one can come at any moment. Otherwise nothing comes that was not asked for, and an open connection with a message every minute would use about 0.7% of our daily limit for each computer.
@@ -195,6 +195,8 @@ With each request goes who the user is, and which app and interface it is for. T
 **The central app is an app like any other.** It comes from GitHub Packages, passes the same checks, starts, updates and shows its pages like the rest, and decides for itself what a user may do.
 
 - **One gets the questions at a time**, the one that runs. The list can have more than one, and a user decides which one to open. If none runs, the apps that keep data get `503`.
+- **The data belongs to the computer where it runs.** On another computer the same app has other folders, so it starts with what is there, which can be nothing. cf-infra does not move data.
+- **The contract still says something else**: that the root finds the one such app among the packages that it installs, and reports it if there are two. Since 2026-12-14 that is not done here, by decision of the owner. [cf-infra-app#19](https://github.com/gunesis-game/cf-infra-app/issues/19) asks to correct it.
 - The launcher remembers for each request which app and interface it is for, and `describe` tells that. It answers only for the request that the launcher made, so an app cannot imitate one.
 - The launcher takes the description of the items from the list on the page, never from a message, and the user from the relay. If a user has another version of the app than that list, it gets the list again, at most once a minute.
 
@@ -283,8 +285,12 @@ Made on 2026-12-13:
 1. **Apps run in Node.js on each user's computer**, downloaded from our own page. Phones and tablets are not supported.
 2. **Authorization belongs to each app.** cf-infra only authenticates, and gives every app the identity. Each decides for itself what that user may do: one before it hands a request over, and the central app when it gets one. Neither has to know the rules of the other. A rule of an app can depend on saved data, because it can get the item through `Hydration` first. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. Nobody can pretend to be someone else, because the user comes from the sign-in.
 3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. An app may also use the folders that it asked for.
-4. **cf-infra does not keep data.** It provides the infrastructure, such as the relay. All that it knows is that a central app saves state and returns it.
+4. **cf-infra does not keep data.** It provides the infrastructure, such as the relay, which carries questions and answers.
 5. **The relay may keep the count of the day**, and nothing else, so that its use has a strict limit.
+
+Made on 2026-12-14:
+
+6. **Only running an app decides that it answers questions.** The launcher and delivery know apps, and not what they do. No setting, key or list chooses the app or the computer, see [who answers](#who-answers).
 
 ## To find out first
 
@@ -294,7 +300,7 @@ The documentation that was read does not settle these, and the design depends on
 - whether the line that runs the script works with Smart App Control on;
 - whether Firefox opens `<app>.localhost` addresses without extra setup. Chromium does: tried on 2026-12-13 with the launcher.
 
-Settled on 2026-12-13 with the real relay: Managed OAuth does accept its token when a WebSocket opens. Computers have no keys any more: the app that runs says that it [answers](#who-answers).
+Settled on 2026-12-13 with the real relay: Managed OAuth does accept its token when a WebSocket opens.
 
 Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a process of its own, with permissions on and without the token, answered requests from a local server. Reading the user's files, writing files and starting a program were refused. Network access was not refused, because Node only does that since version 25. Node's built-in WebSocket client sent an `Authorization` header.
 
@@ -305,10 +311,11 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 3. Build the launcher (`src/launcher/`), the bootstrap scripts (`src/bootstrap/`) and the build for Node.js, for apps without data. Done on 2026-12-13, and tested on Windows and Linux with a page that imitates Access.
 4. Make the page, with the Worker that answers `/identity`, let delivery publish to it, and remove the Worker per app. Done on 2026-12-13, and uploaded the same day. Checked from outside: every path needs a sign-in, the Worker has no other address, and Access registers the launcher and sends it to the sign-in. The owner then tried it on Windows with Chrome: an account that is not on the list was refused, the script installed and started the launcher, and after **Allow** the launcher showed who was signed in. After **Deny** it said so, and a second try worked.
 5. Build the relay, and let a launcher answer its questions. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated.
-6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare. The chosen computer connected also without a central app then, to test the connection. That was removed on 2026-12-14. Online since the same day. Since then, the keys of computers were removed, and only an app that runs says that it answers. That is tested, but not online yet. The relay [hibernates](#measured). Not tried yet with the real Cloudflare: an app that reads and saves data, and a second computer.
+6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare, and online since the same day. One computer stayed connected then, to [measure](#measured) that the relay hibernates.
 7. Let delivery accept apps that keep data. Approved by the owner and done on 2026-12-13.
 8. Move to contract 0.7.1: the central app is treated like any other, and `Hydration` brings saved data back. Done on 2026-12-13, in code and tests.
-9. Try a central app and the first app that keeps data with the real relay, also from a second computer.
+9. Let only a running app say that it answers questions, without keys of computers or a setting. Done on 2026-12-14, tested, and online since the same day.
+10. Try a central app and the first app that keeps data with the real relay, also from a second computer. Nobody has published one yet.
 
 ## Sources
 

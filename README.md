@@ -15,7 +15,7 @@ Applications are npm packages that follow the contract of [cf-infra-app](https:/
 | **Cloudflare cost preflight** (`cost-preflight.yml`) | by hand | Read-only report of resources, usage and billing. Never changes anything, and never opens cost admission. |
 | **Setup Cloudflare** (`setup-cloudflare.yml`) | by hand | Prepares the domain, who may sign in, and Cloudflare Access in front of the address. Has no inputs, see [Setup](#setup). Uploads no Worker, and only changes what differs. |
 
-Everything is, or will be, under the domain `gunesis.net`. There is one address, `apps.gunesis.net`, for the page, the apps and the relay. Everyone in `ACCESS_USER_EMAILS` may sign in.
+Everything is under the domain `gunesis.net`. There is one address, `apps.gunesis.net`, for the page, the registry and the relay. Everyone in `ACCESS_USER_EMAILS` may sign in.
 
 With `publish`, **Deliver** uploads what differs:
 
