@@ -7,14 +7,18 @@ export class SignIn {
   readonly #page: string;
   readonly #redirect: string;
   readonly #home: HomeFolder;
-  readonly #file = 'sign-in.json';
+  readonly #file: string;
+  readonly #identityPath: string | undefined;
   #kept: { client: string; endpoint: string; refresh: string } | undefined;
   #started: { client: string; endpoint: string; state: string; verifier: string } | undefined;
-  #current: { token: string; until: number; identity: Identity } | undefined;
+  #current: { token: string; until: number; identity?: Identity } | undefined;
   #renewing: Promise<boolean> | undefined;
 
   /** Takes the origin of the page, and the address on this computer that the browser returns to. */
-  constructor(page: string, redirect: string, home: HomeFolder) {
+  constructor(page: string, redirect: string, home: HomeFolder, resource: 'page' | 'registry' = 'page') {
+    if (resource === 'registry' && page !== 'https://packages.gunesis.net') throw new Error('Unexpected registry origin');
+    this.#file = resource === 'page' ? 'sign-in.json' : 'registry-sign-in.json';
+    this.#identityPath = resource === 'page' ? '/identity' : undefined;
     this.#page = page;
     this.#redirect = redirect;
     this.#home = home;
@@ -24,6 +28,7 @@ export class SignIn {
 
   /** Who is signed in, or undefined if nobody is. Throws an error if that cannot be found out now. */
   async identity(): Promise<Identity | undefined> {
+    if (this.#identityPath === undefined) throw new Error('Registry sign-in does not establish app identity');
     return await this.#ready() ? this.#current!.identity : undefined;
   }
 
@@ -110,10 +115,14 @@ export class SignIn {
       this.#home.write(this.#file, JSON.stringify(this.#kept));
     }
     // Only Cloudflare can read the token. The Worker behind the page answers who it belongs to.
-    const { user, email } = await this.#json(await fetch(this.#url('/identity'), this.#options({ headers: { authorization: `Bearer ${token}` } })));
+    let identity: Identity | undefined;
+    if (this.#identityPath !== undefined) {
+      const { user, email } = await this.#json(await fetch(this.#url(this.#identityPath), this.#options({ headers: { authorization: `Bearer ${token}` } })));
     if (typeof user !== 'string' || typeof email !== 'string' || !user || !email) throw new Error('the page did not say who is signed in');
+          identity = Object.freeze({ user, email });
+    }
     // Renewed a minute early, so that a request does not arrive with a token that just ended.
-    this.#current = { token, until: Date.now() + Math.max(Number(seconds) - 60, 0) * 1000, identity: Object.freeze({ user, email }) };
+    this.#current = { token, until: Date.now() + Math.max(Number(seconds) - 60, 0) * 1000, identity };
   }
 
   #ask(endpoint: string, values: Record<string, string>): Promise<Response> {

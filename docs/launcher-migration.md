@@ -20,3 +20,7 @@ No new dependencies or live Cloudflare writes are introduced by this draft. The 
 ## Standalone toolchain candidate
 
 `src/bootstrap/toolchain.sh` and `toolchain.ps1` provision pnpm 12.29.0 from the official GitHub release with pinned SHA-256 digests for Linux and Windows (x64 and arm64), then use `pnpm runtime set node 26.15.0 -g` with an isolated PNPM_HOME and global Node shims disabled. They do not modify system PATH or shell profiles. The pnpm release metadata is https://github.com/pnpm/pnpm/releases/tag/v12.29.0 and runtime command documentation is https://pnpm.io/cli/runtime. The candidate is not served or invoked by the current launcher yet. Verify real fresh installations, reruns, permissions, paths and cleanup on both platforms before replacing the legacy bootstrap. Linux musl is not supported by this candidate.
+
+## Shared OAuth client
+
+The existing SignIn class now supports a registry resource with independent refresh credentials and no dynamic identity endpoint. Page identity remains unchanged. The registry token is only for packages.gunesis.net. The local browser callback and installer wiring remain pending; the Access application must be approved and verified before real use.
