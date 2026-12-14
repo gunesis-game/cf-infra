@@ -91,8 +91,9 @@ snapshots:
   const plan = new RegistryAssetPlan();
   await plan.read(assets);
   const catalogue = JSON.parse(plan.bytesAt('/catalogue.json')!.toString());
+  // pnpm list reports installed nested optional packages in dependencies.
   const expected = [{ dependencies: { [name]: { version, dependencies: {
-    [library]: { version, optionalDependencies: { [optional]: { version } } },
+    [library]: { version, dependencies: { [optional]: { version } } },
   } } } }];
   const result = await new RegistryRehearsal().run(plan, join(root, 'replay'), catalogue, new Map([[name, expected]]));
   assert.equal(result.archives, 3);

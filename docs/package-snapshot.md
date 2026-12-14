@@ -34,7 +34,7 @@ The loopback integration test packs a fixture, creates a snapshot, and uses real
 
 ## Published package rehearsal
 
-Same-repository PRs exercise the pinned contract package as a library using its exact repository lock integrity and a temporary retention policy. This test leaves the app catalogue empty and grants no production approval. The read-only organisation scan runs separately. No visible packages is an error. A scan containing only non-app packages reports the app replay as skipped.
+Same-repository PRs exercise the pinned contract package and version 0.6.2 from commit 76c8a8d as libraries using exact repository lock integrities and a temporary retention policy. This test leaves the app catalogue empty and grants no production approval. The read-only organisation scan runs separately. No visible packages is an error. A scan containing only non-app packages reports the app replay as skipped.
 
 For every approved app the delivery dry run replays the converted lockfile through the native frozen installer. A temporary authenticated loopback server serves the planned bytes. Only the origin changes in the test copy and its digest is recomputed. The installer receives a random local credential. No package scripts or app code run. The dry run compares pnpm production dependency edges, including transitive versions, aliases and optional dependencies, with the checked installation.
 
