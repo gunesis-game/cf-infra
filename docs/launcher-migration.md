@@ -58,3 +58,7 @@ The launcher directory has a private package manifest and a native TypeScript pr
 ## Native TypeScript in installed packages
 
 Node 26 does not automatically strip TypeScript inside node_modules. The packaged launcher uses a small synchronous Node module load hook with the built-in stripTypeScriptTypes API, leaving module resolution to Node. The trusted bin.mjs and isolated run-app.mjs import this hook before their TypeScript entry. No compiler, bundler or dependency is introduced. The legacy packed path does not use the hook. A subprocess test exercises a real node_modules fixture. Production permission-boundary and native pnpm installation tests are still required before activation.
+
+## Trusted launcher archive
+
+Delivery packs the local private launcher package using native pnpm pack with lifecycle scripts disabled and no Cloudflare or GitHub credentials in the child environment. The bounded snapshot includes its content-addressed tarball and a separate launcher.json descriptor, not an application catalogue entry. The upstream package name is reserved. This avoids publishing to GitHub Packages and avoids assigning different bytes to the same immutable archive URL. Bootstrap must obtain the authenticated descriptor and verify the archive before native installation; no live distribution is enabled. The Windows loader test now passes a file URL to Node --import instead of a drive-letter path.

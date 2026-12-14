@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 
 test('native Node hook strips types inside installed packages without changing resolution', t => {
@@ -16,5 +17,5 @@ test('native Node hook strips types inside installed packages without changing r
   const entry = join(root, 'entry.mjs');
   writeFileSync(entry, 'import {result} from "fixture"; console.log(result);');
   const loader = join(import.meta.dirname, '../../src/launcher/native-loader.mjs');
-  assert.equal(execFileSync(process.execPath, ['--import', loader, entry], { encoding: 'utf8' }).trim(), '42');
+  assert.equal(execFileSync(process.execPath, ['--import', pathToFileURL(loader).href, entry], { encoding: 'utf8' }).trim(), '42');
 });

@@ -15,6 +15,7 @@ import { BuildId } from './src/build-id.ts';
 import { CloudflareApi } from './src/cloudflare-api.ts';
 import { ContractChecker } from './src/contract-checker.ts';
 import { Delivery } from './src/delivery.ts';
+import { LauncherArchive } from './src/launcher-archive.ts';
 import { LauncherPacker } from './src/launcher-packer.ts';
 import node from './src/node-release.json' with { type: 'json' };
 import { PagePlatform } from './src/page-platform.ts';
@@ -59,7 +60,7 @@ const delivery = new Delivery(
   values['dry-run'] ? async (releases, supporting, lockfiles) => {
     const directory = await mkdtemp(join(tmpdir(), 'cf-infra-registry-'));
     try {
-      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles);
+      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles, await new LauncherArchive(join(sources, 'launcher')).pack());
       console.log('Validated registry snapshot: %d files, %d bytes', result.files, result.bytes);
     } finally {
       await rm(directory, { recursive: true, force: true });

@@ -12,13 +12,14 @@ const maxTotal = 100 * 1024 * 1024;
 const namePattern = /^@gunesis-game\/[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = [], lockfiles?: ReadonlyMap<string, string>) {
+export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = [], lockfiles?: ReadonlyMap<string, string>, launcher?: { bytes: Buffer; version: string; integrity: string }) {
   const all = [...releases, ...libraries];
   const names = [...new Set(all.map(r => r.name))];
   if (new Set(all.map(r => r.name + '@' + r.version)).size !== all.length) throw new Error('Duplicate approved release');
   if (!token || !names.length || names.length > 50 || names.some(n => !namePattern.test(n))) throw new Error('Explicit unique organisation package names and a read token required');
   if (origin !== 'https://packages.gunesis.net') throw new Error('Unexpected proposed registry origin');
   const approvedNames = new Set(names);
+  if (launcher && approvedNames.has('@gunesis-game/cf-infra-launcher')) throw new Error('Launcher package name is reserved for infrastructure');
   const destination = resolve(output);
   await mkdir(dirname(destination), { recursive: true });
   const temporary = await mkdtemp(join(dirname(destination), '.package-snapshot-'));
@@ -88,6 +89,13 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       // Use a flat metadata file, so package names never collide with tarball directories.
       // Encoded scoped-path behavior must be verified at the edge before deployment.
       await save(name, Buffer.from(JSON.stringify({ name, 'dist-tags': tags, versions, time })));
+    }
+    if (launcher) {
+      if (!/^\d+\.\d+\.\d+$/.test(launcher.version) || 'sha512-' + createHash('sha512').update(launcher.bytes).digest('base64') !== launcher.integrity) throw new Error('Invalid trusted launcher archive');
+      const name = '@gunesis-game/cf-infra-launcher';
+      const path = 'tarballs/' + name + '/' + launcher.version + '-' + createHash('sha256').update(launcher.bytes).digest('hex') + '.tgz';
+      await save(path, launcher.bytes);
+      await save('launcher.json', Buffer.from(JSON.stringify({ name, version: launcher.version, integrity: launcher.integrity, tarball: origin + '/' + path })));
     }
     const catalogue = [];
     for (const release of [...releases].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
