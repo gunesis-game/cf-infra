@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { realpath, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AppInstaller } from './app-installer.ts';
 import type { AppPacker } from './app-packer.ts';
@@ -26,7 +26,7 @@ export class Delivery {
   /** Identifies this repository's sources and contract version, and its settings. */
   readonly #buildId: string;
   readonly #libraries?: SupportingLibraries;
-  readonly #snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[]) => Promise<void>;
+  readonly #snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[], lockfiles: ReadonlyMap<string, string>) => Promise<void>;
 
   constructor(
     registry: Registry,
@@ -36,7 +36,7 @@ export class Delivery {
     site: SiteBuilder,
     platform: PagePlatform | undefined,
     buildId: string,
-    snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[]) => Promise<void>,
+    snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[], lockfiles: ReadonlyMap<string, string>) => Promise<void>,
     libraries?: SupportingLibraries,
   ) {
     this.#registry = registry;
@@ -103,7 +103,11 @@ export class Delivery {
       });
       if (!this.#libraries) throw new Error('Missing supporting library policy');
       const libraries = this.#libraries.select(apps.map(app => app.dependencyGraph), approved);
-      await this.#snapshot(approved, libraries);
+      const lockfiles = new Map(apps.map(app => {
+        if (!app.release || !app.lockfile) throw new Error('Missing pnpm lockfile');
+        return [app.release.name, app.lockfile] as const;
+      }));
+      await this.#snapshot(approved, libraries, lockfiles);
     }
     return [...outcomes, ...this.#centralApp(central), ...await this.#publish(apps, { input: failed.length === 0 ? input : '', central }, published, lost)];
   }
@@ -129,7 +133,8 @@ export class Delivery {
         if (compliant.wiring.relayed !== undefined) central.push(subject);
         const packed = this.#packer.pack(root, release, compliant);
         const dependencyGraph = this.#snapshot ? await this.#installer.dependencies(root) : undefined;
-        apps.push({ ...packed, dependencyGraph });
+        const lockfile = this.#snapshot ? await readFile(join(root, 'pnpm-lock.yaml'), 'utf8') : undefined;
+        apps.push({ ...packed, dependencyGraph, lockfile });
         return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
       });
     } catch (error) {

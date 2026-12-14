@@ -1,3 +1,4 @@
+import { PortableLockfile } from '../src/portable-lockfile.ts';
 import type { Release } from '../src/release.ts';
 import type { PackageRelease } from '../src/launcher/package-release.ts';
 import { createHash } from 'node:crypto';
@@ -11,7 +12,7 @@ const maxTotal = 100 * 1024 * 1024;
 const namePattern = /^@gunesis-game\/[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = []) {
+export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = [], lockfiles?: ReadonlyMap<string, string>) {
   const all = [...releases, ...libraries];
   const names = [...new Set(all.map(r => r.name))];
   if (new Set(all.map(r => r.name + '@' + r.version)).size !== all.length) throw new Error('Duplicate approved release');
@@ -88,7 +89,18 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       // Encoded scoped-path behavior must be verified at the edge before deployment.
       await save(name, Buffer.from(JSON.stringify({ name, 'dist-tags': tags, versions, time })));
     }
-    await save('catalogue.json', Buffer.from(JSON.stringify([...releases].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version)))));
+    const catalogue = [];
+    for (const release of [...releases].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
+      if (!lockfiles) { catalogue.push(release); continue; }
+      const source = lockfiles.get(release.name);
+      if (!source) throw new Error('Missing approved application lockfile');
+      const lock = Buffer.from(new PortableLockfile().convert(source, all));
+      const lockSha256 = createHash('sha256').update(lock).digest('hex');
+      const lockPath = 'locks/' + lockSha256 + '.yaml';
+      await save(lockPath, lock);
+      catalogue.push({ ...release, lockSha256, lockPath: '/' + lockPath });
+    }
+    await save('catalogue.json', Buffer.from(JSON.stringify(catalogue)));
     await save('_headers', Buffer.from('/tarballs/*\n  Cache-Control: private, max-age=31536000, immutable\n/@gunesis-game/*\n  Cache-Control: private, no-cache\n'));
     await rename(temporary, destination);
     return { files: count, bytes: total };

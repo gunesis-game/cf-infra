@@ -8,4 +8,5 @@ export interface PackedApp {
   readonly content: string;
   readonly release?: PackageRelease;
   readonly dependencyGraph?: unknown;
+  readonly lockfile?: string;
 }

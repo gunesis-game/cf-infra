@@ -38,3 +38,7 @@ The snapshot rejects direct, optional and peer dependencies on scoped names abse
 ## Supporting libraries
 
 The delivery dry run reads the existing pnpm installation's production dependency graph via `pnpm list --prod --depth Infinity --json`. `src/supporting-libraries.json` explicitly approves exact name/version/integrity triples; it starts empty, so no library is exposed by default. Only required approved versions are copied, and libraries are omitted from catalogue.json. Unapproved scoped dependencies fail the snapshot. This is a graph of the current platform's installed dependencies, not yet a portable lockfile or proof of optional dependencies on every platform. No live deployment is enabled.
+
+## Portable lockfiles
+
+The dry run retains the pnpm-generated lockfile from each already-installed app and relocates explicit approved scoped tarball resolutions to the static registry. The relocation accepts only the observed pnpm v9 inline resolution shape, checks approved integrity and rejects remaining GitHub registry URLs. Hash-addressed lockfiles are included in the bounded snapshot and referenced by catalogue.json. This is intentionally conservative: other lockfile shapes fail rather than silently rewriting arbitrary YAML. It is not a full lockfile validator; a native frozen install against the mirror, cross-platform optional dependency checks, and validation of the complete graph are still mandatory before activation. No live deployment is enabled.

@@ -56,10 +56,10 @@ const delivery = new Delivery(
   new SiteBuilder(new LauncherPacker(sources).pack({ page: `https://${host}`, port }), node, new PageSources(sources).read()),
   values['dry-run'] ? undefined : platform(),
   new BuildId(import.meta.dirname).compute() + hostKey,
-  values['dry-run'] ? async (releases, supporting) => {
+  values['dry-run'] ? async (releases, supporting, lockfiles) => {
     const directory = await mkdtemp(join(tmpdir(), 'cf-infra-registry-'));
     try {
-      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting);
+      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles);
       console.log('Validated registry snapshot: %d files, %d bytes', result.files, result.bytes);
     } finally {
       await rm(directory, { recursive: true, force: true });
