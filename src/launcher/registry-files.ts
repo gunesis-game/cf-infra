@@ -38,7 +38,20 @@ export class RegistryFiles {
     return bytes;
   }
 
-  async #get(path: string): Promise<Buffer> {
+  async launcher(): Promise<{ version: string; integrity: string; bytes: Buffer; hash: string }> {
+    const descriptor = JSON.parse((await this.#get('/launcher.json')).toString('utf8'));
+    const { name, version, integrity, tarball } = descriptor;
+    if (name !== '@gunesis-game/cf-infra-launcher' || typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version) ||
+        typeof integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity) || typeof tarball !== 'string') throw new Error('Invalid launcher descriptor');
+    const prefix = 'https://packages.gunesis.net/tarballs/@gunesis-game/cf-infra-launcher/' + version + '-';
+    if (!tarball.startsWith(prefix) || !/^[a-f0-9]{64}\.tgz$/.test(tarball.slice(prefix.length))) throw new Error('Invalid launcher archive URL');
+    const hash = tarball.slice(prefix.length, -4);
+    const bytes = await this.#get(tarball.slice('https://packages.gunesis.net'.length), 5 * 1024 * 1024);
+    if (createHash('sha256').update(bytes).digest('hex') !== hash || 'sha512-' + createHash('sha512').update(bytes).digest('base64') !== integrity) throw new Error('Launcher archive integrity mismatch');
+    return { version, integrity, bytes, hash };
+  }
+
+  async #get(path: string, limit = 1024 * 1024): Promise<Buffer> {
     const response = await this.#fetch('https://packages.gunesis.net' + path, {
       headers: { authorization: 'Bearer ' + await this.#signIn.token() },
       redirect: 'error', signal: AbortSignal.timeout(60_000),
@@ -48,7 +61,7 @@ export class RegistryFiles {
     let size = 0;
     for await (const part of response.body) {
       size += part.length;
-      if (size > 1024 * 1024) throw new Error('Registry file exceeds size limit');
+      if (size > limit) throw new Error('Registry file exceeds size limit');
       parts.push(part);
     }
     return Buffer.concat(parts);
