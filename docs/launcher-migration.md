@@ -54,3 +54,7 @@ The build-time Settings.registry switch selects the registry-backed installer in
 ## Native launcher package entry
 
 The launcher directory has a private package manifest and a native TypeScript process entry. Direct execution of main.ts uses an explicit absolute CF_INFRA_HOME, fixed production page settings, the registry installer, and no legacy Node/self-update operation. The legacy packed entry retains its original behaviour. The package is not published or yet included in the snapshot: it needs a trusted infrastructure release policy, native pack verification and bootstrap installation. Node 26 must be tested with native TypeScript inside node_modules (including its experimental type-stripping restrictions) before selecting this path.
+
+## Native TypeScript in installed packages
+
+Node 26 does not automatically strip TypeScript inside node_modules. The packaged launcher uses a small synchronous Node module load hook with the built-in stripTypeScriptTypes API, leaving module resolution to Node. The trusted bin.mjs and isolated run-app.mjs import this hook before their TypeScript entry. No compiler, bundler or dependency is introduced. The legacy packed path does not use the hook. A subprocess test exercises a real node_modules fixture. Production permission-boundary and native pnpm installation tests are still required before activation.

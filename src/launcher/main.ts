@@ -30,7 +30,7 @@ import { Starter } from './starter.ts';
 
 const file = resolve(process.argv[1]);
 const options = process.argv.slice(2);
-const packaged = file === resolve(import.meta.dirname, 'main.ts');
+const packaged = file === resolve(import.meta.dirname, 'bin.mjs');
 const optionsHome = process.env.CF_INFRA_HOME;
 if (packaged && (!optionsHome || !isAbsolute(optionsHome))) throw new Error('CF_INFRA_HOME must be an absolute directory for the packaged launcher');
 const home = new HomeFolder(packaged ? optionsHome! : dirname(file));
@@ -70,7 +70,7 @@ if (options.includes('--stop')) {
   const files = new PageFiles(page, signIn);
   const key = new ComputerKey(home);
   const connection = new RelayConnection(new RelayLinks(page, signIn), (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, packaged ? 'run-app.ts' : 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, packaged ? 'run-app.mjs' : 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
   const receiver = new RelayReceiver(connection, runner, files);
   const folders = new AppFolders(home);
   const apps = registrySignIn === undefined ? new AppInstaller(home, files, folders) : new RegistryAppInstaller(

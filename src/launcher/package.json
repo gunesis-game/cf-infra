@@ -10,9 +10,10 @@
   "packageManager": "pnpm@12.29.0",
   "files": [
     "*.ts",
+    "*.mjs",
     "app/**/*.ts"
   ],
   "bin": {
-    "cf-infra-launcher": "main.ts"
+    "cf-infra-launcher": "bin.mjs"
   }
 }
