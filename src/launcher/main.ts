@@ -89,6 +89,7 @@ if (options.includes('--stop')) {
     },
     () => {
       runner.stop();
+      relay.close();
       end();
       process.exit();
     },

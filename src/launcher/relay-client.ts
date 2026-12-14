@@ -65,6 +65,11 @@ export class RelayClient {
     if (this.#host !== undefined) void this.#stay(this.#host);
   }
 
+  /** Before the launcher ends. The relay may not notice otherwise, and then others wait for a host that is gone. */
+  close(): void {
+    this.#connection?.close();
+  }
+
   /** Stays connected as long as this computer is the host. */
   async #stay(host: { readonly answer: RelayAnswerer }): Promise<void> {
     while (this.#host === host) {
