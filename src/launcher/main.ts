@@ -1,7 +1,7 @@
 /** Entry point of the launcher. It only creates the classes and connects them. */
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { AppFolders } from './app-folders.ts';
 import { AppInstaller } from './app-installer.ts';
@@ -30,7 +30,10 @@ import { Starter } from './starter.ts';
 
 const file = resolve(process.argv[1]);
 const options = process.argv.slice(2);
-const home = new HomeFolder(dirname(file));
+const packaged = file === resolve(import.meta.dirname, 'main.ts');
+const optionsHome = process.env.CF_INFRA_HOME;
+if (packaged && (!optionsHome || !isAbsolute(optionsHome))) throw new Error('CF_INFRA_HOME must be an absolute directory for the packaged launcher');
+const home = new HomeFolder(packaged ? optionsHome! : dirname(file));
 const commands = new LauncherCommands(home);
 
 if (options.includes('--stop')) {
@@ -41,8 +44,8 @@ if (options.includes('--stop')) {
   process.exitCode = failed ? 1 : 0;
 } else {
   // The packed launcher has its modules in one folder, with this file at code/launcher/.
-  const codeDir = resolve(import.meta.dirname, '../..');
-  const { page, port, registry }: Settings = JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
+  const codeDir = packaged ? import.meta.dirname : resolve(import.meta.dirname, '../..');
+  const { page, port, registry }: Settings = packaged ? { page: 'https://apps.gunesis.net', port: 4100, registry: true } : JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
   const log = new LogFile(home.in('logs', 'launcher.log'));
   const tell = (text: string, failed = false): Promise<void> => {
     log.line(text.replace(/key=\S+/, 'key=…'));
@@ -67,7 +70,7 @@ if (options.includes('--stop')) {
   const files = new PageFiles(page, signIn);
   const key = new ComputerKey(home);
   const connection = new RelayConnection(new RelayLinks(page, signIn), (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, packaged ? 'run-app.ts' : 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
   const receiver = new RelayReceiver(connection, runner, files);
   const folders = new AppFolders(home);
   const apps = registrySignIn === undefined ? new AppInstaller(home, files, folders) : new RegistryAppInstaller(
@@ -80,11 +83,11 @@ if (options.includes('--stop')) {
     signIn,
     files,
     apps,
-    new NodeInstaller(home),
+    packaged ? undefined : new NodeInstaller(home),
     runner,
     receiver,
     key,
-    options.includes('--restarted') ? undefined : (program) => {
+    packaged || options.includes('--restarted') ? undefined : (program) => {
       end();
       spawn(program, ['--disable-sigusr1', file, '--background', '--restarted'], {
         detached: true,
@@ -115,7 +118,7 @@ if (options.includes('--stop')) {
     // Only one program can have the port, so only one launcher runs.
     await server.listen(launcher);
     await commands.receive(command);
-    home.keepOnly('launcher', [basename(codeDir)]);
+    if (!packaged) home.keepOnly('launcher', [basename(codeDir)]);
     launcher.update();
     setInterval(() => launcher.update(), 24 * 60 * 60 * 1000);
     if (before === undefined) {

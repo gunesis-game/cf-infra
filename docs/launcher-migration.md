@@ -50,3 +50,7 @@ The authenticated RegistryFiles reader validates catalogue records and fetches o
 ## Launcher wiring
 
 The build-time Settings.registry switch selects the registry-backed installer in main.ts, with the existing local server and browser cookie checks protecting the registry OAuth start and callback. It uses a private standalone pnpm executable and reuses unchanged installations within the running launcher. Normal delivery does not set this switch. No live Access or deployment changes are enabled. Persistent installation reuse, safe retirement cleanup, full lockfile validation, and pnpm-managed launcher/runtime updates still need work; the legacy self-updater remains in this intermediate build.
+
+## Native launcher package entry
+
+The launcher directory has a private package manifest and a native TypeScript process entry. Direct execution of main.ts uses an explicit absolute CF_INFRA_HOME, fixed production page settings, the registry installer, and no legacy Node/self-update operation. The legacy packed entry retains its original behaviour. The package is not published or yet included in the snapshot: it needs a trusted infrastructure release policy, native pack verification and bootstrap installation. Node 26 must be tested with native TypeScript inside node_modules (including its experimental type-stripping restrictions) before selecting this path.

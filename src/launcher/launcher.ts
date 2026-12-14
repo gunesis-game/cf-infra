@@ -20,7 +20,7 @@ export class Launcher implements LauncherActions {
   readonly #signIn: SignIn;
   readonly #files: PageFiles;
   readonly #apps: Pick<AppInstaller, 'install' | 'clean'>;
-  readonly #node: NodeInstaller;
+  readonly #node: NodeInstaller | undefined;
   readonly #runner: AppRunner;
   readonly #receiver: RelayReceiver;
   readonly #key: ComputerKey;
@@ -37,7 +37,7 @@ export class Launcher implements LauncherActions {
     signIn: SignIn,
     files: PageFiles,
     apps: Pick<AppInstaller, 'install' | 'clean'>,
-    node: NodeInstaller,
+    node: NodeInstaller | undefined,
     runner: AppRunner,
     receiver: RelayReceiver,
     key: ComputerKey,
@@ -106,7 +106,7 @@ export class Launcher implements LauncherActions {
     const apps = list.apps.filter(({ computer }) => computer === undefined || computer === this.computer);
     if (this.processes.size === 0) {
       this.#apps.clean(apps);
-      if (program === undefined && problems.length === 0) this.#node.clean(list.node);
+      if (program === undefined && problems.length === 0) this.#node?.clean(list.node);
     }
     for (const app of apps) {
       try {
@@ -124,6 +124,7 @@ export class Launcher implements LauncherActions {
 
   /** Returns the Node.js to start the new launcher with, or undefined if nothing changed. */
   async #updateItself({ node, launcher }: AppList): Promise<string | undefined> {
+    if (!this.#node) return undefined;
     const current = createHash('sha256').update(readFileSync(this.#home.in(this.#file))).digest('hex') === launcher.sha256;
     const program = await this.#node.install(node);
     if (current && process.versions.node === node.version) return undefined;
