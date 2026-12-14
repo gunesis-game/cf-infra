@@ -1,6 +1,6 @@
 /** Entry point of the launcher. It only creates the classes and connects them. */
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { AppFolders } from './app-folders.ts';
@@ -30,7 +30,7 @@ import { Starter } from './starter.ts';
 
 const file = resolve(process.argv[1]);
 const options = process.argv.slice(2);
-const packaged = file === resolve(import.meta.dirname, 'bin.mjs');
+const packaged = realpathSync(file) === resolve(import.meta.dirname, 'bin.mjs');
 const optionsHome = process.env.CF_INFRA_HOME;
 if (packaged && (!optionsHome || !isAbsolute(optionsHome))) throw new Error('CF_INFRA_HOME must be an absolute directory for the packaged launcher');
 const home = new HomeFolder(packaged ? optionsHome! : dirname(file));

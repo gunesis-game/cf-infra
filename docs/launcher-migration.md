@@ -62,3 +62,7 @@ Node 26 does not automatically strip TypeScript inside node_modules. The package
 ## Trusted launcher archive
 
 Delivery packs the local private launcher package using native pnpm pack with lifecycle scripts disabled and no Cloudflare or GitHub credentials in the child environment. The bounded snapshot includes its content-addressed tarball and a separate launcher.json descriptor, not an application catalogue entry. The upstream package name is reserved. This avoids publishing to GitHub Packages and avoids assigning different bytes to the same immutable archive URL. Bootstrap must obtain the authenticated descriptor and verify the archive before native installation; no live distribution is enabled. The Windows loader test now passes a file URL to Node --import instead of a drive-letter path.
+
+## Native archive integration test
+
+The existing launcher test suite now packs the real trusted package, installs its local archive offline in a temporary project with scripts disabled, verifies its installed version, and executes its installed entry with an isolated CF_INFRA_HOME and --stop. The pnpm entry is obtained from the enclosing pnpm invocation rather than relying on shell command shims on Windows. This test does not start the HTTP listener, execute application code, or contact Cloudflare. The package entry checks the real executable path to handle pnpm symlinks.
