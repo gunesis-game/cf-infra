@@ -19,8 +19,9 @@ export class Launcher implements LauncherActions {
   readonly #folders: AppFolders;
   readonly #runner: AppRunner;
   readonly #answerer: QuestionAnswerer;
-  /** Absent if the launcher was just restarted, so that it can never do that without end. */
-  readonly #restart: ((folder: string) => void) | undefined;
+  readonly #restart: (folder: string) => void;
+  /** Whether the launcher was restarted already. Then only the user can do it again, so that it never goes on without end. */
+  readonly #restarted: boolean;
   readonly #stop: () => void;
   readonly #log: LogFile;
   /** The package that this launcher is, and the name of the project that it runs from. */
@@ -28,6 +29,8 @@ export class Launcher implements LauncherActions {
   readonly #own: string;
   #updating: Promise<void> | undefined;
   #again = false;
+  /** The folder of a newer launcher or Node.js, which is installed but does not run yet. */
+  #newer: string | undefined;
   /** pnpm first waits for every other pnpm of the user, so nobody waits for this except the next update. */
   #cleaning: Promise<void> | undefined;
 
@@ -38,7 +41,8 @@ export class Launcher implements LauncherActions {
     folders: AppFolders,
     runner: AppRunner,
     answerer: QuestionAnswerer,
-    restart: ((folder: string) => void) | undefined,
+    restart: (folder: string) => void,
+    restarted: boolean,
     stop: () => void,
     log: LogFile,
     itself: { readonly name: string; readonly version: string },
@@ -51,6 +55,7 @@ export class Launcher implements LauncherActions {
     this.#runner = runner;
     this.#answerer = answerer;
     this.#restart = restart;
+    this.#restarted = restarted;
     this.#stop = stop;
     this.#log = log;
     this.#itself = itself;
@@ -59,6 +64,10 @@ export class Launcher implements LauncherActions {
 
   get busy(): boolean {
     return this.#updating !== undefined;
+  }
+
+  get outdated(): boolean {
+    return this.#newer !== undefined;
   }
 
   get processes(): ReadonlyMap<string, AppProcess> {
@@ -83,6 +92,10 @@ export class Launcher implements LauncherActions {
       });
   }
 
+  restart(): void {
+    if (this.#newer !== undefined) this.#restart(this.#newer);
+  }
+
   stop(): void {
     this.#stop();
   }
@@ -94,8 +107,9 @@ export class Launcher implements LauncherActions {
     const name = await this.#installer.install(list.project);
     const folder = this.#installer.folder(name);
     const first = this.processes.size === 0;
-    // Only before any app runs, because it ends what the user is doing. Otherwise the next start uses it.
-    if (first && this.#restart !== undefined && this.#outdated(list)) return this.#restart(folder);
+    this.#newer = this.#differs(list) ? folder : undefined;
+    // Only before any app runs, because it ends what the user is doing. Otherwise the page has a button for it.
+    if (first && !this.#restarted) this.restart();
     for (const app of list.apps) {
       this.#runner.run({ ...app, folder, entry: join(folder, 'node_modules', app.package, app.entry), folders: this.#folders.of(app) });
     }
@@ -106,7 +120,7 @@ export class Launcher implements LauncherActions {
   }
 
   /** Whether the project has another launcher or another Node.js than the ones that run now. */
-  #outdated({ project }: AppList): boolean {
+  #differs({ project }: AppList): boolean {
     const { dependencies } = JSON.parse(project['package.json']);
     const node = dependencies.node ?? `runtime:${process.versions.node}`;
     return dependencies[this.#itself.name] !== this.#itself.version || node !== `runtime:${process.versions.node}`;

@@ -71,7 +71,7 @@ test('refuses other websites, other browsers and other host names', async (t) =>
   for (const path of ['/', '/open?app=demo', '/sign-in', '/signed-in?code=a&state=b', '/enter?key=wrong', '/enter']) {
     assert.equal(await status(stranger, computer.local(path), own), 403, path);
   }
-  for (const path of ['/update', '/stop']) assert.equal(await status(stranger, computer.local(path), { method: 'POST', ...own }), 403, path);
+  for (const path of ['/update', '/restart', '/stop']) assert.equal(await status(stranger, computer.local(path), { method: 'POST', ...own }), 403, path);
   // The cookie of one app does not open another.
   assert.equal(await status(stranger, computer.url('/notes/', 'other'), { headers: { ...own.headers, cookie } }), 403);
   // Another site makes the request, with the cookie.
@@ -302,6 +302,27 @@ test('updates itself at the start, and then goes on', async (t) => {
   assert.match(await computer.settled(), /open\?app=demo/);
   assert.equal(log().match(/open this address/g)?.length, 1);
   assert.match(await computer.open(), /open\?app=demo/);
+});
+
+test('tells the user about a new launcher, and restarts when the user wants that', async (t) => {
+  const computer = await Computer.start(t);
+  const app = await computer.app(source('return new Response("fine");'));
+  await computer.publish([app]);
+  const ready = /new version of the launcher is ready/;
+  assert.doesNotMatch(await computer.open(), ready);
+  await computer.enter();
+  assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'fine');
+  // Twice, because a launcher that was restarted can do it again.
+  for (const newer of [1, 2]) {
+    await computer.publish([app], await Computer.pack(computer.page, computer.port, { newer }));
+    assert.match(await computer.update(), ready);
+    const { text } = await computer.browser.send(computer.local('/restart'), { method: 'POST', ...own });
+    assert.match(text, /starts again/);
+    await wait(3000);
+    assert.doesNotMatch(await computer.settled(), ready);
+    // The browser is still known.
+    assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'fine');
+  }
 });
 
 test('runs once, and says why it cannot start', async (t) => {

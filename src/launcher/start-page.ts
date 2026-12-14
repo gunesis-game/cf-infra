@@ -5,11 +5,12 @@ import type { Program } from './program.ts';
 /** The launcher's own page, which lists the apps. */
 export class StartPage {
   show(state: LauncherState): string {
-    const { email, busy, apps, problems, programs } = state;
+    const { email, busy, outdated, apps, problems, programs } = state;
     return this.#html(busy ? '<meta http-equiv="refresh" content="1">' : '', [
       ...(busy ? ['<p>Getting the apps…</p>'] : []),
       ...(apps.length > 0 ? [`<ul>${apps.map((app) => this.#app(app)).join('')}</ul>`] : busy || problems.length > 0 ? [] : ['<p>There are no apps yet.</p>']),
       ...problems.map((problem) => `<p class="problem">${this.#text(problem)}</p>`),
+      ...(outdated && !busy ? ['<form method="post" action="/restart"><p>A new version of the launcher is ready. A restart stops the apps for a moment. <button>Restart</button></p></form>'] : []),
       // Not while the page loads itself again, because that empties the form.
       ...(busy ? [] : [this.#programs(programs, apps)]),
       `<footer><p>Signed in as ${this.#text(email)}</p>`,
@@ -25,6 +26,11 @@ export class StartPage {
 <pre>Authorization: Bearer ${this.#text(key)}</pre>
 <p>Keep the header secret. It is not shown again, but you can make a new one.</p>
 <p><a href="/">All apps</a></p>`);
+  }
+
+  /** Goes to the apps when the new launcher has had time to start. */
+  restarting(): string {
+    return this.#html('<meta http-equiv="refresh" content="3; url=/">', '<p>The launcher starts again…</p>\n<p><a href="/">All apps</a></p>');
   }
 
   /** A message, with a link if there is something to do. */

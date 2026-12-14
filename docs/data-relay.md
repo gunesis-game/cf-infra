@@ -1,6 +1,6 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, built, and online without apps.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. Delivery accepts apps that keep data and apps that answer for them, but nobody has published any app yet. So with the real Cloudflare, no question has gone through the relay, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, built, and online.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. Delivery accepts apps that keep data and apps that answer for them, but nobody has published one of those yet. So with the real Cloudflare, no question has gone through the relay, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -15,8 +15,8 @@ When Ann adds an order:
 1. Ann's browser sends the request to the launcher on her own computer.
 2. The launcher passes it to the app with Ann's identity. The app decides whether she may do this, and calls `orders.handle(context)`.
 3. The launcher sends that request to the relay.
-4. The relay adds who sent it, and passes it to [the computer where an app runs that answers](#who-answers).
-5. The launcher there gives it to that app, with Ann's identity. That app decides for itself in the same way, and answers. The answer goes back the same way.
+4. The relay adds who sent it, and passes it to the computer where the [hub](#who-answers) runs, which is the app that answers.
+5. The launcher there gives it to the hub, with Ann's identity. The hub decides for itself in the same way, and answers. The answer goes back the same way.
 
 If that computer is not connected, the relay says so at once and `handle` answers `503`. That is accepted: apps do not keep data while it is off.
 
@@ -78,7 +78,7 @@ Ann keeps the script, and runs it again whenever she wants to start the apps. An
 - The contract sets the major version, in `engines` of the contract package.
 - This repository pins the exact release, in `deliver.ts`. It must be an LTS release.
 - It is a dependency of the project that pnpm installs, with the hash for each system in the lockfile.
-- If the launcher finds another Node.js, or a new launcher, before any app runs, it restarts itself at once. Otherwise the next start uses it. Node 26 had five security releases between June and December 2026, so a pinned version must not be left to age.
+- If the launcher finds another Node.js, or a new launcher, before any app runs, it restarts itself at once. Otherwise its page says that a new version is ready, with a button to restart, and the next start uses it too. Node 26 had five security releases between June and December 2026, so a pinned version must not be left to age.
 
 ## Signing in
 
@@ -180,6 +180,8 @@ a launcher ◄──WebSocket──► cf-infra (checks the sign-in) ◄──�
 
 ### Who answers
 
+Questions go over the **Hub channel**. Its only rule is that one can answer on it at a time, for everyone. Who does is the **hub**, only while it runs and answers, so nothing in the list says which app it is. The channel does not know what the questions are about, or what an app does with them. The relay is not the hub: it only passes on what goes there.
+
 An app answers questions if its author built it with the contract's interface for that. Nothing else decides it: no setting, no list, no key, and no choice of cf-infra.
 
 1. The app is in the list like any other, on every computer. Delivery and the launcher do not treat it differently.
@@ -197,20 +199,20 @@ Access must protect the **host name** instead of the Worker, because Access on a
 
 ## State and hydration
 
-A **central app** is one that [answers questions](#who-answers): it saves state and returns it. cf-infra knows nothing more about it. How it saves is up to the author of its package.
+An app can save state and return it, by answering on the [Hub channel](#who-answers). That is what its author made it for, and nothing that the channel knows. How it saves is up to the author too.
 
 State and hydration are the two ways to reach it, and both are requests that the relay carries:
 
-| | What goes to the central app | What comes back |
+| | What goes to the hub | What comes back |
 | --- | --- | --- |
 | **State** (`Stateful`) | The request that the app handed over | The answer, as it is |
 | **Hydration** (`Hydration`) | A `GET` for everything that the user may see | The items, for the code of the app |
 
-With each request goes who the user is, and which app and interface it is for. The launcher there gives it to the central app.
+With each request goes who the user is, and which app and interface it is for. The launcher there gives it to the hub.
 
-**The central app is an app like any other.** It comes from GitHub Packages, passes the same checks, starts, updates and shows its pages like the rest, and decides for itself what a user may do.
+**The hub is an app like any other.** It comes from GitHub Packages, passes the same checks, starts, updates and shows its pages like the rest, and decides for itself what a user may do.
 
-- **One gets the questions at a time**, the one that runs. The list can have more than one, and a user decides which one to open. If none runs, the apps that keep data get `503`.
+- **There is one hub at a time.** The list can have more than one app that can be it, and a user decides which one to open. If none runs, the apps that keep data get `503`.
 - **The data belongs to the computer where it runs.** On another computer the same app has other folders, so it starts with what is there, which can be nothing. cf-infra does not move data.
 - The launcher remembers for each request which app and interface it is for, and `describe` tells that. It answers only for the request that the launcher made, so an app cannot imitate one.
 - The launcher takes the description of the items from the list on the page, never from a message, and the user from the relay. If a user has another version of the app than that list, it gets the list again, at most once a minute.
@@ -289,7 +291,7 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 
 - **Authors are trusted more than before.** Their code runs on users' computers, where a malicious app that gets around Node's permissions can do what the user can. The contract's `check` does not look for malicious code.
 - **The app that answers sees the data of every app**, and it is written by an author. Anyone who can publish a package of the organisation can publish one, and [anyone who can sign in can run it](#who-answers).
-- **Everything is on one computer.** While the computer that answers is off or asleep, or nobody opened the app there, no app can read or save data. What happens when it is lost is up to the central app.
+- **Everything is on one computer.** While the computer that answers is off or asleep, or nobody opened the app there, no app can read or save data. What happens when it is lost is up to the hub.
 - **Users have to install something**, with a script that Windows does not trust by itself.
 - **Support.** Firewalls, antivirus programs and company rules can stop the launcher on a computer that we cannot see.
 
@@ -298,7 +300,7 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 Made on 2026-12-13:
 
 1. **Apps run in Node.js on each user's computer**, downloaded from our own page. Phones and tablets are not supported.
-2. **Authorization belongs to each app.** cf-infra only authenticates, and gives every app the identity. Each decides for itself what that user may do: one before it hands a request over, and the central app when it gets one. Neither has to know the rules of the other. A rule of an app can depend on saved data, because it can get the item through `Hydration` first. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. Nobody can pretend to be someone else, because the user comes from the sign-in.
+2. **Authorization belongs to each app.** cf-infra only authenticates, and gives every app the identity. Each decides for itself what that user may do: one before it hands a request over, and the hub when it gets one. Neither has to know the rules of the other. A rule of an app can depend on saved data, because it can get the item through `Hydration` first. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. Nobody can pretend to be someone else, because the user comes from the sign-in.
 3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. An app may also use the folders that it asked for.
 4. **cf-infra does not keep data.** It provides the infrastructure, such as the relay, which carries questions and answers.
 5. **The relay may keep the count of the day**, and nothing else, so that its use has a strict limit.
@@ -328,9 +330,9 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 5. Build the relay, and let a launcher answer its questions. Done on 2026-12-13, in code and tests: two launchers on one computer share data through our Worker and relay, with Cloudflare imitated.
 6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare, and online since the same day. One computer stayed connected then, to [measure](#measured) that the relay hibernates.
 7. Let delivery accept apps that keep data. Approved by the owner and done on 2026-12-13.
-8. Move to contract 0.7.1: the central app is treated like any other, and `Hydration` brings saved data back. Done on 2026-12-13, in code and tests.
+8. Move to contract 0.7.1: the hub is treated like any other, and `Hydration` brings saved data back. Done on 2026-12-13, in code and tests.
 9. Let only a running app say that it answers questions, without keys of computers or a setting. Done on 2026-12-14, tested, and online since the same day.
-10. Try a central app and the first app that keeps data with the real relay, also from a second computer. Nobody has published one yet.
+10. Try a hub and the first app that keeps data with the real relay, also from a second computer. Nobody has published one yet.
 11. Move to contract 0.7.2, whose text says the same about who answers. Done on 2026-12-14, tested, and online since the same day.
 12. Let [programs use an app](#programs-that-use-an-app) with a key. Done on 2026-12-14, in code and tests. Not yet tried with the first published app, `agent-nav-mcp`, which is for such programs.
 

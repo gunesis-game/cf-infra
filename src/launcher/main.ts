@@ -72,7 +72,9 @@ if (options.includes('--stop')) {
     new AppFolders(home),
     runner,
     answerer,
-    options.includes('--restarted') ? undefined : (folder) => {
+    (folder) => {
+      runner.stop();
+      relay.close();
       end();
       const node = join(folder, 'node_modules/.bin', process.platform === 'win32' ? 'node.exe' : 'node');
       const start = join(folder, 'node_modules', itself.name, 'launcher/start.mjs');
@@ -85,6 +87,7 @@ if (options.includes('--stop')) {
       }).unref();
       process.exit();
     },
+    options.includes('--restarted'),
     () => {
       runner.stop();
       relay.close();

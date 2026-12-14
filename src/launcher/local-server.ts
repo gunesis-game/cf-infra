@@ -109,6 +109,9 @@ export class LocalServer {
       case 'POST /update':
         actions.update();
         return this.#redirect(response, '/');
+      case 'POST /restart':
+        response.on('close', () => actions.restart());
+        return this.#html(response, 200, this.#page.restarting());
       case 'POST /stop':
         response.on('close', () => actions.stop());
         return this.#message(response, 200, 'The apps are stopped. Run the script to start them again.');
@@ -116,11 +119,11 @@ export class LocalServer {
     }
   }
 
-  async #start(response: ServerResponse, { busy, problems, processes }: LauncherActions): Promise<void> {
+  async #start(response: ServerResponse, { busy, outdated, problems, processes }: LauncherActions): Promise<void> {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
     const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);
-    this.#html(response, 200, this.#page.show({ email: identity.email, busy, apps, problems, programs: this.#programs.list() }));
+    this.#html(response, 200, this.#page.show({ email: identity.email, busy, outdated, apps, problems, programs: this.#programs.list() }));
   }
 
   async #addProgram(request: IncomingMessage, response: ServerResponse, { processes }: LauncherActions): Promise<void> {
