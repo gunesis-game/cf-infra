@@ -5,12 +5,12 @@ import type { AppWiring } from './app-wiring.ts';
 import { CollectedAnswer } from './collected-answer.ts';
 import type { ListedApp } from './listed-app.ts';
 import type { PageFiles } from './page-files.ts';
-import type { RelayConnection } from './relay-connection.ts';
-import type { StateAnswer } from './state-answer.ts';
+import type { RelayAnswerer } from './relay-answerer.ts';
+import type { RelayClient } from './relay-client.ts';
 
 /** Takes the requests that the relay sends to an app on this computer. Does nothing as long as no app here takes any. */
 export class RelayReceiver {
-  readonly #connection: RelayConnection;
+  readonly #relay: RelayClient;
   readonly #runner: AppRunner;
   readonly #files: PageFiles;
   /** A little less than the relay accepts, because the headers come on top. */
@@ -21,8 +21,8 @@ export class RelayReceiver {
   #asked = -Infinity;
   #asking: Promise<void> | undefined;
 
-  constructor(connection: RelayConnection, runner: AppRunner, files: PageFiles) {
-    this.#connection = connection;
+  constructor(relay: RelayClient, runner: AppRunner, files: PageFiles) {
+    this.#relay = relay;
     this.#runner = runner;
     this.#files = files;
   }
@@ -30,15 +30,14 @@ export class RelayReceiver {
   /** Takes all apps on the page, and stays connected to the relay as the host only while one that runs here takes its requests. */
   update(apps: readonly ListedApp[]): void {
     this.#apps = apps;
-    if (this.#receiver === undefined) this.#connection.release();
-    else this.#connection.hold();
+    this.#relay.serve(this.#receiver && this.#answer);
   }
 
   get #receiver(): AppProcess | undefined {
     return this.#runner.processes.values().find(({ app }) => app.wiring.relayed !== undefined);
   }
 
-  async answer(question: HostQuestion, body: Uint8Array): Promise<StateAnswer> {
+  readonly #answer: RelayAnswerer = async (question, body) => {
     const { app, name, method, url, headers, identity } = question;
     const fields = await this.#fields(question);
     if (fields === undefined) throw new Error(`the list has no data "${name}" of ${app}`);
@@ -50,7 +49,7 @@ export class RelayReceiver {
     const answer = collected.answer();
     if (answer === undefined) throw new Error('its answer is not complete, or too large');
     return answer;
-  }
+  };
 
   /** From the list and never from the request, so that nobody can make the app accept something else. */
   async #fields({ app, version, name }: HostQuestion): Promise<AppWiring['stateful'][number]['fields'] | undefined> {

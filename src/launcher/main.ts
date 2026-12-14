@@ -16,8 +16,7 @@ import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { PageFiles } from './page-files.ts';
-import { RelayConnection } from './relay-connection.ts';
-import { RelayLinks } from './relay-links.ts';
+import { RelayClient } from './relay-client.ts';
 import { RelayReceiver } from './relay-receiver.ts';
 import type { Settings } from './settings.ts';
 import { SignIn } from './sign-in.ts';
@@ -62,9 +61,11 @@ if (options.includes('--stop')) {
   const server = new LocalServer(port, keys, signIn, new StartPage(), log);
   const files = new PageFiles(page, signIn);
   const key = new ComputerKey(home);
-  const connection = new RelayConnection(new RelayLinks(page, signIn), (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
-  const receiver = new RelayReceiver(connection, runner, files);
+  // Only the WebSocket of Node.js takes headers.
+  const socket = (token: string): WebSocket => new WebSocket(`${page.replace(/^http/, 'ws')}/relay`, { headers: { authorization: `Bearer ${token}` } } as unknown as string[]);
+  const relay = new RelayClient(socket, signIn, key, log);
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, after));
+  const receiver = new RelayReceiver(relay, runner, files);
   const launcher = new Launcher(
     signIn,
     files,
@@ -88,7 +89,6 @@ if (options.includes('--stop')) {
     },
     () => {
       runner.stop();
-      connection.close();
       end();
       process.exit();
     },
