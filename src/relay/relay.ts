@@ -7,14 +7,13 @@ import type { RelayState } from './relay-state.ts';
 import type { SocketPair } from './socket-pair.ts';
 
 /**
- * Passes questions and answers between computers. All connections are alike: each says which computer it is from, can
- * ask, and can answer. Questions go to the one computer that was chosen for them, and answers to the connection that asked.
+ * Passes questions and answers between computers. All connections are alike. Questions go to the computer where an app
+ * runs that answers them, which says so itself, and answers go to the connection that asked.
  * Keeps nothing but the connections themselves and the count of the day, because Cloudflare removes the relay from
  * memory while nobody sends.
  */
 export class Relay {
   readonly #state: RelayState;
-  readonly #computer: string;
   readonly #open: () => SocketPair;
   readonly #count: DailyCount;
   readonly #frames = new RelayFrames();
@@ -25,13 +24,14 @@ export class Relay {
   readonly #ageLimit = 60 * 60 * 1000;
   /** Per connection, so also per hour. Answers do not count. */
   readonly #countLimit = 2000;
+  /** A computer says every minute that an app there answers. After this time without that, it has gone. */
+  readonly #answeringLimit = 150_000;
   /** Per user. Enough for two computers that are renewing their connection. */
   readonly #connectionLimit = 5;
 
-  /** Takes the public key of the computer that gets the questions, what makes a connection, and what limits the use. */
-  constructor(state: RelayState, computer: string, open: () => SocketPair, count: DailyCount) {
+  /** Takes what makes a connection, and what limits the use. */
+  constructor(state: RelayState, open: () => SocketPair, count: DailyCount) {
     this.#state = state;
-    this.#computer = computer;
     this.#open = open;
     this.#count = count;
   }
@@ -44,10 +44,8 @@ export class Relay {
     const others = this.#find((member) => member.identity.user === identity.user);
     for (const old of others.slice(this.#connectionLimit - 1)) old.close(closeCodes.old, 'too many connections');
     const { socket, response } = this.#open();
-    const nonce = crypto.randomUUID();
     this.#state.acceptWebSocket(socket);
-    this.#remember(socket, { id: crypto.randomUUID(), since: Date.now(), identity, count: 0, nonce });
-    socket.send(JSON.stringify({ prove: nonce }));
+    this.#remember(socket, { id: crypto.randomUUID(), since: Date.now(), identity, count: 0 });
     return response;
   }
 
@@ -63,18 +61,14 @@ export class Relay {
       if (member.count >= this.#countLimit) return socket.close(closeCodes.tooMany, 'too many messages');
       this.#remember(socket, { ...member, count: member.count + 1 });
     }
-    // Not answered by Cloudflare itself, which it could do, because the count would miss that.
-    if (message === 'ping') return socket.send('pong');
-    if (typeof message === 'string') return this.#identify(socket, message);
+    if (typeof message === 'string') return this.#offer(socket, message);
     if (frame === undefined || !Number.isSafeInteger(frame.head.id) || message.byteLength > this.#sizeLimit) return socket.close(closeCodes.wrong, 'not a question or an answer');
     const { id, to, status } = frame.head;
     // Only who got the question knows this address, so nobody else can answer it. The one who asked can have gone already.
     if (status !== undefined) return void this.#send(this.#find((other) => other.id === to)[0], new Uint8Array(message));
     // The relay's own values come last, so that a message cannot replace them.
     const question = this.#frames.encode({ ...frame.head, from: member.id, identity: member.identity }, frame.body);
-    // The newest connection of that computer, because an older one can be dead without anyone knowing.
-    const [target] = this.#find(({ computer }) => computer === this.#computer);
-    if (!this.#send(target, question)) this.#send(socket, this.#frames.encode({ id, status: 503, headers: [] }));
+    if (!this.#send(this.#answering(), question)) this.#send(socket, this.#frames.encode({ id, status: 503, headers: [] }));
   }
 
   webSocketClose(socket: RelaySocket): void {
@@ -97,27 +91,19 @@ export class Relay {
     return new Response(null, { status: 429 });
   }
 
-  /** The first message of every computer says which one it is. */
-  async #identify(socket: RelaySocket, message: string): Promise<void> {
-    const { nonce, ...member } = this.#member(socket);
-    // Every text is good for one proof.
-    this.#remember(socket, member);
-    const computer = nonce === undefined ? undefined : await this.#proved(nonce, message);
-    if (computer === undefined) return socket.close(closeCodes.wrong, 'not a proof');
-    // The connection can have sent something else during the check.
-    this.#remember(socket, { ...this.#member(socket), computer });
-    this.#send(socket, 'ready');
+  /** An app that answers questions runs there. The message says which start of the launcher this is. */
+  #offer(socket: RelaySocket, launcher: string): void {
+    if (launcher.length > 100) return socket.close(closeCodes.wrong, 'not a question or an answer');
+    const current = this.#answering();
+    // Nobody can take the questions away from an app that runs. The same launcher can have a new connection.
+    if (current !== undefined && this.#member(current).answering!.launcher !== launcher) return void this.#send(socket, 'taken');
+    this.#remember(socket, { ...this.#member(socket), answering: { launcher, at: Date.now() } });
+    this.#send(socket, 'answering');
   }
 
-  /** Returns the public key of the computer, if it signed the text. */
-  async #proved(nonce: string, message: string): Promise<string | undefined> {
-    try {
-      const { computer, proof } = JSON.parse(message);
-      const key = await crypto.subtle.importKey('raw', this.#bytes(computer), { name: 'Ed25519' }, false, ['verify']);
-      return await crypto.subtle.verify({ name: 'Ed25519' }, key, this.#bytes(proof), new TextEncoder().encode(`cf-infra ${nonce}`)) ? computer : undefined;
-    } catch {
-      return undefined;
-    }
+  /** The connection that gets the questions. The newest, because an older one can be dead without anyone knowing. */
+  #answering(): RelaySocket | undefined {
+    return this.#find(({ answering }) => answering !== undefined && Date.now() - answering.at < this.#answeringLimit)[0];
   }
 
   /** The open connections that this is true for, the newest first. */
@@ -150,9 +136,5 @@ export class Relay {
 
   #remember(socket: RelaySocket, member: RelayMember): void {
     socket.serializeAttachment(member);
-  }
-
-  #bytes(text: string): Uint8Array<ArrayBuffer> {
-    return Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (character) => character.charCodeAt(0));
   }
 }

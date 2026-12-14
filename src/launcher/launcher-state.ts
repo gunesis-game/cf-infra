@@ -8,6 +8,4 @@ export interface LauncherState {
   readonly busy: boolean;
   readonly apps: InstalledApp[];
   readonly problems: string[];
-  /** What this computer is known by. */
-  readonly computer: string;
 }

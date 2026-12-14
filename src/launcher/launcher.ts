@@ -3,7 +3,6 @@ import type { AppFolders } from './app-folders.ts';
 import type { AppList } from './app-list.ts';
 import type { AppProcess } from './app-process.ts';
 import type { AppRunner } from './app-runner.ts';
-import type { ComputerKey } from './computer-key.ts';
 import type { Installer } from './installer.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
@@ -20,7 +19,6 @@ export class Launcher implements LauncherActions {
   readonly #folders: AppFolders;
   readonly #runner: AppRunner;
   readonly #answerer: QuestionAnswerer;
-  readonly #key: ComputerKey;
   /** Absent if the launcher was just restarted, so that it can never do that without end. */
   readonly #restart: ((folder: string) => void) | undefined;
   readonly #stop: () => void;
@@ -40,7 +38,6 @@ export class Launcher implements LauncherActions {
     folders: AppFolders,
     runner: AppRunner,
     answerer: QuestionAnswerer,
-    key: ComputerKey,
     restart: ((folder: string) => void) | undefined,
     stop: () => void,
     log: LogFile,
@@ -53,7 +50,6 @@ export class Launcher implements LauncherActions {
     this.#folders = folders;
     this.#runner = runner;
     this.#answerer = answerer;
-    this.#key = key;
     this.#restart = restart;
     this.#stop = stop;
     this.#log = log;
@@ -67,10 +63,6 @@ export class Launcher implements LauncherActions {
 
   get processes(): ReadonlyMap<string, AppProcess> {
     return this.#runner.processes;
-  }
-
-  get computer(): string {
-    return this.#key.public();
   }
 
   update(): void {
@@ -104,11 +96,10 @@ export class Launcher implements LauncherActions {
     const first = this.processes.size === 0;
     // Only before any app runs, because it ends what the user is doing. Otherwise the next start uses it.
     if (first && this.#restart !== undefined && this.#outdated(list)) return this.#restart(folder);
-    const apps = list.apps.filter(({ computer }) => computer === undefined || computer === this.computer);
-    for (const app of apps) {
+    for (const app of list.apps) {
       this.#runner.run({ ...app, folder, entry: join(folder, 'node_modules', app.package, app.entry), folders: this.#folders.of(app) });
     }
-    this.#runner.keepOnly(new Set(apps.map(({ name }) => name)));
+    this.#runner.keepOnly(new Set(list.apps.map(({ name }) => name)));
     this.#answerer.update(list.apps);
     this.problems = [];
     if (first) this.#cleaning = this.#installer.clean([name, this.#own]).catch((error: Error) => this.#log.line(`cleaning: ${error.message}`));

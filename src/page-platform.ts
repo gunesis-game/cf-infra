@@ -59,9 +59,9 @@ export class PagePlatform {
   }
 
   /** Publishes the files, unless they and the rest are already there. Returns whether it changed anything. */
-  async publish(files: ReadonlyMap<string, string | Buffer>, { input, apps, central }: PublishedPage): Promise<boolean> {
+  async publish(files: ReadonlyMap<string, string | Buffer>, { input, apps }: PublishedPage): Promise<boolean> {
     const content = this.#hash(JSON.stringify([[...files].map(([path, file]) => [path, this.#hash(file)]), this.#code.main, [...this.#code.modules], this.#headers, this.#relay.binding]));
-    const memory = JSON.stringify({ input, apps, central, content });
+    const memory = JSON.stringify({ input, apps, content });
     if (Buffer.byteLength(memory) > this.#memoryLimit) throw new Error('the page has too many apps to remember, see #memoryLimit in src/page-platform.ts');
     const access = await this.#access();
     await this.#checkDomains();
@@ -69,7 +69,7 @@ export class PagePlatform {
     const relayed = await this.#relay.publish();
     if (!await this.#exists()) {
       // A new Worker can have a workers.dev address, which Access does not cover. So it gets no files until that is off.
-      await this.#upload(access, JSON.stringify({ input: '', apps: {}, central: [] }));
+      await this.#upload(access, JSON.stringify({ input: '', apps: {} }));
     } else if (await this.#remembered() === memory && await this.#knows(access)) {
       await this.verify();
       return relayed;

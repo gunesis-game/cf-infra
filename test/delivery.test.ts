@@ -61,75 +61,13 @@ test('a declared path can never change the host', async (t) => {
   assert.deepEqual((await new DeliveryRun(t, { slashes: '1.0.0' }).run())[0].details, ['http://slashes.localhost:4100//other.example/']);
 });
 
-test('refuses an app that keeps data if there is no central app, also in a dry run', async (t) => {
-  for (const dryRun of [false, true]) {
-    assert.deepEqual((await new DeliveryRun(t, { demo: '1.0.0', stateful: '1.0.0' }, dryRun).run())[1], {
-      subject: '@gunesis-game/stateful@1.0.0', status: 'failed', details: ['the app keeps data, in Greetings, but there is no central app'],
-    });
-  }
-});
-
-test('publishes an app that keeps data together with the central app, whichever comes first', async (t) => {
-  for (const central of ['a-central', 'central']) {
-    const delivery = new DeliveryRun(t, { [central]: '1.0.0', stateful: '1.0.0' });
-    const outcomes = await delivery.run();
-    assert.equal(new Report(outcomes).failed(), false);
-    assert.deepEqual(delivery.brief(outcomes).slice(-2), [`${central}@1.0.0: central app`, 'page: published']);
-    assert.deepEqual(delivery.apps().toSorted(), [`${central}@1.0.0`, 'stateful@1.0.0'].toSorted());
-    const { apps } = JSON.parse(delivery.cloudflare.latest.files.get('/apps.json')!.content);
-    assert.deepEqual(apps.find(({ name }) => name === 'stateful').wiring.stateful.map(({ name }) => name), ['Greetings']);
-    assert.deepEqual(await delivery.statuses(), ['page: up to date', `${central}@1.0.0: central app`]);
-  }
-});
-
-test('never takes the central app away from the apps that need it', async (t) => {
-  const delivery = new DeliveryRun(t, { stateful: '1.0.0', central: '1.0.0' });
-  await delivery.run();
-  delivery.cloudflare.changes.length = 0;
-  // The central app is gone, then there are two.
-  for (const packages of [{ stateful: '1.0.0' }, { stateful: '1.1.0' }, { stateful: '1.0.0', central: '1.0.0', 'a-central': '1.0.0' }]) {
-    delivery.cloudflare.packages = packages as Record<string, string>;
-    const outcomes = await delivery.run();
-    assert.equal(delivery.brief(outcomes).at(-1), 'page: failed');
-    assert.deepEqual([delivery.cloudflare.changes, delivery.apps()], [[], ['central@1.0.0', 'stateful@1.0.0']]);
-  }
-  // An update of the central app that cannot be installed leaves the old one, which is enough.
-  delivery.cloudflare.packages = { stateful: '1.1.0', central: '2.0.0' };
-  delivery.broken.add('central@2.0.0');
-  assert.equal((await delivery.statuses()).at(-1), 'page: published');
-  assert.deepEqual(delivery.apps(), ['central@1.0.0', 'stateful@1.1.0']);
-});
-
-test('publishes nothing if no computer is chosen for the central app', async (t) => {
-  const delivery = new DeliveryRun(t, { demo: '1.0.0', central: '1.0.0' });
-  delivery.centralComputer = '';
-  const { status, details } = (await delivery.run()).at(-1)!;
-  assert.equal(status, 'failed');
-  assert.match(details[0], /no computer is chosen for the central app/);
-  assert.deepEqual(delivery.cloudflare.changes, []);
-  // Every computer runs the other apps. The list says which one runs this one.
-  delivery.centralComputer = 'c'.repeat(43);
-  assert.equal((await delivery.statuses()).at(-1), 'page: published');
+test('publishes apps that keep data and apps that answer for them like any other', async (t) => {
+  const delivery = new DeliveryRun(t, { 'central-a': '1.0.0', 'central-b': '1.0.0', stateful: '1.0.0' });
+  const outcomes = await delivery.run();
+  assert.equal(new Report(outcomes).failed(), false);
+  assert.deepEqual(delivery.apps(), ['central-a@1.0.0', 'central-b@1.0.0', 'stateful@1.0.0']);
   const { apps } = JSON.parse(delivery.cloudflare.latest.files.get('/apps.json')!.content);
-  assert.deepEqual(apps.map(({ name, computer }) => [name, computer]), [['central', delivery.centralComputer], ['demo', undefined]]);
-});
-
-test('names the central app, also when nothing changed', async (t) => {
-  const delivery = new DeliveryRun(t, { demo: '1.0.0', central: '1.0.0' });
-  assert.deepEqual((await delivery.statuses()).slice(-2), ['central@1.0.0: central app', 'page: published']);
-  assert.deepEqual(await delivery.statuses(), ['page: up to date', 'central@1.0.0: central app']);
-});
-
-test('fails and names both packages if there are two central apps', async (t) => {
-  for (const dryRun of [false, true]) {
-    const delivery = new DeliveryRun(t, { 'central-a': '1.0.0', 'central-b': '2.0.0' }, dryRun);
-    for (let count = 0; count < 2; count++) {
-      const outcomes = await delivery.run();
-      const { status, details } = outcomes.find(({ subject }) => subject === 'central app')!;
-      assert.deepEqual([status, details.slice(1)], ['failed', ['@gunesis-game/central-a@1.0.0', '@gunesis-game/central-b@2.0.0']]);
-      assert.equal(new Report(outcomes).failed(), true);
-    }
-  }
+  assert.deepEqual(apps.map(({ wiring }) => wiring.stateful.map(({ name }) => name)), [[], [], ['Greetings']]);
 });
 
 test('one bad package does not stop the others, and is tried again', async (t) => {
@@ -158,7 +96,7 @@ test('users keep the version that works when an update does not', async (t) => {
   const outcomes = await delivery.run();
   assert.deepEqual(delivery.brief(outcomes), [
     'central@2.0.0: failed', 'demo@2.0.0-bad: not compliant', 'other@1.1.0: compliant',
-    'central@1.0.0: compliant', 'demo@1.0.0: compliant', 'central@1.0.0: central app', 'page: published',
+    'central@1.0.0: compliant', 'demo@1.0.0: compliant', 'page: published',
   ]);
   assert.equal(new Report(outcomes).failed(), true);
   assert.deepEqual(delivery.apps(), ['central@1.0.0', 'demo@1.0.0', 'other@1.1.0']);
@@ -238,7 +176,7 @@ test('never takes over a Worker or an address that it did not make', async (t) =
   assert.deepEqual(cloudflare.changes, []);
 });
 
-test('publishes the relay without an address, and again only for another key', async (t) => {
+test('publishes the relay without an address, and again only when it changed', async (t) => {
   const delivery = new DeliveryRun(t);
   const { cloudflare } = delivery;
   await delivery.run();
@@ -250,16 +188,12 @@ test('publishes the relay without an address, and again only for another key', a
 
   // No package changed.
   cloudflare.changes.length = 0;
-  delivery.centralComputer = 'k'.repeat(43);
-  // The list can name the key too, so everything is made again.
-  assert.deepEqual(await delivery.statuses(), ['demo@1.0.0: compliant', 'page: published']);
   assert.deepEqual(await delivery.statuses(), ['page: up to date']);
-  assert.deepEqual(cloudflare.changes.filter((change) => change === relay), [relay]);
-  assert.equal(cloudflare.relays[1].metadata.bindings[0].text, delivery.centralComputer);
-  delivery.centralComputer = 'CENTRAL_COMPUTER=k';
-  await assert.rejects(delivery.run(), /is not a key/);
+  assert.deepEqual(cloudflare.changes, []);
+  cloudflare.relays[0].metadata.bindings[0].text = 'another version';
+  assert.deepEqual(await delivery.statuses(), ['page: published']);
+  assert.deepEqual(cloudflare.changes, [relay]);
 
-  delivery.centralComputer = '';
   cloudflare.domains.push({ hostname: 'relay.gunesis.net', service: 'cf-infra-relay', enabled: true, previews_enabled: false });
   assert.match((await delivery.run()).at(-1)!.details[0], /has the address relay\.gunesis\.net, but may have none/);
   cloudflare.domains.pop();

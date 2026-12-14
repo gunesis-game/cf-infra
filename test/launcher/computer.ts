@@ -29,8 +29,6 @@ export class Computer {
   readonly fixtures: Fixtures;
   readonly browser = new FakeBrowser();
   readonly launcher: PackedLauncher;
-  /** For the apps that are published here: the computer that runs the central one. */
-  centralComputer = '';
   readonly #versions = new Map<string, number>();
 
   constructor(home: string, fixtures: Fixtures, page: FakePage, port: number, launcher: PackedLauncher) {
@@ -108,7 +106,7 @@ export class Computer {
     this.fixtures.manifest(packageDir, (manifest) => Object.assign(manifest, { version, dependencies: { '@gunesis-game/lib': '^1.0.0' } }));
     await this.page.registry.publish(join(root, 'node_modules/@gunesis-game/lib'));
     await this.page.registry.publish(packageDir);
-    return new AppLister(this.port, this.centralComputer).list(packageDir, { name: `@gunesis-game/${name}`, version, integrity: '' }, compliant);
+    return new AppLister(this.port).list(packageDir, { name: `@gunesis-game/${name}`, version, integrity: '' }, compliant);
   }
 
   projects(launcher = this.launcher, node?: string): ProjectBuilder {

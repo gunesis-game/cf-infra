@@ -6,8 +6,6 @@ export interface RelayMember {
   readonly since: number;
   readonly identity: Identity;
   readonly count: number;
-  /** What the computer has to sign to prove which one it is. Absent after its answer. */
-  readonly nonce?: string;
-  /** The public key of the computer, after it proved that. */
-  readonly computer?: string;
+  /** Present if an app that answers questions runs there: which start of the launcher said so, and when it last did. */
+  readonly answering?: { readonly launcher: string; readonly at: number };
 }

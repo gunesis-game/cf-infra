@@ -39,13 +39,10 @@ const port = 4100;
 const node = '26.15.0';
 const page = `https://${host}`;
 
-/** The computer that runs the central app. */
-const centralComputer = process.env.CENTRAL_COMPUTER ?? '';
-
 const packer = new WorkerPacker(sources);
 const platform = (): PagePlatform => {
   const api = new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch);
-  return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay'), centralComputer));
+  return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay')));
 };
 
 const contract = dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')));
@@ -59,10 +56,10 @@ const delivery = new Delivery(
   registry,
   new AppInstaller(contract, pnpm),
   new ContractChecker(check, wiring),
-  new AppLister(port, centralComputer),
+  new AppLister(port),
   new SiteBuilder(projects, launcher, new PageSources(sources).read()),
   values['dry-run'] ? undefined : platform(),
-  new BuildId(import.meta.dirname).compute() + centralComputer,
+  new BuildId(import.meta.dirname).compute(),
 );
 
 const report = new Report(await delivery.run());

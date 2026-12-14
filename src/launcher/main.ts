@@ -8,7 +8,6 @@ import { AppProcess } from './app-process.ts';
 import { AppRunner } from './app-runner.ts';
 import { Browser } from './browser.ts';
 import { BrowserKeys } from './browser-keys.ts';
-import { ComputerKey } from './computer-key.ts';
 import { HomeFolder } from './home-folder.ts';
 import { Installer } from './installer.ts';
 import { Launcher } from './launcher.ts';
@@ -60,11 +59,10 @@ if (options.includes('--stop')) {
   const keys = new BrowserKeys(before);
   const server = new LocalServer(port, keys, signIn, new StartPage(), log);
   const files = new PageFiles(page, signIn);
-  const key = new ComputerKey(home);
   // Only the WebSocket of Node.js takes headers.
   const socket = (token: string): WebSocket => new WebSocket(`${page.replace(/^http/, 'ws')}/relay`, { headers: { authorization: `Bearer ${token}` } } as unknown as string[]);
-  const relay = new RelayConnection(socket, signIn, key, log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, after));
+  const relay = new RelayConnection(socket, signIn, log);
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, () => answerer.use(app.name), after));
   const answerer = new QuestionAnswerer(relay, runner, files);
   const launcher = new Launcher(
     signIn,
@@ -73,7 +71,6 @@ if (options.includes('--stop')) {
     new AppFolders(home),
     runner,
     answerer,
-    key,
     options.includes('--restarted') ? undefined : (folder) => {
       end();
       const node = join(folder, 'node_modules/.bin', process.platform === 'win32' ? 'node.exe' : 'node');

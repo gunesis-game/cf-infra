@@ -43,11 +43,7 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000, skip
   assert.doesNotMatch(second.text, /Downloading/);
   assert.equal((await computer.browser.open(computer.address(second.text))).status, 200);
 
-  // The launcher stays the same one, with the same key.
-  const key = async (): Promise<string> => /This computer: ([\w-]{43})</.exec(await computer.settled())![1];
-  const before = await key();
   assert.equal((await run()).failed, false);
-  assert.equal(await key(), before);
   const wrong = await run(windows ? '-Unknown' : '--unknown');
   assert.equal(wrong.failed, true, wrong.text);
 

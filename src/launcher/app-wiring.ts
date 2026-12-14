@@ -10,6 +10,6 @@ export interface AppWiring {
   readonly hydration: readonly { readonly name: string; readonly stateful: string }[];
   /** The names of the folders that the app asks for, if any. */
   readonly folders?: readonly string[];
-  /** The name of the interface that says what a request from the relay is for, if the app takes those. */
+  /** The name of the interface that brings an app the questions of others, if it answers those. Only for the process of the app. */
   readonly relayed?: string;
 }

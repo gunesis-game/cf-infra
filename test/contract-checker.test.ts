@@ -25,7 +25,7 @@ test('names the interfaces that describe the data of an app, and bring it back',
   });
 });
 
-test('recognises the central app, and its folders', async (t) => {
+test('recognises an app that answers questions, and its folders', async (t) => {
   const { packageDir } = await new Fixtures(t).installedCentral();
   const { compliant } = await checker.check(packageDir);
   assert.deepEqual(compliant?.wiring, { takes: ['Files'], stateful: [], hydration: [], relayed: 'Files', folders: ['data', 'backup'] });

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { ComputerKey } from '../../src/launcher/computer-key.ts';
 import type { LogFile } from '../../src/launcher/log-file.ts';
 import type { QuestionAnswerer } from '../../src/launcher/question-answerer.ts';
 import { RelayConnection } from '../../src/launcher/relay-connection.ts';
@@ -21,13 +20,13 @@ class Scene {
   readonly given: PromiseWithResolvers<void>[] = [];
   readonly connection: RelayConnection;
   readonly #t: TestContext;
+  #text: unknown;
 
   constructor(t: TestContext) {
     this.#t = t;
     t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.now() });
     const signIn = { identity: async () => this.user && { user: this.user, email: 'x' }, token: async () => 'token' };
-    const key = { public: () => 'key', prove: (nonce: string) => `signed ${nonce}` };
-    this.connection = new RelayConnection(() => this.#open(), signIn as unknown as SignIn, key as unknown as ComputerKey, { line() {} } as unknown as LogFile);
+    this.connection = new RelayConnection(() => this.#open(), signIn as unknown as SignIn, { line() {} } as unknown as LogFile);
   }
 
   get last(): TestSocket {
@@ -39,9 +38,7 @@ class Scene {
     this.sockets.push(socket);
     queueMicrotask(() => {
       if (!this.reachable) return socket.end();
-      socket.say('{"prove":"n"}');
-      assert.deepEqual(socket.take(), ['{"computer":"key","proof":"signed n"}']);
-      socket.say('ready');
+      socket.dispatchEvent(new Event('open'));
     });
     return socket as unknown as WebSocket;
   }
@@ -77,15 +74,19 @@ class Scene {
       await this.given.at(-1)!.promise;
       return { status: 200, headers: [], body: new Uint8Array() };
     };
-    this.connection.answerWith(starts ? { answer } as unknown as QuestionAnswerer : undefined);
+    if (starts) this.connection.answerWith({ answer } as unknown as QuestionAnswerer);
+    else this.connection.answerWith(undefined);
     await this.settle();
   }
 
   /** Minutes in which the relay reacts to the message that finds out whether the connection works. */
   async minutes(count: number): Promise<void> {
     for (; count > 0; count--) {
-      assert.deepEqual(this.last.take(), ['ping']);
-      this.last.say('pong');
+      const texts = this.last.take();
+      // The same text on every connection, and nothing else.
+      assert.equal(new Set([...texts, this.#text ??= texts[0]]).size, 1);
+      assert.match(this.#text as string, /^[\w-]{36}$/);
+      this.last.say('answering');
       await this.pass(minute);
     }
   }
@@ -176,7 +177,7 @@ test('notices a dead connection while something here answers, and tries less oft
   await scene.pass(10_000);
   assert.ok(!scene.sockets[0].open);
   assert.equal(scene.sockets.length, 2);
-  scene.last.say('pong');
+  scene.last.say('answering');
   await scene.pass(minute);
   scene.reachable = false;
   scene.last.end();
@@ -202,7 +203,7 @@ test('asks and answers over one WebSocket', async (t) => {
   // An app asked before the one that answers started.
   const own = await scene.ask();
   await scene.answers(true);
-  assert.deepEqual(scene.last.take(), ['ping']);
+  assert.equal(scene.last.take().length, 1);
   scene.last.pass({ from: 'me', id: own.id });
   scene.given[0].resolve();
   await scene.settle();
@@ -235,7 +236,7 @@ test('renews the WebSocket without losing an answer', async (t) => {
   scene.given[0].resolve();
   await scene.settle();
   assert.deepEqual(scene.last.take(), [{ to: 'ann', id: 5, status: 200, headers: [] }]);
-  scene.last.say('pong');
+  scene.last.say('answering');
   await scene.pass(minute);
   assert.equal(scene.sockets.length, 2);
   assert.deepEqual(scene.sockets.map(({ open }) => open), [false, true]);
@@ -249,4 +250,18 @@ test('renews the WebSocket without losing an answer', async (t) => {
   scene.given[1].resolve();
   await scene.settle();
   assert.deepEqual(scene.last.take(), [{ to: 'bob', id: 6, status: 200, headers: [] }]);
+});
+
+test('stops answering when an app on another computer does already', async (t) => {
+  const scene = new Scene(t);
+  await scene.answers(true);
+  scene.last.take();
+  scene.last.say('taken');
+  await scene.good();
+  await scene.pass(9 * minute);
+  assert.deepEqual(scene.last.take(), []);
+  await scene.pass(minute);
+  assert.ok(!scene.last.open);
+  await scene.pass(60 * minute);
+  assert.equal(scene.sockets.length, 1);
 });

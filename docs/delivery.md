@@ -19,8 +19,8 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 1. **Scan** (`src/registry.ts`): list the npm packages of the organisation that owns this repository, and take the `latest` version of each.
 2. **Skip what is unchanged** (`src/delivery.ts`): the Worker has a variable with a hash of every release and of this repository's sources, and with the version of each app on the page. If nothing changed, only Access and the addresses are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
-4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create, what its constructor takes, and whether it is the [central app](data-relay.md#state-and-hydration). There can be only one: if there are two, the run fails, names both and publishes nothing.
-5. **Lock** (`src/project-builder.ts`): put the launcher, Node.js and all apps in one `package.json`, and let pnpm make the lockfile. An app that needs data kept, described by interfaces that extend `Stateful`, is refused before this step if there is no central app.
+4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create, and what its constructor takes.
+5. **Lock** (`src/project-builder.ts`): put the launcher, Node.js and all apps in one `package.json`, and let pnpm make the lockfile.
 6. **Make the page** (`src/site-builder.ts`): the list of apps with that project, the [registry](#the-registry), the bootstrap scripts and the page itself.
 7. **Publish** (`src/page-platform.ts`), only when started by hand: see [below](#publishing).
 
@@ -53,7 +53,7 @@ Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost
 
 ## Publishing
 
-There are two Workers. `cf-infra-relay` has the [relay](data-relay.md#the-relay) and no address (`src/relay-platform.ts`). It is uploaded first, and only when its code or `CENTRAL_COMPUTER` changed, because that ends every connection. `cf-infra` has static files and one address, `apps.gunesis.net`. The files are uploaded through the Cloudflare API, which only asks for those that it does not have yet.
+There are two Workers. `cf-infra-relay` has the [relay](data-relay.md#the-relay) and no address (`src/relay-platform.ts`). It is uploaded first, and only when its code changed, because that ends every connection. `cf-infra` has static files and one address, `apps.gunesis.net`. The files are uploaded through the Cloudflare API, which only asks for those that it does not have yet.
 
 1. **Check Access.** The application and the policy must be exactly as the **Setup Cloudflare** workflow (`scripts/setup-cloudflare.ts`) makes them. Delivery never creates or changes anything of Access. An application covers a host name, not a Worker, because Access on a Worker refuses WebSockets.
 2. **Check the addresses.** Access covers only `apps.gunesis.net`, so the Worker may have no other. The run stops if it has one, or if that address belongs to another Worker.
@@ -80,7 +80,7 @@ The launcher implements the interfaces on the computer of the user, see [Running
 | `Bootstrap` | Created on the first request, in a process of its own. Its constructor gets what it takes: `Mount`, and the objects below for its own interfaces. |
 | `Stateful` | Passes the request to the [relay](data-relay.md#state-and-hydration), and the answer back |
 | `Hydration` | Asks the relay in the same way for all items that the user may see, and returns them to the app |
-| `StateStore` | For the central app: says which data a request is for, and where the [folders](data-relay.md#the-folders-of-an-app) of the app are |
+| `StateStore` | For an app that [answers questions](data-relay.md#who-answers): says which data a request is for, and where the [folders](data-relay.md#the-folders-of-an-app) of the app are |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
 | `Context` | `request`, `identity` and `logger`, made for each request |
 | `Identity` | What the Worker says about the user who signed in to the launcher |

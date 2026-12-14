@@ -19,6 +19,7 @@ export class AppProcess {
   readonly #main: string;
   readonly #log: LogFile;
   readonly #relay: RelayConnection;
+  readonly #offer: () => void;
   readonly #after: Promise<void>;
   readonly #answers = new Map<number, AppAnswer>();
   readonly #startLimit = 30_000;
@@ -28,15 +29,17 @@ export class AppProcess {
   #count = 0;
 
   /**
-   * Takes the folder with the launcher's own modules, and the one in it that starts an app.
+   * Takes the folder with the launcher's own modules, the one in it that starts an app, and what to call when the app
+   * says that it answers questions.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, answers: () => void, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
     this.#relay = relay;
+    this.#offer = answers;
     this.#after = after;
   }
 
@@ -123,6 +126,10 @@ export class AppProcess {
 
   #receive(message: FromApp): void {
     if (message.type === 'ask') return this.#ask(message);
+    if (message.type === 'answers') {
+      if (this.app.wiring.relayed === undefined) throw new Error('it answers questions, but its interfaces do not say so');
+      return this.#offer();
+    }
     const answer = 'id' in message ? this.#answers.get(message.id) : undefined;
     // The browser can have gone already.
     if (answer === undefined || message.type === 'ready') return;

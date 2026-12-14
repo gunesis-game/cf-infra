@@ -1,6 +1,8 @@
 /** What the process of an app sends to the launcher. `id` says which request it is about. */
 export type FromApp =
   | { readonly type: 'ready' }
+  /** This app answers the questions of other apps about their data. */
+  | { readonly type: 'answers' }
   /** A request for the data of the interface `name`. Here, `id` counts those requests. */
   | {
     readonly type: 'ask';

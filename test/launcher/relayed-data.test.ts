@@ -90,8 +90,8 @@ export class Central implements Bootstrap {
     if (searchParams.has('large')) return new Response(new Uint8Array(Number(searchParams.get('large'))));
     if (searchParams.has('escape')) {
       try {
-        readFileSync(join(this.#file, '../../../../computer.json'));
-        return new Response('read the key');
+        readFileSync(join(this.#file, '../../../../sign-in.json'));
+        return new Response('read the sign-in');
       } catch (error) {
         return new Response((error as NodeJS.ErrnoException).code);
       }
@@ -107,21 +107,20 @@ export class Central implements Bootstrap {
 });
 const description = { app: '@gunesis-game/demo', name: 'Orders', fields: [{ name: 'product', type: 'string', list: false, optional: false }] };
 
-/** A computer that was chosen to run the central app. */
+/** A computer whose user runs the app that answers. */
 async function start(t: TestContext): Promise<{ computer: Computer; apps: ListedApp[] }> {
   const computer = await Computer.start(t);
   await computer.publish([]);
   computer.page.user = { user: 'owner', email: 'owner@example.test' };
-  const shown = await computer.open();
-  computer.centralComputer = /This computer: ([\w-]{43})</.exec(shown)![1];
-  computer.page.relay.centralComputer = computer.centralComputer;
+  await computer.open();
   const apps = [await computer.app(app, 'demo', orders), await computer.app(undefined, 'central', centralApp('one'))];
-  // Without an app that takes its requests, a computer has nothing to do with the relay.
-  await computer.publish([apps[0]]);
-  assert.match(await computer.update(), /app=demo/);
-  assert.ok(!computer.page.requests.includes('UPGRADE /relay'));
   await computer.publish(apps);
-  await computer.update();
+  assert.match(await computer.update(), /app=central[^]*app=demo/);
+  // Only when the user runs the app, the launcher and the relay find out what it does.
+  await wait(500);
+  assert.ok(!computer.page.requests.includes('UPGRADE /relay'));
+  await computer.enter('central');
+  assert.equal((await computer.browser.send(computer.url('/notes/', 'central'), own)).text, 'a page of its own');
   await until(() => log(computer).includes('connected to the relay'));
   return { computer, apps };
 }
@@ -185,13 +184,9 @@ test('says that the data cannot be reached, and recovers', async (t) => {
   computer.page.dropConnections();
   assert.equal(await pending, 503);
   await until(async () => await get() === 200);
-  // Another key, as after a mistake in the settings of the relay.
-  computer.page.relay.centralComputer = 'x'.repeat(43);
-  computer.page.dropConnections();
-  await until(async () => await get() === 503);
 });
 
-test('replaces the central app, and never runs two', async (t) => {
+test('replaces the app that answers, and never runs two', async (t) => {
   const { computer, apps } = await start(t);
   await computer.enter();
   const get = (query = '') => computer.browser.send(computer.url(`/notes/orders${query}`), own);
@@ -209,14 +204,16 @@ test('replaces the central app, and never runs two', async (t) => {
   computer.page.files.delete(`/npm/${broken.package}/-/central-${broken.version}.tgz`);
   assert.match(await computer.update(), /The apps could not be updated/);
   assert.equal((await get()).headers['x-version'], 'two');
-  // Another package is the central app. It has folders of its own, like every app.
+  // Another app that answers, after the user runs it. It has folders of its own, like every app.
   const last = get('?slow');
   await wait(300);
   await computer.publish([apps[0], await computer.app(centralApp('four')['src/app.ts'], 'another', centralApp('four'))]);
   await computer.update();
-  const first = get();
   assert.equal((await last).headers['x-version'], 'two');
-  assert.equal((await first).headers['x-version'], 'four');
+  assert.equal((await get()).status, 503);
+  await computer.enter('another');
+  await computer.browser.send(computer.url('/notes/', 'another'), own);
+  assert.equal((await get()).headers['x-version'], 'four');
   assert.equal(starts(computer), 'one two ');
   assert.equal(starts(computer, 'another'), 'four ');
   await computer.publish([apps[0]]);
@@ -234,9 +231,11 @@ test('two computers with different users share the data', async (t) => {
   // Really the port is the same on every computer. Here both are on this one, so the second gets a list with its own.
   computer.page.user = { user: 'u1', email: 'ann@example.test' };
   await other.publish(apps.map((listed) => ({ ...listed, pathUrl: listed.pathUrl.replace(`:${computer.port}`, `:${other.port}`) })));
-  // Only the chosen computer runs the central app.
-  const shown = await other.open();
-  assert.ok(shown.includes('app=demo') && !shown.includes('app=central'), shown);
+  await other.open();
+  // This user opens the app too. It gets no questions, because it runs on the first computer.
+  await other.enter('central');
+  assert.equal((await other.browser.send(other.url('/notes/', 'central'), own)).text, 'a page of its own');
+  await until(() => log(other).includes('answers the questions already'));
   await other.enter();
   const added = await other.browser.send(other.url('/notes/orders'), { method: 'POST', body: '{"product":"tea"}', ...own });
   assert.deepEqual(JSON.parse(added.text), { id: '1', user: 'u1', product: 'tea', state: description });
@@ -253,7 +252,7 @@ test('two computers with different users share the data', async (t) => {
   const refused = await computer.browser.send(computer.url('/notes/rule?id=1'), { method: 'DELETE', ...own });
   assert.deepEqual([refused.status, refused.text], [403, 'only your own']);
   assert.equal((await other.browser.send(other.url('/notes/rule?id=1'), { method: 'DELETE', ...own })).status, 204);
-  assert.ok(!existsSync(join(other.home, 'folders')));
+  assert.ok(!existsSync(join(other.home, 'folders/central/data/items.json')));
   // The computer that answers goes away.
   await computer.stop();
   const before = Date.now();

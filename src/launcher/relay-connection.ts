@@ -1,8 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import type { AnswerHead } from '../relay/answer-head.ts';
 import type { ReceivedQuestion } from '../relay/received-question.ts';
 import { RelayFrames } from '../relay/relay-frames.ts';
 import type { StateQuestion } from '../relay/state-question.ts';
-import type { ComputerKey } from './computer-key.ts';
 import type { LogFile } from './log-file.ts';
 import type { QuestionAnswerer } from './question-answerer.ts';
 import type { SignIn } from './sign-in.ts';
@@ -15,9 +15,10 @@ import type { StateAnswer } from './state-answer.ts';
 export class RelayConnection {
   readonly #create: (token: string) => WebSocket;
   readonly #signIn: SignIn;
-  readonly #key: ComputerKey;
   readonly #log: LogFile;
   readonly #frames = new RelayFrames();
+  /** Tells the relay that a new connection is from the same launcher as the earlier one. */
+  readonly #itself = randomUUID();
   /** For the body of a question or an answer. A little less than the relay accepts, because the headers come on top. */
   readonly #sizeLimit = 15 * 1024 * 1024;
   /** For all apps together. Keeps an app that asks without end from using up what Cloudflare includes. */
@@ -29,7 +30,7 @@ export class RelayConnection {
   readonly #pauses = { first: 1000, longest: 5 * 60 * 1000 };
 
   #socket: WebSocket | undefined;
-  /** Resolves when the relay knows which computer this is. Undefined if there is no connection. */
+  /** Resolves when the connection is open. Undefined if there is none. */
   #ready: Promise<WebSocket> | undefined;
   /** Who the relay takes the questions from. */
   #user: string | undefined;
@@ -49,10 +50,9 @@ export class RelayConnection {
   #answering = 0;
 
   /** Takes what opens a WebSocket to the relay with a token of the user. */
-  constructor(create: (token: string) => WebSocket, signIn: SignIn, key: ComputerKey, log: LogFile) {
+  constructor(create: (token: string) => WebSocket, signIn: SignIn, log: LogFile) {
     this.#create = create;
     this.#signIn = signIn;
-    this.#key = key;
     this.#log = log;
     setInterval(() => this.#check(), 60_000).unref();
   }
@@ -82,7 +82,7 @@ export class RelayConnection {
     }
   }
 
-  /** Takes what answers the questions that come in, or undefined if nothing here does. */
+  /** Takes what answers the questions that come in, from when an app runs that does, or undefined if it has gone. */
   answerWith(answerer: QuestionAnswerer | undefined): void {
     this.#answerer = answerer;
     void this.#check();
@@ -105,9 +105,9 @@ export class RelayConnection {
       if (Date.now() - this.#asked >= this.#idleLimit) this.close();
       return;
     }
-    // A question can come at any moment.
+    // A question can come at any moment. The relay reacts, so this also finds out whether the connection still works.
     try {
-      this.#expect(await this.#open(), 'ping');
+      this.#expect(await this.#open(), this.#itself);
     } catch (error) {
       this.#log.line(`not connected to the relay: ${(error as Error).message}`);
     }
@@ -137,7 +137,12 @@ export class RelayConnection {
     this.#since = now;
     const socket = this.#socket = this.#create(await this.#signIn.token());
     socket.binaryType = 'arraybuffer';
-    const { promise, resolve, reject } = Promise.withResolvers<WebSocket>();
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    socket.addEventListener('open', () => {
+      // Before any question of an app here, which can be for the one that answers.
+      if (this.#answerer !== undefined) socket.send(this.#itself);
+      resolve();
+    });
     const end = (): void => {
       reject(new Error('the relay cannot be reached'));
       if (socket === this.#socket) this.close();
@@ -147,8 +152,8 @@ export class RelayConnection {
     socket.addEventListener('message', ({ data }) => {
       if (socket !== this.#socket) return;
       this.#heard++;
-      if (data === 'ready') resolve(socket);
-      else if (data !== 'pong') this.#receive(socket, data);
+      if (data === 'taken') this.#taken();
+      else if (data !== 'answering') this.#receive(data);
     });
     setTimeout(() => reject(new Error('the relay does not answer')), this.#answerLimit);
     await promise;
@@ -163,9 +168,13 @@ export class RelayConnection {
     setTimeout(() => socket === this.#socket && this.#heard === before && this.close(), this.#answerLimit);
   }
 
-  #receive(socket: WebSocket, message: unknown): void {
-    // The first message of the relay is a text to sign.
-    if (typeof message === 'string') return socket.send(JSON.stringify({ computer: this.#key.public(), proof: this.#key.prove(JSON.parse(message).prove) }));
+  /** The app has to be started again to try again, so that two computers do not take turns. */
+  #taken(): void {
+    this.#answerer = undefined;
+    this.#log.line('an app on another computer answers the questions already, so the one here gets none');
+  }
+
+  #receive(message: unknown): void {
     const { head, body } = this.#frames.decode(message)!;
     if (head.status === undefined) return void this.#answer(head as unknown as ReceivedQuestion, body);
     const { id, status, headers } = head as unknown as AnswerHead;

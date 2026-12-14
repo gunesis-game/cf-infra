@@ -8,7 +8,6 @@ import { FakeStorage } from './fake-storage.ts';
 
 /** Runs the relay as Cloudflare does when it sleeps after every message: each event gets a new object, and only the connections stay. */
 export class FakeRelay implements RelayNamespace, RelayState {
-  centralComputer = '';
   /** How often the relay was used, as Cloudflare counts it. */
   readonly counted = { connections: 0, messages: 0 };
   /** How many messages the relay takes on one day. */
@@ -49,7 +48,7 @@ export class FakeRelay implements RelayNamespace, RelayState {
   }
 
   #relay(): Relay {
-    return new Relay(this, this.centralComputer, () => {
+    return new Relay(this, () => {
       const socket = new FakeSocket();
       // Node.js does not make a response with this status.
       return { socket, response: { status: 101, socket } as unknown as Response };

@@ -4,6 +4,4 @@ export interface PublishedPage {
   readonly input: string;
   /** The version of each app on the page, by the name of its package without the scope. */
   readonly apps: Readonly<Record<string, string>>;
-  /** The package of the central app, with its version. Empty if there is none. */
-  readonly central: readonly string[];
 }
