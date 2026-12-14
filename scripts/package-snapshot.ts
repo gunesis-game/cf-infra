@@ -12,6 +12,7 @@ const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$
 
 export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch) {
   const names = [...new Set(releases.map(r => r.name))];
+  if (new Set(releases.map(r => r.name + '@' + r.version)).size !== releases.length) throw new Error('Duplicate approved release');
   if (!token || !names.length || names.length > 50 || names.some(n => !namePattern.test(n))) throw new Error('Explicit unique organisation package names and a read token required');
   if (origin !== 'https://packages.gunesis.net') throw new Error('Unexpected proposed registry origin');
   const destination = resolve(output);
@@ -20,7 +21,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
   let count = 0, total = 0;
   async function read(url: string): Promise<Buffer> {
     if (new URL(url).origin !== registry) throw new Error('Unexpected upstream origin');
-    const response = await fetcher(url, { headers: { authorization: 'Bearer ' + token, accept: '*/*' }, redirect: 'error' });
+    const response = await fetcher(url, { signal: AbortSignal.timeout(60_000), headers: { authorization: 'Bearer ' + token, accept: '*/*' }, redirect: 'error' });
     if (!response.ok || !response.body) throw new Error('Upstream request failed: ' + response.status);
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -54,7 +55,11 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
         const shasum = createHash('sha1').update(bytes).digest('hex');
         const path = 'tarballs/' + name + '/' + version + '.tgz';
         await save(path, bytes);
-        versions[version] = { ...meta, dist: { integrity, shasum, tarball: origin + '/' + path } };
+        // Do not copy arbitrary upstream metadata or publishing credentials into the snapshot.
+        const source = raw as Record<string, unknown>;
+        const fields = ['dependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta', 'engines', 'os', 'cpu', 'libc', 'deprecated', 'bin'];
+        const installMetadata = Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]]));
+        versions[version] = { name, version, ...installMetadata, dist: { integrity, shasum, tarball: origin + '/' + path } };
       }
       const selected = releases.filter(r => r.name === name);
       if (selected.some(r => !Object.hasOwn(versions, r.version))) throw new Error('Approved version missing');
