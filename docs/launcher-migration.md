@@ -42,3 +42,7 @@ The delivery dry run reads the existing pnpm installation's production dependenc
 ## Portable lockfiles
 
 The dry run retains the pnpm-generated lockfile from each already-installed app and relocates explicit approved scoped tarball resolutions to the static registry. The relocation accepts only the observed pnpm v9 inline resolution shape, checks approved integrity and rejects remaining GitHub registry URLs. Hash-addressed lockfiles are included in the bounded snapshot and referenced by catalogue.json. This is intentionally conservative: other lockfile shapes fail rather than silently rewriting arbitrary YAML. It is not a full lockfile validator; a native frozen install against the mirror, cross-platform optional dependency checks, and validation of the complete graph are still mandatory before activation. No live deployment is enabled.
+
+## Launcher registry adapter
+
+The authenticated RegistryFiles reader validates catalogue records and fetches only hash-addressed lockfiles from packages.gunesis.net. RegistryAppInstaller joins an exact registry release to the existing page-approved app and reuses the existing folders and runner interfaces. It is not yet selected by main.ts: native pnpm integration, registry OAuth callback and frozen-lockfile verification against the mirror remain prerequisites. No fallback to GitHub credentials is added.
