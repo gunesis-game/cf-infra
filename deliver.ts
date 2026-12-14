@@ -26,6 +26,7 @@ import { RetainedLockfiles } from './src/retained-lockfiles.ts';
 import historicalLocks from './src/retained-lockfiles.json' with { type: 'json' };
 import { RetainedReleases } from './src/retained-releases.ts';
 import retained from './src/retained-releases.json' with { type: 'json' };
+import { RegistryRehearsal } from './src/registry-rehearsal.ts';
 import { RegistryAssetPlan } from './src/registry-asset-plan.ts';
 import { RelayPlatform } from './src/relay-platform.ts';
 import { Report } from './src/report.ts';
@@ -73,7 +74,9 @@ const delivery = new Delivery(
       const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting, lockfiles, archive, new RetainedReleases(retained), new RetainedLockfiles(historicalLocks));
       const assets = new RegistryAssetPlan();
       await assets.read(join(directory, 'assets'));
-      await assets.verify(releases, archive.bytes);
+      const catalogue = await assets.verify(releases, archive.bytes);
+      const replay = await new RegistryRehearsal().run(assets, join(directory, 'replay'), catalogue);
+      console.log('Frozen installs verified: %d apps, %d metadata files, %d archives', replay.apps, replay.metadata, replay.archives);
       verified = true;
       console.log('Validated registry snapshot: %d files, %d bytes; asset manifest %s', result.files, result.bytes, assets.digest);
     } finally {
@@ -83,8 +86,14 @@ const delivery = new Delivery(
   new SupportingLibraries(libraries),
 );
 
-const report = new Report(await delivery.run());
+const outcomes = await delivery.run();
+const report = new Report(outcomes);
 console.log(report.text());
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report.markdown());
 if (report.failed()) process.exitCode = 1;
-if (values['dry-run'] && !verified && !report.failed()) throw new Error('No approved apps reached registry verification. Check GitHub Packages visibility.');
+if (values['dry-run'] && !verified && !report.failed()) {
+  if (!outcomes.some(o => o.status === 'not an app') || outcomes.some(o => o.status === 'compliant')) {
+    throw new Error('No registry snapshot verified. Check package visibility and approvals.');
+  }
+  console.log('Registry app replay skipped: visible packages contain no compliant applications.');
+}

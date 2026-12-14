@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "node --experimental-vm-modules --experimental-import-meta-resolve --test \"test/*.test.ts\" \"scripts/test/*.test.ts\" && pnpm run test:launcher",
+    "test:published": "node --test scripts/test/published-registry.test.ts",
     "test:launcher": "node --experimental-vm-modules --experimental-import-meta-resolve --test \"test/launcher/*.test.ts\"",
     "deliver": "node --experimental-vm-modules --experimental-import-meta-resolve deliver.ts",
     "check:toolchain": "node scripts/check-toolchain.ts"

@@ -27,8 +27,14 @@ export class RegistryAssetPlan {
 
   get bytes(): number { return this.#total; }
 
+  bytesAt(path: string): Buffer | undefined {
+    const item = this.#manifest[path];
+    const asset = item && this.#assets.get(item.hash);
+    return asset && Buffer.from(asset.bytes);
+  }
+
   /** Exercise the launcher reader against exactly the bytes selected for upload. No network or credentials. */
-  async verify(releases: readonly PackageRelease[], launcher: Buffer): Promise<void> {
+  async verify(releases: readonly PackageRelease[], launcher: Buffer) {
     const files = new RegistryFiles({ token: async () => 'dry-run' }, async input => {
       const url = new URL(String(input));
       if (url.origin !== 'https://packages.gunesis.net') throw new Error('Unexpected registry origin');
@@ -46,6 +52,7 @@ export class RegistryAssetPlan {
     }
     const archive = await files.launcher();
     if (!archive?.bytes.equals(launcher)) throw new Error('Bootstrap and registry launchers differ');
+    return catalogue;
   }
 
   /** Only materializes the content hashes Cloudflare requests, never the whole snapshot again. */
