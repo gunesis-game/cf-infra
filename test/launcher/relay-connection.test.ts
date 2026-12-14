@@ -107,23 +107,22 @@ test('uses one connection, and closes it when nobody uses it', async (t) => {
   assert.equal(scene.sockets.length, 2);
 });
 
-test('takes a new connection before the relay ends the old one, and for another user', async (t) => {
+test('opens a new WebSocket before the relay ends an old one, and for another user', async (t) => {
   const scene = new Scene(t);
   for (let count = 0; count < 10; count++) {
     await scene.good();
     await scene.pass(5 * minute - (count === 9 ? 1 : 0));
   }
   const waiting = await scene.ask();
-  assert.equal(scene.sockets.length, 1);
   await scene.pass(1);
+  // Not while an app waits for an answer.
+  await scene.good();
+  assert.equal(scene.sockets.length, 1);
+  scene.last.pass({ id: waiting.id, status: 200, headers: [] });
+  assert.equal(await waiting.status, 200);
   await scene.good();
   assert.equal(scene.sockets.length, 2);
-  // The old one is closed after its last answer.
-  const [old] = scene.sockets;
-  assert.ok(old.open);
-  old.pass({ id: waiting.id, status: 200, headers: [] });
-  assert.equal(await waiting.status, 200);
-  assert.ok(!old.open);
+  assert.ok(!scene.sockets[0].open);
   await scene.pass(minute);
   scene.user = 'u2';
   await scene.good();
@@ -227,16 +226,27 @@ test('renews the WebSocket without losing an answer', async (t) => {
   const scene = new Scene(t);
   await scene.answers(true);
   await scene.minutes(49);
-  const [old] = scene.sockets;
-  old.pass({ from: 'ann', id: 5 });
+  scene.last.pass({ from: 'ann', id: 5 });
   await scene.settle();
-  assert.equal(scene.sockets.length, 1);
+  // Not while something here answers.
   await scene.minutes(1);
-  assert.equal(scene.sockets.length, 2);
-  assert.ok(old.open);
-  old.take();
+  assert.equal(scene.sockets.length, 1);
+  scene.last.take();
   scene.given[0].resolve();
   await scene.settle();
-  assert.deepEqual(old.take(), [{ to: 'ann', id: 5, status: 200, headers: [] }]);
-  assert.ok(!old.open && scene.last.open);
+  assert.deepEqual(scene.last.take(), [{ to: 'ann', id: 5, status: 200, headers: [] }]);
+  scene.last.say('pong');
+  await scene.pass(minute);
+  assert.equal(scene.sockets.length, 2);
+  assert.deepEqual(scene.sockets.map(({ open }) => open), [false, true]);
+  // If it ends before the answer, that goes over the next one.
+  scene.last.pass({ from: 'bob', id: 6 });
+  await scene.pass(5000);
+  scene.last.end();
+  await scene.settle();
+  assert.equal(scene.sockets.length, 3);
+  scene.last.take();
+  scene.given[1].resolve();
+  await scene.settle();
+  assert.deepEqual(scene.last.take(), [{ to: 'bob', id: 6, status: 200, headers: [] }]);
 });

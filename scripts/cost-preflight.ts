@@ -1,6 +1,6 @@
 import {RestFailure,httpFailure,transportFailure} from "./rest-errors.ts";
 import {resolve} from "node:path";
-import {analyticsClient,measureUsage} from "./usage-headroom.ts";
+import {analyticsQuery,measureUsage} from "./usage-headroom.ts";
 import {inspectBillableUsage} from "./billable-usage.ts";
 import {diagnostics} from "./usage-diagnostics.ts";
 import {pathToFileURL} from "node:url";
@@ -29,7 +29,7 @@ export async function inspectCost(api:Reader){
   // usage ceiling from a snapshot, spending threshold, or empty response.
   return {inventory,spend,unavailable,admission:"blocked",blockers:["Account-wide daily and billing-period usage bounds not established","Provider-side pre-invocation admission not established","Storage usage and external account workloads not accounted for"]} as const;
 }
-export function readOnlyClient(account:string,token:string):Reader{
+export function costReader(account:string,token:string):Reader{
   if(!/^[a-f0-9]{32}$/.test(account)||!token)throw Error("Cloudflare configuration required");
   return {async get<T>(path:string):Promise<T>{
     const signal=AbortSignal.timeout(30000);
@@ -58,11 +58,11 @@ export function readOnlyClient(account:string,token:string):Reader{
   }};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
-  const report=await inspectCost(readOnlyClient(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""));
+  const report=await inspectCost(costReader(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""));
   const now=new Date();
-  const diagnostic=await diagnostics(readOnlyClient(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""),analyticsClient(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"",now);
-  const usage=await measureUsage(analyticsClient(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"",now,diagnostic.activeSubscriptionPeriods);
-  const billing=await inspectBillableUsage(readOnlyClient(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""),now);
+  const diagnostic=await diagnostics(costReader(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""),analyticsQuery(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"",now);
+  const usage=await measureUsage(analyticsQuery(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"",now,diagnostic.activeSubscriptionPeriods);
+  const billing=await inspectBillableUsage(costReader(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""),now);
   console.log(JSON.stringify({...report,usage,diagnostic,billing},null,2));
   if(report.unavailable.length)process.exitCode=1;
 }

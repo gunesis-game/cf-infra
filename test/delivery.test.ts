@@ -279,7 +279,7 @@ test('finishes a delivery that stopped halfway', async (t) => {
   }
 });
 
-test('the real client never writes what cost admission blocks', async () => {
+test('the Cloudflare API class never writes what cost admission blocks', async () => {
   const cloudflare = new FakeCloudflare();
   const api = new CloudflareApi('acc', 'token', cloudflare.fetch);
   assert.deepEqual(await api.call('GET', '/workers/scripts'), []);
@@ -287,7 +287,7 @@ test('the real client never writes what cost admission blocks', async () => {
   assert.deepEqual(cloudflare.changes, []);
 });
 
-test('the real client allows every write that the page needs', async (t) => {
+test('the Cloudflare API class allows every write that the page needs', async (t) => {
   const delivery = new DeliveryRun(t);
   const { call } = delivery.cloudflare;
   delivery.cloudflare.call = (method, path, body, token) => {

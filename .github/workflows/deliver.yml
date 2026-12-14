@@ -55,7 +55,7 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm run deliver --dry-run
   deliver:
-    # Only by hand: the owner approved the page and the relay, but not automatic uploads. The API client refuses every other write.
+    # Only by hand: the owner approved the page and the relay, but not automatic uploads. `src/cloudflare-api.ts` refuses every other write.
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     needs: check
     runs-on: ubuntu-latest

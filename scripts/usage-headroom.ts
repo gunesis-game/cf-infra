@@ -64,7 +64,7 @@ export async function measureUsage(query:Query,account:string,now=new Date(),sub
  }
  return {asOf:now.toISOString(),monthlyBasis:billing?"active Workers Paid subscription period to date":"UTC calendar month fallback, billing period unavailable",billingPeriod:billing,quality:"sampled or delayed estimates",report,unmeasured:["billing-period authoritative usage","Workers CPU and shared SKU usage","Durable Object duration and WebSocket billing","KV and Durable Object storage","SQLite rows read/written"],admission:"blocked"};
 }
-export function analyticsClient(token:string):Query{
+export function analyticsQuery(token:string):Query{
  if(!token)throw Error("Cloudflare token required");
  return async(query,variables)=>{
   const response=await fetch("https://api.cloudflare.com/client/v4/graphql",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({query,variables}),redirect:"error",signal:AbortSignal.timeout(30000)});
