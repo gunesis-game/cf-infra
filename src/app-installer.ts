@@ -29,6 +29,13 @@ export class AppInstaller {
     }
   }
 
+  /** Reads the installed production dependency graph without running package code. */
+  async dependencies(root: string): Promise<unknown> {
+    const { CF_INFRA_TOKEN: _token, ...env } = process.env;
+    const { stdout } = await promisify(execFile)('pnpm', ['list', '--prod', '--depth', 'Infinity', '--json'], { cwd: root, env, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+    return JSON.parse(stdout);
+  }
+
   async #install(root: string): Promise<void> {
     const { CF_INFRA_TOKEN: _token, ...env } = process.env;
     try {

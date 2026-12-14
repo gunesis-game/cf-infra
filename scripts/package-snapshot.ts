@@ -1,3 +1,4 @@
+import type { Release } from '../src/release.ts';
 import type { PackageRelease } from '../src/launcher/package-release.ts';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile, mkdtemp, rename, rm } from 'node:fs/promises';
@@ -10,9 +11,10 @@ const maxTotal = 100 * 1024 * 1024;
 const namePattern = /^@gunesis-game\/[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch) {
-  const names = [...new Set(releases.map(r => r.name))];
-  if (new Set(releases.map(r => r.name + '@' + r.version)).size !== releases.length) throw new Error('Duplicate approved release');
+export async function snapshot(releases: readonly PackageRelease[], origin: string, output: string, token: string, fetcher: typeof fetch = fetch, libraries: readonly Release[] = []) {
+  const all = [...releases, ...libraries];
+  const names = [...new Set(all.map(r => r.name))];
+  if (new Set(all.map(r => r.name + '@' + r.version)).size !== all.length) throw new Error('Duplicate approved release');
   if (!token || !names.length || names.length > 50 || names.some(n => !namePattern.test(n))) throw new Error('Explicit unique organisation package names and a read token required');
   if (origin !== 'https://packages.gunesis.net') throw new Error('Unexpected proposed registry origin');
   const approvedNames = new Set(names);
@@ -46,7 +48,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
       const versions: Record<string, unknown> = Object.create(null);
       const time: Record<string, string> = Object.create(null);
       for (const [version, raw] of Object.entries(document.versions)) {
-        const approved = releases.find(r => r.name === name && r.version === version);
+        const approved = all.find(r => r.name === name && r.version === version);
         if (!approved) continue;
         const meta = raw as { name: string; version: string; dist: { tarball: string; integrity: string; shasum?: string } };
         if (!versionPattern.test(version) || meta.name !== name || meta.version !== version || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(meta.dist?.integrity)) throw new Error('Invalid version metadata');
@@ -78,7 +80,7 @@ export async function snapshot(releases: readonly PackageRelease[], origin: stri
         const installMetadata = Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]]));
         versions[version] = { name, version, ...installMetadata, dist: { integrity, shasum, tarball: origin + '/' + path, ...Object.fromEntries(['signatures', 'attestations'].filter(key => Object.hasOwn(meta.dist, key)).map(key => [key, (meta.dist as Record<string, unknown>)[key]])) } };
       }
-      const selected = releases.filter(r => r.name === name);
+      const selected = all.filter(r => r.name === name);
       if (selected.some(r => !Object.hasOwn(versions, r.version))) throw new Error('Approved version missing');
       const tags = Object.fromEntries(Object.entries(document['dist-tags']).filter(([, v]) => typeof v === 'string' && Object.hasOwn(versions, v)));
       if (!tags.latest) tags.latest = selected.at(-1)!.version;

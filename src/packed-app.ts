@@ -7,4 +7,5 @@ export interface PackedApp {
   /** What to publish at `listed.file`. */
   readonly content: string;
   readonly release?: PackageRelease;
+  readonly dependencyGraph?: unknown;
 }

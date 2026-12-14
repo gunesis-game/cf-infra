@@ -22,6 +22,8 @@ import { PageSources } from './src/page-sources.ts';
 import { Registry } from './src/registry.ts';
 import { RelayPlatform } from './src/relay-platform.ts';
 import { Report } from './src/report.ts';
+import { SupportingLibraries } from './src/supporting-libraries.ts';
+import libraries from './src/supporting-libraries.json' with { type: 'json' };
 import { SiteBuilder } from './src/site-builder.ts';
 import { WorkerPacker } from './src/worker-packer.ts';
 
@@ -54,15 +56,16 @@ const delivery = new Delivery(
   new SiteBuilder(new LauncherPacker(sources).pack({ page: `https://${host}`, port }), node, new PageSources(sources).read()),
   values['dry-run'] ? undefined : platform(),
   new BuildId(import.meta.dirname).compute() + hostKey,
-  values['dry-run'] ? async (releases) => {
+  values['dry-run'] ? async (releases, supporting) => {
     const directory = await mkdtemp(join(tmpdir(), 'cf-infra-registry-'));
     try {
-      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'));
+      const result = await snapshot(releases, 'https://packages.gunesis.net', join(directory, 'assets'), required('GITHUB_TOKEN'), fetch, supporting);
       console.log('Validated registry snapshot: %d files, %d bytes', result.files, result.bytes);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   } : undefined,
+  new SupportingLibraries(libraries),
 );
 
 const report = new Report(await delivery.run());

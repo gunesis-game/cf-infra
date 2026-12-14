@@ -9,6 +9,7 @@ import type { PackedApp } from './packed-app.ts';
 import type { PagePlatform } from './page-platform.ts';
 import type { PublishedPage } from './published-page.ts';
 import type { Registry } from './registry.ts';
+import type { SupportingLibraries } from './supporting-libraries.ts';
 import type { PackageRelease } from './launcher/package-release.ts';
 import type { Release } from './release.ts';
 import type { SiteBuilder } from './site-builder.ts';
@@ -24,7 +25,8 @@ export class Delivery {
   readonly #platform: PagePlatform | undefined;
   /** Identifies this repository's sources and contract version, and its settings. */
   readonly #buildId: string;
-  readonly #snapshot?: (releases: readonly PackageRelease[]) => Promise<void>;
+  readonly #libraries?: SupportingLibraries;
+  readonly #snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[]) => Promise<void>;
 
   constructor(
     registry: Registry,
@@ -34,7 +36,8 @@ export class Delivery {
     site: SiteBuilder,
     platform: PagePlatform | undefined,
     buildId: string,
-    snapshot?: (releases: readonly PackageRelease[]) => Promise<void>,
+    snapshot?: (releases: readonly PackageRelease[], libraries: readonly Release[]) => Promise<void>,
+    libraries?: SupportingLibraries,
   ) {
     this.#registry = registry;
     this.#installer = installer;
@@ -44,6 +47,7 @@ export class Delivery {
     this.#platform = platform;
     this.#buildId = buildId;
     this.#snapshot = snapshot;
+    this.#libraries = libraries;
   }
 
   async run(): Promise<Outcome[]> {
@@ -97,7 +101,9 @@ export class Delivery {
         if (!release) throw new Error('Missing original approved release');
         return release;
       });
-      await this.#snapshot(approved);
+      if (!this.#libraries) throw new Error('Missing supporting library policy');
+      const libraries = this.#libraries.select(apps.map(app => app.dependencyGraph), approved);
+      await this.#snapshot(approved, libraries);
     }
     return [...outcomes, ...this.#centralApp(central), ...await this.#publish(apps, { input: failed.length === 0 ? input : '', central }, published, lost)];
   }
@@ -122,7 +128,8 @@ export class Delivery {
         if (compliant === undefined) return { subject, status: 'not compliant', details: problems };
         if (compliant.wiring.relayed !== undefined) central.push(subject);
         const packed = this.#packer.pack(root, release, compliant);
-        apps.push(packed);
+        const dependencyGraph = this.#snapshot ? await this.#installer.dependencies(root) : undefined;
+        apps.push({ ...packed, dependencyGraph });
         return { subject, status: 'compliant', details: [packed.listed.pathUrl] };
       });
     } catch (error) {
