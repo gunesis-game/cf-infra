@@ -1,10 +1,10 @@
 # Launcher migration
 
-Delivery still serves the existing page and relay. The dry run builds a separate native candidate and a [bounded registry snapshot](package-snapshot.md). It deletes both after verification. Nothing here grants live admission.
+The deployed page and relay remain unchanged. The dry run builds a separate native candidate and a [bounded registry snapshot](package-snapshot.md). It deletes both after verification. Nothing here grants live admission.
 
 ## Entry points
 
-The native package starts at `launcher/bin.mjs`. Its `main.ts` requires an absolute `CF_INFRA_HOME` and selects a private pnpm executable, registry client and frozen installer. The existing page packs `legacy-main.ts` until cutover. That entry and its custom app extraction and Node updater are excluded from the native archive. Both use LauncherRuntime for foreground commands, single-instance startup, the browser, local server and relay. The existing page cannot switch to registry delivery through a settings flag.
+The native package starts at `launcher/bin.mjs`. Its `main.ts` requires an absolute `CF_INFRA_HOME` and selects a private pnpm executable, registry client and frozen installer. The page contains only the static UI, apps.json and two self-contained native scripts at the existing download URLs. LauncherRuntime handles foreground commands, single-instance startup, browser sign-in, local requests and relay traffic. A verified update becomes active on the next start. No running app is interrupted for a launcher upgrade.
 
 The launcher and isolated app use a Node 26 synchronous load hook for TypeScript inside node_modules. It leaves module resolution to Node and runs under the process's existing permissions. CI installs the actual archive, starts its isolated app entry, and checks that an installed TypeScript fixture cannot read a sibling file. App processes receive an empty environment.
 
@@ -36,4 +36,4 @@ The official [pnpm 12.29.0 release](https://github.com/pnpm/pnpm/releases/tag/v1
 
 ## Remaining cutover gates
 
-Verify both platform jobs, the approved production dependency closure including optional packages, actual Access authentication, encoded paths and immutable retention at the edge. Keep the legacy page path until these pass. Account-wide cost admission, disabled preview routes and all other Cloudflare security requirements still apply. No registry domain, Worker, credentials or deployment are created here.
+Verify both platform jobs, the approved production dependency closure including optional packages, actual Access authentication, encoded paths and immutable retention at the edge. Keep live publication disabled until these pass. The previously deployed page is unaffected by this source change. Account-wide cost admission, disabled preview routes and all other Cloudflare security requirements still apply. No registry domain, Worker, credentials or deployment are created here.

@@ -1,6 +1,6 @@
 # Static registry and launcher migration (draft)
 
-The existing Deliver workflow is the sole discovery and contract-validation pipeline. Its dry run now also prepares a bounded, temporary registry snapshot of the exact approved app releases; it deletes the output and never uploads it. No new workflow, schedule or Cloudflare resource is activated. The current packed launcher remains the production path during migration.
+The existing Deliver workflow is the sole discovery and contract-validation pipeline. Its dry run now also prepares a bounded, temporary registry snapshot of the exact approved app releases; it deletes the output and never uploads it. No new workflow, schedule or Cloudflare resource is activated. The deployed page remains unchanged during migration.
 
 The next delivery model is original package tarballs, approved version metadata and a catalogue with package-relative entries and integrity. Preserve historical approved releases and their dependency closure; do not expose other scoped packages by accident. The launcher and contract tooling need an explicit trusted infrastructure distribution decision. The legacy module packer currently limits what reaches the snapshot; removing that coupling is part of the cutover.
 
@@ -24,7 +24,7 @@ Reviewed historical lockfile sources can be supplied through src/retained-lockfi
 
 ## pnpm-first bootstrap candidate
 
-The dry run now builds both self-contained native bootstrap scripts from the same pnpm-packed launcher archive as the registry. Each embeds the standalone pnpm provisioning script, initial launcher archive and SHA256, and a native startup helper. Provisioning precedes offline package installation and atomic launcher activation; an existing validated update pointer takes precedence. No bootstrap candidates are published and existing production bootstrap scripts remain unchanged. The pnpm runtime shim layout and clean-machine execution still require real Windows/Linux verification. Bootstrap and updates share one offline installer. Production cutover remains pending.
+The dry run now builds both self-contained native bootstrap scripts from the same pnpm-packed launcher archive as the registry. Each embeds the standalone pnpm provisioning script, initial launcher archive and SHA256, and a native startup helper. Provisioning precedes offline package installation and atomic launcher activation; an existing validated update pointer takes precedence. Both platform jobs run the scripts built into the candidate page. Live publication is disabled. Bootstrap and updates share one offline installer. Production cutover remains pending.
 
 ## Local registry verification
 

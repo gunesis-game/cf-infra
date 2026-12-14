@@ -1,12 +1,12 @@
 # Running apps on users' computers, and reaching their data
 
-**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the packing of apps, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay is online since the same day, and a computer connects to it, and delivery accepts apps that keep data, but there is no central app yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, and partly built.** The launcher, the bootstrap scripts, the app catalogue, the page and its Worker exist and are tested, for apps that keep no data. The page is online since 2026-12-13, without apps. The relay is online since the same day, and a computer connects to it, and delivery accepts apps that keep data, but there is no central app yet, see [order of work](#order-of-work). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
-| **The page** | Cloudflare, static files | Starts the download of the bootstrap script, and holds the list of apps and their files |
+| **The page** | Cloudflare, static files | Starts the download of the bootstrap script, and holds the list of apps and their wiring |
 | **The launcher** | The computer of each user | Our program. Signs the user in, downloads the apps and runs them in Node.js |
 | **The relay** | Cloudflare | Passes [state and hydration](#state-and-hydration) between the launchers and one of them, the [host](#which-computer-is-the-host). Keeps no data and runs no app code |
 
@@ -57,13 +57,13 @@ One script does both: `bootstrap.ps1` for Windows, `bootstrap.sh` for Linux.
 
    | Step | Skipped when |
    | --- | --- |
-   | Download Node.js from nodejs.org into a folder of our own, and check it against the hash in the script | our folder has a working Node.js |
-   | Save the launcher, which is inside the script, in the same folder | our folder has a launcher. It updates itself, so it is never older than the one in the script |
+   | Verify and provision standalone pnpm and its private Node runtime | both pinned versions already work |
+   | Install the embedded launcher offline | a verified launcher is already selected |
    | Start the launcher | it is already running |
 
-5. The launcher runs in the background. It opens a page of its own in Ann's browser, at `127.0.0.1`, which goes to the sign-in unless the launcher still has a valid token. Access then asks once whether the launcher may act for her, and she clicks **Allow**. It then downloads new versions of the apps, and the page lists them. The page also has buttons to look for updates and to stop.
+5. The launcher opens the local interface. Page and registry Access use separate sign-in flows and separate credentials. Users can check for updates or stop the launcher from the interface.
 
-Ann keeps the script, and runs it again whenever she wants to start the apps. An old copy keeps working, because the launcher updates itself, Node.js and the apps from the list on the page.
+Ann can rerun the same script after a restart. A new Node runtime pin requires a refreshed script.
 
 - **The page and the scripts are static files behind Access.** Ann's browser is signed in already, so the download needs nothing extra, and it costs no Worker request.
 - **No token in the script.** It is the same file for everyone, and anyone who got a copy would still have to sign in.
@@ -76,9 +76,7 @@ Ann keeps the script, and runs it again whenever she wants to start the apps. An
 ### The Node.js version
 
 - The contract sets the major version, in `engines` of the contract package.
-- This repository pins the exact release and its hash for each system. It must be an LTS release.
-- The pin is in `src/node-release.json`, with the hashes that nodejs.org publishes.
-- The launcher installs a newly pinned release next to the old one. If it finds one, or a new launcher, before any app runs, it restarts itself at once. Otherwise the next start uses it. Node 26 had five security releases between June and December 2026, so a pinned version must not be left to age.
+- Both platform toolchain scripts pin Node 26.15.0 and verify the standalone pnpm download against the SHA-256 for the processor and operating system. The launcher does not replace the running Node process.
 
 ## Signing in
 
@@ -91,23 +89,19 @@ Access has **Managed OAuth** for programs that are not browsers. The launcher us
 
 ## How apps get to the computer
 
-Our workflow publishes, and only the launcher downloads:
+The dry run builds a page and a separate registry plan. Live publication remains disabled.
 
-1. The workflow takes the package from GitHub Packages, installs its dependencies without running scripts, and checks it, as it does today.
-2. It strips the types (`src/app-packer.ts`) and puts the modules of the app and its dependencies into **one file**. No bundler is needed, because the launcher unpacks the modules.
-3. It uploads that file as a static file on the page, next to the list (`src/site-builder.ts`):
+1. Delivery installs from GitHub Packages with scripts disabled and validates the contract and module graph.
+2. The registry plan contains original package archives, the private launcher archive, approved lockfiles and catalogue metadata.
+3. The page lists the approved wiring in apps.json.
 
 ```json
 {
-  "node": { "version": "26.15.0", "sha256": { "win-x64": "…", "linux-x64": "…" } },
-  "launcher": { "file": "/launcher-4f1c….mjs", "sha256": "…" },
   "apps": [
     {
       "name": "lobby",
       "package": "@gunesis-game/lobby",
       "version": "1.4.0",
-      "file": "/apps/lobby-9b2e….json",
-      "sha256": "…",
       "pathUrl": "http://lobby.localhost:4100/lobby/",
       "wiring": {
         "takes": ["Mount", "Orders", "SavedOrders"],
@@ -123,12 +117,9 @@ Our workflow publishes, and only the launcher downloads:
 
 An app can also have `computer`, the key of the only computer that runs it. Delivery writes that for the central app, see [which computer is the host](#which-computer-is-the-host). The launcher of every other computer leaves the app out.
 
-4. The launcher requests the list when it starts, and once a day while it runs. It downloads what is new, checks the hash, and unpacks it into its own folder. It refuses module names that lead out of that folder.
+4. The launcher requests the list at startup and once a day. It joins each page entry to an exact catalogue version. Private pnpm installs the frozen dependency graph with scripts disabled. Manifest, digest and real-path checks finish before activation. A failed update leaves the previous process running.
 
-- Users never contact GitHub Packages. It needs a GitHub token even for public packages, and would give users packages that nobody checked.
-- Users need no pnpm, and no install scripts run.
-- The hash finds damaged downloads. It does not protect against someone who can change the page, because the list is there too.
-- The build refuses native add-ons, which differ per system, and an app whose file is over 12.5 MiB, half of what Cloudflare accepts.
+Users need no GitHub credentials or system pnpm. See [launcher migration](launcher-migration.md) for verification and rollback.
 
 ## Running an app
 

@@ -20,15 +20,11 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 2. **Skip what is unchanged** (`src/delivery.ts`): the Worker has a variable with a hash of every release and of this repository's sources, and with the version of each app on the page. If nothing changed, only Access and the addresses are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
 4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create, what its constructor takes, and whether it is the [central app](data-relay.md#state-and-hydration). There can be only one: if there are two, the run fails, names both and publishes nothing.
-5. **Pack** (`src/app-packer.ts`): strip types with Node, let V8 find the imports, and put the modules of the app and its dependencies in one file. There is no bundler. Which module formats are accepted is decided here, for an app and its dependencies alike: only ES modules with static imports. This step refuses CommonJS files, import attributes (such as JSON modules) and every dynamic `import()`. It also refuses `cloudflare:` imports in dependencies, which the contract only checks in an app's own code. An app that needs data kept, described by interfaces that extend `Stateful`, is refused after this step if there is no central app.
-6. **Make the page** (`src/site-builder.ts`): the list of apps, their files, the launcher, the bootstrap scripts and the page itself.
-7. **Publish** (`src/page-platform.ts`), only when started by hand: see [below](#publishing).
+5. **Validate modules.** `src/module-policy.ts` uses Node and V8 to traverse imports without running code. It rejects paths outside the installation, native add-ons, CommonJS, import attributes, dynamic imports and Cloudflare imports. Only the Worker build rewrites module specifiers.
+6. **Build the page.** `src/app-catalogue.ts` records the original package entry and app wiring. `src/site-builder.ts` writes apps.json and serves the two native bootstrap scripts beside the static UI. The launcher and apps have no separate download files on the page.
+7. **Verify the registry.** The [snapshot dry run](package-snapshot.md) checks original archives and lockfiles and compares installed dependency graphs. The bootstrap embeds exactly the launcher archive in the snapshot.
 
-App code is never run in a workflow: it is only read, parsed and uploaded.
-
-Steps 1 and 3 to 6 run every day, with `deliver --dry-run` in a job without Cloudflare credentials. Without a Cloudflare account to compare with, step 2 is skipped and every package is checked each time.
-
-Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost-admission.md) still refuses every write to Cloudflare, except the few that the owner approved for this page: `scripts/cost-admission.ts` lists them, `src/cloudflare-api.ts` checks each one, and nothing can override it. Tests cover step 7 with an in-memory account.
+The daily job runs without Cloudflare credentials and skips step 2. The manual publication job has been removed during migration. The live CLI checks registry admission first, so the existing page and relay exceptions cannot enable this cutover. The publishing behaviour below is exercised against an in-memory account only.
 
 ## When something is wrong
 
