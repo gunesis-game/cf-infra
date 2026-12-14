@@ -66,3 +66,7 @@ Delivery packs the local private launcher package using native pnpm pack with li
 ## Native archive integration test
 
 The existing launcher test suite now packs the real trusted package, installs its local archive offline in a temporary project with scripts disabled, verifies its installed version, and executes its installed entry with an isolated CF_INFRA_HOME and --stop. The pnpm entry is obtained from the enclosing pnpm invocation rather than relying on shell command shims on Windows. This test does not start the HTTP listener, execute application code, or contact Cloudflare. The package entry checks the real executable path to handle pnpm symlinks.
+
+## Archive layout and installation reuse
+
+The native archive now preserves launcher/ and relay/ sibling directories, so existing relative imports resolve without rewriting. The subprocess integration test uses the installed launcher/bin.mjs. The native installer uses a lockfile-hash directory and checks the installed manifest, entry containment and lockfile before reuse across launcher restarts. The registry catalogue is fetched once per update. Old package directories are not removed while a process may still use them; retirement cleanup is outstanding. The full native archive test had previously failed on both platforms because relay/ was omitted. The fix requires CI confirmation.

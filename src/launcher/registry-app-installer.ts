@@ -12,6 +12,7 @@ export class RegistryAppInstaller {
   readonly #folders: Pick<AppFolders, 'of'>;
 
   readonly #installed = new Map<string, { hash: string; folder: string; entry: string }>();
+  #catalogue?: Promise<RegistryRelease[]>;
 
   constructor(files: Pick<RegistryFiles, 'lockfile' | 'catalogue'>, pnpm: Pick<PnpmInstaller, 'install'>, folders: Pick<AppFolders, 'of'>) {
     this.#files = files;
@@ -20,7 +21,7 @@ export class RegistryAppInstaller {
   }
 
   async install(app: ListedApp, selected?: RegistryRelease): Promise<InstalledApp> {
-    const release = selected ?? (await this.#files.catalogue()).find(r => r.name === app.package && r.version === app.version);
+    const release = selected ?? (await (this.#catalogue ??= this.#files.catalogue())).find(r => r.name === app.package && r.version === app.version);
     if (!release) throw new Error('No approved registry release');
     // The existing authenticated page remains authoritative for app wiring and host assignment.
     if (app.package !== release.name || app.version !== release.version || app.package !== '@gunesis-game/' + app.name) throw new Error('Registry release differs from approved app');
@@ -31,5 +32,8 @@ export class RegistryAppInstaller {
   }
 
   /** Never delete a directory while an earlier process could still be using it. */
-  clean(_apps: readonly ListedApp[]): void {}
+  clean(_apps: readonly ListedApp[]): void { this.#catalogue = undefined; }
+
+  /** Refresh once per update, not once per application. */
+  refresh(): void { this.#catalogue = undefined; }
 }

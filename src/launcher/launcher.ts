@@ -19,7 +19,7 @@ export class Launcher implements LauncherActions {
   readonly #home: HomeFolder;
   readonly #signIn: SignIn;
   readonly #files: PageFiles;
-  readonly #apps: Pick<AppInstaller, 'install' | 'clean'>;
+  readonly #apps: Pick<AppInstaller, 'install' | 'clean'> & { refresh?: () => void };
   readonly #node: NodeInstaller | undefined;
   readonly #runner: AppRunner;
   readonly #receiver: RelayReceiver;
@@ -36,7 +36,7 @@ export class Launcher implements LauncherActions {
     home: HomeFolder,
     signIn: SignIn,
     files: PageFiles,
-    apps: Pick<AppInstaller, 'install' | 'clean'>,
+    apps: Pick<AppInstaller, 'install' | 'clean'> & { refresh?: () => void },
     node: NodeInstaller | undefined,
     runner: AppRunner,
     receiver: RelayReceiver,
@@ -103,6 +103,7 @@ export class Launcher implements LauncherActions {
     });
     // Only before any app runs, because it ends what the user is doing. Otherwise the next start uses it.
     if (program !== undefined && this.#restart && this.processes.size === 0) return this.#restart(program);
+    this.#apps.refresh?.();
     const apps = list.apps.filter(({ computer }) => computer === undefined || computer === this.computer);
     if (this.processes.size === 0) {
       this.#apps.clean(apps);

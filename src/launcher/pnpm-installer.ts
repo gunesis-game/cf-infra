@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rm, writeFile, lstat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { HomeFolder } from './home-folder.ts';
@@ -37,7 +37,24 @@ export class PnpmInstaller {
     const parent = this.#home.in('pnpm-apps', name.slice(name.indexOf('/') + 1));
     await mkdir(parent, { recursive: true, mode: 0o700 });
     const staged = join(parent, randomUUID() + '.unfinished');
-    const folder = join(parent, version + '-' + randomUUID());
+    const folder = join(parent, lockSha256);
+    const verify = async (directory: string) => {
+      if ((await lstat(directory)).isSymbolicLink()) throw new Error('Unexpected installation symlink');
+      const base = await realpath(directory);
+      const root = await realpath(join(directory, 'node_modules', name));
+      const target = await realpath(join(root, entry));
+      const inside = (parent: string, child: string) => {
+        const path = relative(parent, child);
+        return path !== '' && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+      };
+      if (!inside(base, root) || !inside(root, target)) throw new Error('Installed entry escapes its package');
+      const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+      if (manifest.name !== name || manifest.version !== version) throw new Error('Installed package differs from approved release');
+      if (createHash('sha256').update(await readFile(join(directory, 'pnpm-lock.yaml'))).digest('hex') !== lockSha256) throw new Error('Frozen lockfile changed');
+      return relative(base, target);
+    };
+    try { await lstat(folder); return { folder, entry: join(folder, await verify(folder)) }; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     await mkdir(staged, { mode: 0o700 });
     try {
       await writeFile(join(staged, 'pnpm-lock.yaml'), lockfile);
@@ -68,16 +85,7 @@ export class PnpmInstaller {
       // pnpm itself verifies the tarball integrity in the frozen lockfile.
       const lock = await readFile(join(staged, 'pnpm-lock.yaml'));
       if (createHash('sha256').update(lock).digest('hex') !== lockSha256) throw new Error('Frozen lockfile changed');
-      const root = await realpath(join(staged, 'node_modules', name));
-      const target = await realpath(join(root, entry));
-      const inside = (base: string, child: string) => {
-        const path = relative(base, child);
-        return path !== '' && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
-      };
-      if (!inside(await realpath(staged), root) || !inside(root, target)) throw new Error('Installed entry escapes its package');
-      const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-      if (manifest.name !== name || manifest.version !== version) throw new Error('Installed package differs from approved release');
-      const relativeEntry = relative(await realpath(staged), target);
+      const relativeEntry = await verify(staged);
       await rename(staged, folder);
       return { folder, entry: join(folder, relativeEntry) };
     } finally {

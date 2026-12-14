@@ -44,7 +44,7 @@ if (options.includes('--stop')) {
   process.exitCode = failed ? 1 : 0;
 } else {
   // The packed launcher has its modules in one folder, with this file at code/launcher/.
-  const codeDir = packaged ? import.meta.dirname : resolve(import.meta.dirname, '../..');
+  const codeDir = packaged ? resolve(import.meta.dirname, '..') : resolve(import.meta.dirname, '../..');
   const { page, port, registry }: Settings = packaged ? { page: 'https://apps.gunesis.net', port: 4100, registry: true } : JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
   const log = new LogFile(home.in('logs', 'launcher.log'));
   const tell = (text: string, failed = false): Promise<void> => {
@@ -70,7 +70,7 @@ if (options.includes('--stop')) {
   const files = new PageFiles(page, signIn);
   const key = new ComputerKey(home);
   const connection = new RelayConnection(new RelayLinks(page, signIn), (nonce) => key.prove(nonce), (question, body) => receiver.answer(question, body), log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, packaged ? 'run-app.mjs' : 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, packaged ? 'launcher/run-app.mjs' : 'run-app.js'), new LogFile(home.in('logs', `${app.name}.log`)), connection, after));
   const receiver = new RelayReceiver(connection, runner, files);
   const folders = new AppFolders(home);
   const apps = registrySignIn === undefined ? new AppInstaller(home, files, folders) : new RegistryAppInstaller(

@@ -29,7 +29,7 @@ test('native pnpm packs and installs the actual trusted launcher', { timeout: 12
     const installed = join(project, 'node_modules', '@gunesis-game', 'cf-infra-launcher');
     const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
     assert.equal(manifest.version, archive.version);
-    await promisify(execFile)(process.execPath, [join(installed, 'bin.mjs'), '--stop'], { cwd: project, env: { ...env, CF_INFRA_HOME: home }, timeout: 15_000 });
+    await promisify(execFile)(process.execPath, [join(installed, 'launcher', 'bin.mjs'), '--stop'], { cwd: project, env: { ...env, CF_INFRA_HOME: home }, timeout: 15_000 });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
