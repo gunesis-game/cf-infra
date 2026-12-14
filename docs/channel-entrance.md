@@ -1,10 +1,12 @@
 # Sending to a channel over HTTP
 
-**Status: approved by the owner, built and online since 2026-12-14. A program can sign in and reach the relay. No app has answered one yet, because none is on a channel.** The approval is one of the exceptions in [AGENTS.md](../AGENTS.md#approved-exceptions), and what it covers is [below](#what-the-owner-decided).
+**Status: approved by the owner, built and online since 2026-12-14. A program can sign in and reach the relay. No app has answered one yet. The first one on a channel, `agent-nav-mcp` 0.3.0, is online since the same day.** The approval is one of the exceptions in [AGENTS.md](../AGENTS.md#approved-exceptions), and what it covers is [below](#what-the-owner-decided).
 
 ## The problem
 
-Only apps can send to a [channel](data-relay.md#messages-and-channels), through the WebSocket of the launcher on their computer. A program elsewhere on the internet has no launcher, but nearly every program can send an HTTP request. [Keys](data-relay.md#programs-that-use-an-app) do not help, because they work only on the same computer.
+Only apps can send to a [channel](data-relay.md#messages-and-channels), through the WebSocket of the launcher on their computer. A program elsewhere on the internet has no launcher, but nearly every program can send an HTTP request.
+
+This is the only way for programs, also for those on the same computer as the app. There were keys for those, which used nothing of Cloudflare and needed no channel. The owner had them removed on 2026-12-14, to have one way in and no keys to copy or lose.
 
 ## The idea
 

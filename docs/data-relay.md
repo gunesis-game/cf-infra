@@ -1,6 +1,6 @@
 # Running apps on users' computers, and the messages between them
 
-**Status: approved by the owner on 2026-12-13, built, and online.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. Nobody has published an app yet that sends messages or is on a channel, so with the real Cloudflare, no message of an app has gone through the relay. The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, built, and online.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. The first app on a channel, `agent-nav-mcp` 0.3.0, is online since 2026-12-14, but no message is known to have reached it yet with the real Cloudflare. The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -133,26 +133,13 @@ Our workflow publishes a registry and a project, and pnpm installs that:
 - Each app runs in a process of its own, which starts with the first request and starts again if the app stops it. The launcher has the local web server and the token, and only passes requests and answers to the app.
 - **Address:** `http://<app>.localhost:<port>` followed by the declared path. The port is the same on every computer, because the contract says that `Mount` is decided at delivery and is the same for every instance. The port is also what makes sure that only one launcher runs: a second one cannot get it, asks the first to open the apps, and stops. If another program uses the port, the launcher says so and stops.
 - The server listens on this computer only, at `127.0.0.1` and `::1`. Browsers can try the second one first, so nobody else may have it. It refuses requests with another `Host`, and requests without a secret cookie that the launcher gives the user's browser. Otherwise other websites, and other users of the same computer, could use the apps as Ann. The app does not see the cookie. Every app has a cookie of its own, which ends when the launcher stops. Browsers also say which site makes a request, and the launcher refuses those that another site makes, so one app cannot use another.
-- **Programs that are not browsers** use an app on the same computer [with a key](#programs-that-use-an-app). From elsewhere, they send to its channel [over HTTP](channel-entrance.md).
+- **Programs that are not browsers** cannot use that address. They send to the channel of an app [over HTTP](channel-entrance.md), also from the same computer. An app without a channel is only for browsers.
 - A request of more than 16 MiB gets `413`. An answer can have any size, and goes to the browser while the app makes it.
 - **Every app runs through the same code.** `src/launcher/app-runner.ts` has the processes, and `src/launcher/app/app-starter.ts` gives the constructor what it takes. Nothing there depends on which app it is.
 - **At most one process of an app runs on a computer.** A new version starts after the earlier one has ended, which can finish its answers first, for at most a minute. Requests wait for that.
 - **Node's permission model** limits each app to reading what is installed, which includes the code of the other apps, and using the [folders that it asked for](#the-folders-of-an-app). Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
 - If somebody is subscribed but no answer comes within 10 seconds, `produce` throws an error. The message may have been handled anyway. The launcher does not try again, because that could do something twice.
 - Log messages go to a file per app on the user's computer, of at most 5 MiB, and one older file. The owner does not see them.
-
-### Programs that use an app
-
-Anything on the computer that sends HTTP requests can use an app, such as a script, an editor or an agent. The launcher knows no protocol: it passes on the request and the answer like those of a browser.
-
-1. Ann gives the program a name on the page of the launcher, and chooses the app. She gets the address and a key, which is shown once.
-2. The program sends the key with every request, in the header `Authorization: Bearer <key>`.
-3. The launcher checks it, removes the header, and passes the request to the app with Ann's identity. The app decides what she may do, as always. It is not told that a program asked.
-
-- A key is for one program and one app, and opens nothing of the launcher itself. It lasts until Ann removes it or makes a new one for the same program and app, also after a restart.
-- It acts for whoever is signed in to the launcher. If nobody is, the program gets `401`, and Ann has to sign in again.
-- Any program that has the key can use that app as Ann, so it is as secret as a password. `programs.json` in the folder of the launcher has only its hash (`src/launcher/program-keys.ts`).
-- The address works only on the same computer. Other computers and websites cannot reach an app. Apps have no network, so they reach each other only with [messages](#messages-and-channels).
 
 ## The relay
 
@@ -325,10 +312,10 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 5. Build the relay, and connect launchers to it. Done on 2026-12-13, in code and tests: two launchers on one computer reach each other through our Worker and relay, with Cloudflare imitated.
 6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare, and online since the same day. One computer stayed connected then, to [measure](#measured) that the relay hibernates.
 7. Let delivery accept every app that complies. Approved by the owner and done on 2026-12-13.
-8. Let [programs use an app](#programs-that-use-an-app) with a key. Done on 2026-12-14, tested, and online since the same day. Not yet tried with the first published app, `agent-nav-mcp`, which is for such programs.
+8. Let programs on the same computer use an app with a key. Done on 2026-12-14, and removed the same day, when the owner decided that programs only [send to a channel](channel-entrance.md).
 9. Move to contract 0.9.1: [messages and channels](#messages-and-channels) instead of requests for data. Done on 2026-12-14, in code and tests. Online since the same day, with `agent-nav-mcp` 0.2.1, which was made for it.
 10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, and online since the same day. [Tried](channel-entrance.md#tried-with-the-real-cloudflare) with a real program, but no app has answered one yet.
-11. Try a hub and an app that sends to it with the real relay, also from a second computer. Nobody has published one yet.
+11. Try a hub and an app that sends to it with the real relay, also from a second computer. A hub is published, `agent-nav-mcp` 0.3.0, but no app that sends to one.
 
 ## Sources
 
