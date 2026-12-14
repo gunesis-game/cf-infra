@@ -1,6 +1,6 @@
 # Sending to a channel over HTTP
 
-**Status: approved by the owner, built and online since 2026-12-14. A program can sign in and reach the relay. No app has answered one yet. The first one on a channel, `agent-nav-mcp` 0.3.0, is online since the same day.** The approval is one of the exceptions in [AGENTS.md](../AGENTS.md#approved-exceptions), and what it covers is [below](#what-the-owner-decided).
+**Status: approved by the owner, built and online since 2026-12-14. A program on the internet signed in and got answers from an app the same day.** The approval is one of the exceptions in [AGENTS.md](../AGENTS.md#approved-exceptions), and what it covers is [below](#what-the-owner-decided).
 
 ## The problem
 
@@ -139,9 +139,11 @@ On 2026-12-14, right after the first upload, the owner added `https://apps.gunes
 
 The analytics count every event in full. Cloudflare charges a request for a connection and one for 20 messages, and does not mention the end of a connection. So this agrees with the 1.1 requests [above](#cost). Even if all three were charged in full, 100 requests a day would be 300, under 2% of our ceiling.
 
+**An app answered.** Later that day, `agent-nav-mcp` 0.3.0 was open on a computer of the owner, and the same program sent to its channel. Both requests got `200`, and the program showed that it was connected, without tools, because the app had none yet. Before the app was open, the same address answered `503`.
+
 **A sign-in for a channel opens nothing else.** The owner signed in to a temporary script the same day, which then used its token as a program could. `/channels/notes` let it through, with `503`. `/identity`, `/`, `/npm/` and `/relay` all refused it with `401`. The script also asked to renew the token for the page instead of the channel. Access did give out a token then, but the same four addresses refused that one too.
 
-Not tried yet: an answer from an app.
+**A program used an app.** Version 0.4.0 of `agent-nav-mcp` got two tools the same day. Claude called both through the channel, three calls in all, and each got the right answer.
 
 ## What the owner decided
 
