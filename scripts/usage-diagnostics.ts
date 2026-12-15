@@ -1,6 +1,6 @@
-import {AnalyticsFailure,describeFailure,analyticsRows} from "./analytics-errors.ts";
-type Query=(query:string,variables:Record<string,string>)=>Promise<unknown>;
-type Reader={get<T>(path:string):Promise<T>};
+import {describeFailure,analyticsRow,metricValue} from "./analytics-errors.ts";
+import type {Query} from "./analytics-errors.ts";
+import type {Reader} from "./rest-errors.ts";
 export function billingPeriods(raw:unknown,now:Date){
  if(!Array.isArray(raw))throw Error("Invalid subscription collection");
  return raw.flatMap(s=>{
@@ -31,14 +31,9 @@ export async function diagnostics(api:Reader,query:Query,account:string,now=new 
    const filter=d.time?"datetime_geq:$from,datetime_leq:$to":"date_geq:$from,date_leq:$to";
    const q="query Diagnostic($account:string!,$from:"+scalar+"!,$to:"+scalar+"!){viewer{accounts(filter:{accountTag:$account}){"+d.node+"(limit:100,filter:{"+filter+"}){"+d.fields+"}}}}";
    const r=await query(q,variables) as any;
-   const rows=analyticsRows(r,d.node);
-   if(rows.length!==1)throw new AnalyticsFailure("unexpected-aggregate");
+   const row=analyticsRow(r,d.node);
    const values:Record<string,number>={};
-   for(const key of d.keys){
-    const v=rows[0]?.[d.group]?.[key];
-    if(typeof v!=="number"||!Number.isFinite(v)||v<0)throw new AnalyticsFailure("invalid-metric");
-    values[key]=v;
-   }
+   for(const key of d.keys)values[key]=metricValue(row?.[d.group]?.[key]);
    measurements[d.metric]={status:"diagnostic-only",values};
   }catch(e){measurements[d.metric]={status:"unknown",values:null,failure:describeFailure(e)};}
  }

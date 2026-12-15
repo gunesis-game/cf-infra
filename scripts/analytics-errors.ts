@@ -1,3 +1,4 @@
+export type Query=(query:string,variables:Record<string,string>)=>Promise<unknown>;
 // Never print provider messages, response bodies, credentials or arbitrary errors.
 const reasons=new Set(["graphql-errors","empty-result","unexpected-account","incomplete-result","invalid-metric","unexpected-aggregate","unexpected-action","transport-failure","invalid-response"]);
 export class AnalyticsFailure extends Error {
@@ -18,4 +19,13 @@ export function analyticsRows(response:unknown,key:string):any[]{
  if(!result.length)throw new AnalyticsFailure("empty-result");
  if(result.length>=100)throw new AnalyticsFailure("incomplete-result");
  return result;
+}
+export function analyticsRow(response:unknown,key:string):any{
+ const result=analyticsRows(response,key);
+ if(result.length!==1)throw new AnalyticsFailure("unexpected-aggregate");
+ return result[0];
+}
+export function metricValue(value:unknown):number{
+ if(typeof value!=="number"||!Number.isFinite(value)||value<0)throw new AnalyticsFailure("invalid-metric");
+ return value;
 }

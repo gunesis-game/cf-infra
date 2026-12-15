@@ -20,11 +20,11 @@ export class HomeFolder {
 
   /** Only this user of the computer can read the file. On Windows that comes from the folder it is in. */
   write(name: string, content: string | Buffer): void {
-    this.add(name, (unfinished) => writeFileSync(unfinished, content, { mode: 0o600 }));
+    this.#add(name, (unfinished) => writeFileSync(unfinished, content, { mode: 0o600 }));
   }
 
   /** Lets `make` create a file or folder under a temporary name, and then gives it its real one. */
-  add(name: string, make: (unfinished: string) => void): void {
+  #add(name: string, make: (unfinished: string) => void): void {
     const unfinished = this.in(`${name}.${randomUUID()}.unfinished`);
     mkdirSync(dirname(unfinished), { recursive: true, mode: 0o700 });
     try {

@@ -3,11 +3,7 @@ import { promisify } from 'node:util';
 
 /** Runs the pnpm of the workflow. It never gets the Cloudflare token, and never runs the scripts of a package. */
 export class Pnpm {
-  readonly #program: string;
-
-  constructor(program = process.env.npm_execpath ?? 'pnpm') {
-    this.#program = program;
-  }
+  readonly #program = process.env.npm_execpath ?? 'pnpm';
 
   async run(folder: string, ...options: string[]): Promise<void> {
     const { CF_INFRA_TOKEN: _token, ...env } = process.env;

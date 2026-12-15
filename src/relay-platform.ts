@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { CloudflareApi } from './cloudflare-api.ts';
 import type { WorkerCode } from './worker-code.ts';
+import { WorkerScript } from './worker-script.ts';
 
 /**
  * Publishes the Worker that has the relay, a Durable Object. It gets no address, so only the binding of the page's
@@ -8,60 +9,30 @@ import type { WorkerCode } from './worker-code.ts';
  */
 export class RelayPlatform {
   readonly #api: Pick<CloudflareApi, 'call'>;
-  readonly #code: WorkerCode;
-  readonly #worker = 'cf-infra-relay';
+  readonly #script: WorkerScript;
   readonly #class = 'RelayObject';
-  readonly #ownTag = 'cf-infra-managed';
-  readonly #compatibilityDate = '2026-12-01';
-  /** For one message. Cloudflare's default is 30 seconds. */
-  readonly #cpuMs = 1000;
 
   constructor(api: Pick<CloudflareApi, 'call'>, code: WorkerCode) {
     this.#api = api;
-    this.#code = code;
+    // For one message. Cloudflare's default is 30 seconds.
+    this.#script = new WorkerScript(api, 'cf-infra-relay', code, 1000);
   }
 
   /** How the Worker of the page reaches the relay. */
   get binding(): object {
-    return { type: 'durable_object_namespace', name: 'RELAY', class_name: this.#class, script_name: this.#worker };
+    return { type: 'durable_object_namespace', name: 'RELAY', class_name: this.#class, script_name: this.#script.name };
   }
 
   /** Uploads the relay, unless it is already there. Returns whether it changed anything. */
   async publish(): Promise<boolean> {
-    const scripts = await this.#api.call('GET', '/workers/scripts') as { id: string; tags?: string[] | null }[];
-    const worker = scripts.find(({ id }) => id === this.#worker);
-    if (worker !== undefined && !worker.tags?.includes(this.#ownTag)) throw new Error(`a Worker named ${this.#worker} already exists, and delivery did not make it`);
+    const exists = await this.#script.exists();
     const domains = await this.#api.call('GET', '/workers/domains') as { hostname: string; service: string }[];
-    const domain = domains.find(({ service }) => service === this.#worker);
-    if (domain !== undefined) throw new Error(`the Worker ${this.#worker} has the address ${domain.hostname}, but may have none; remove it by hand`);
-    const variables = {
-      PUBLISHED: createHash('sha256').update(JSON.stringify([this.#code.main, [...this.#code.modules], this.#compatibilityDate, this.#cpuMs])).digest('hex'),
-    };
-    const same = worker !== undefined && await this.#has(variables);
-    if (!same) await this.#upload(variables);
-    const path = `/workers/scripts/${this.#worker}/subdomain`;
-    const address = await this.#api.call('GET', path);
-    if (address.enabled || address.previews_enabled) await this.#api.call('POST', path, { enabled: false, previews_enabled: false });
+    const domain = domains.find(({ service }) => service === this.#script.name);
+    if (domain !== undefined) throw new Error(`the Worker ${this.#script.name} has the address ${domain.hostname}, but may have none; remove it by hand`);
+    const published = createHash('sha256').update(JSON.stringify(this.#script.settings)).digest('hex');
+    const same = exists && (await this.#script.variables()).PUBLISHED === published;
+    if (!same) await this.#script.upload({ PUBLISHED: published }, [], { exports: { [this.#class]: { type: 'durable-object', storage: 'sqlite' } } });
+    await this.#script.closeOtherAddresses();
     return !same;
-  }
-
-  async #has(variables: Record<string, string>): Promise<boolean> {
-    const { bindings = [] } = await this.#api.call('GET', `/workers/scripts/${this.#worker}/settings`) as { bindings?: { name: string; text?: string }[] };
-    return Object.entries(variables).every(([name, text]) => bindings.some((binding) => binding.name === name && binding.text === text));
-  }
-
-  async #upload(variables: Record<string, string>): Promise<void> {
-    const form = new FormData();
-    form.append('metadata', new Blob([JSON.stringify({
-      main_module: this.#code.main,
-      compatibility_date: this.#compatibilityDate,
-      tags: [this.#ownTag],
-      bindings: Object.entries(variables).map(([name, text]) => ({ type: 'plain_text', name, text })),
-      exports: { [this.#class]: { type: 'durable-object', storage: 'sqlite' } },
-      limits: { cpu_ms: this.#cpuMs },
-      observability: { enabled: true, logs: { enabled: true, invocation_logs: false } },
-    })], { type: 'application/json' }));
-    for (const [module, code] of this.#code.modules) form.append(module, new Blob([code], { type: 'application/javascript+module' }), module);
-    await this.#api.call('PUT', `/workers/scripts/${this.#worker}`, form);
   }
 }

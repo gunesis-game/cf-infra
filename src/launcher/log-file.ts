@@ -4,13 +4,12 @@ import { dirname } from 'node:path';
 /** A log on the user's computer. Keeps one older file, so it cannot fill the disk. */
 export class LogFile {
   readonly #file: string;
-  readonly #limit: number;
+  readonly #limit = 5 * 1024 * 1024;
   #size: number;
 
-  constructor(file: string, limit = 5 * 1024 * 1024) {
+  constructor(file: string) {
     mkdirSync(dirname(file), { recursive: true });
     this.#file = file;
-    this.#limit = limit;
     this.#size = existsSync(file) ? statSync(file).size : 0;
   }
 

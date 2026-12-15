@@ -9,7 +9,7 @@ import { applicationBodies, applicationDifferences, covers, domain, emails, goog
 import type { App, Policy, Provider } from './access.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
-export type Call = (method: Method, path: string, body?: object) => Promise<any>;
+type Call = (method: Method, path: string, body?: object) => Promise<any>;
 
 /** Half of the 50 users that Zero Trust includes for free. */
 const maxUsers = 25;

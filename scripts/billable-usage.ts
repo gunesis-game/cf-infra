@@ -1,7 +1,7 @@
 import {describeRestFailure} from "./rest-errors.ts";
+import type {Reader} from "./rest-errors.ts";
 import {classifyBillingRecords} from "./billing-classification.ts";
 // Billing-source records are retrospective observations, not admission evidence.
-type Reader={get<T>(path:string):Promise<T>};
 const unknown={status:"unknown",covered:null,activeSubscriptions:null,recordCount:null,recordedPositiveCost:null,confirmedHeadroom:null,admission:"blocked"} as const;
 // Catalog visibility is independent of quota semantics. Never emit catalog values.
 export async function inspectBillableCatalog(api:Reader,serviceNames:readonly string[]){

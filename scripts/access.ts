@@ -1,7 +1,7 @@
 /** How people sign in. It says nothing about what they may do. Used by the setup of the account and by delivery. */
 import { isDeepStrictEqual } from 'node:util';
 
-export type Rule = { email: { email: string } } | { login_method: { id: string } };
+type Rule = { email: { email: string } } | { login_method: { id: string } };
 export type Policy = { id: string; name: string; decision: string; include: Rule[]; require: Rule[]; exclude: Rule[]; reusable?: boolean };
 export type Provider = { id: string; name: string; type: string };
 

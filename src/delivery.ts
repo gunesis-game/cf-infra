@@ -56,7 +56,7 @@ export class Delivery {
         releases.push(await this.#registry.release(name));
       } catch (error) {
         unread.push(name);
-        outcomes.push({ subject: name, status: 'failed', details: [(error as Error).message] });
+        outcomes.push(this.#failed(name, error));
       }
     }
     const input = this.#hash(JSON.stringify([this.#buildId, releases]));
@@ -88,7 +88,7 @@ export class Delivery {
       const changed = await platform.verify();
       return { subject: platform.address, status: changed ? 'published' : 'up to date', details: changed ? [...details, 'only the relay changed'] : details };
     } catch (error) {
-      return { subject: platform.address, status: 'failed', details: [(error as Error).message] };
+      return this.#failed(platform.address, error);
     }
   }
 
@@ -106,7 +106,7 @@ export class Delivery {
         return { subject, status: 'compliant', details: [listed.pathUrl] };
       });
     } catch (error) {
-      return { subject, status: 'failed', details: [(error as Error).message] };
+      return this.#failed(subject, error);
     }
   }
 
@@ -116,7 +116,7 @@ export class Delivery {
     try {
       outcome = await this.#take(await this.#registry.release(name, version), apps);
     } catch (error) {
-      outcome = { subject: `${name}@${version}`, status: 'failed', details: [(error as Error).message] };
+      outcome = this.#failed(`${name}@${version}`, error);
     }
     const kept = outcome.status === 'compliant';
     outcomes.push(kept ? { ...outcome, details: ['users keep this version'] } : outcome);
@@ -140,8 +140,12 @@ export class Delivery {
         { subject, status: changed ? 'published' : 'up to date', details },
       ];
     } catch (error) {
-      return [{ subject, status: 'failed', details: [(error as Error).message] }];
+      return [this.#failed(subject, error)];
     }
+  }
+
+  #failed(subject: string, error: unknown): Outcome {
+    return { subject, status: 'failed', details: [(error as Error).message] };
   }
 
   #short(packageName: string): string {

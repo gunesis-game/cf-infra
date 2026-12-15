@@ -1,3 +1,4 @@
+export type Reader={get<T>(path:string):Promise<T>};
 // Only fixed classifications may cross the diagnostic boundary.
 const reasons=new Set(["authentication-failure","authorization-failure","endpoint-unavailable","invalid-request","rate-limited","provider-failure","unexpected-http-status","network-failure","timeout","invalid-response","incomplete-response","api-rejected","transport-failure"]);
 export class RestFailure extends Error{

@@ -1,10 +1,10 @@
 import {RestFailure,httpFailure,transportFailure} from "./rest-errors.ts";
+import type {Reader} from "./rest-errors.ts";
 import {resolve} from "node:path";
 import {analyticsQuery,measureUsage} from "./usage-headroom.ts";
 import {inspectBillableUsage} from "./billable-usage.ts";
 import {diagnostics} from "./usage-diagnostics.ts";
 import {pathToFileURL} from "node:url";
-type Reader={get<T>(path:string):Promise<T>};
 type SpendPolicy={product_id:string;action:string;enabled:boolean;threshold_cents:number;current_state?:{status:string;balance_cents:number|null}};
 export async function inspectCost(api:Reader){
   const inventory:Record<string,number>={};
@@ -58,11 +58,13 @@ export function costReader(account:string,token:string):Reader{
   }};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
-  const report=await inspectCost(costReader(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""));
+  const account=process.env.CF_ACCOUNT_ID??"",token=process.env.CF_INFRA_TOKEN??"";
+  const api=costReader(account,token),query=analyticsQuery(token);
+  const report=await inspectCost(api);
   const now=new Date();
-  const diagnostic=await diagnostics(costReader(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""),analyticsQuery(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"",now);
-  const usage=await measureUsage(analyticsQuery(process.env.CF_INFRA_TOKEN??""),process.env.CF_ACCOUNT_ID??"",now,diagnostic.activeSubscriptionPeriods);
-  const billing=await inspectBillableUsage(costReader(process.env.CF_ACCOUNT_ID??"",process.env.CF_INFRA_TOKEN??""),now);
+  const diagnostic=await diagnostics(api,query,account,now);
+  const usage=await measureUsage(query,account,now,diagnostic.activeSubscriptionPeriods);
+  const billing=await inspectBillableUsage(api,now);
   console.log(JSON.stringify({...report,usage,diagnostic,billing},null,2));
   if(report.unavailable.length)process.exitCode=1;
 }

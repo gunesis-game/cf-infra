@@ -31,16 +31,11 @@ test('says who is signed in, and nothing else', async (t) => {
 });
 
 test('connects a launcher to the relay, and nobody else', async (t) => {
-  const { signer, worker, env, ask } = await start(t);
+  const { signer, env, ask } = await start(t);
   assert.equal((await ask(signer.token(), '/relay')).status, 426);
   const asked: Request[] = [];
   const relay = { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => (asked.push(request), new Response('connected')) }) };
-  const connect = async (path: string, headers: Record<string, string>): Promise<number> =>
-    (await worker.fetch(new Request(`https://apps.test${path}`, { headers: { upgrade: 'websocket', 'x-identity': 'mallory', ...headers } }), env)).status;
   const token = { 'cf-access-jwt-assertion': signer.token() };
-  // The Worker that runs now has no relay.
-  assert.equal(await connect('/relay', token), 503);
-
   const { default: other } = await import('../src/worker/main.ts');
   const open = async (path: string, headers: Record<string, string>): Promise<number> =>
     (await other.fetch(new Request(`https://apps.test${path}`, { headers: { upgrade: 'websocket', 'x-identity': 'mallory', ...headers } }), { ...env, RELAY: relay })).status;

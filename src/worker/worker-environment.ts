@@ -8,6 +8,5 @@ export interface WorkerEnvironment {
   readonly AUDIENCE: string;
   /** The tag of the Access application of the channels. */
   readonly CHANNELS_AUDIENCE: string;
-  /** Absent as long as the relay is not delivered. */
-  readonly RELAY?: RelayNamespace;
+  readonly RELAY: RelayNamespace;
 }
