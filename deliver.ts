@@ -42,7 +42,10 @@ const page = `https://${host}`;
 const packer = new WorkerPacker(sources);
 const platform = (): PagePlatform => {
   const api = new CloudflareApi(required('CF_ACCOUNT_ID'), required('CF_INFRA_TOKEN'), fetch);
-  return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay')));
+  // Where Google sends the browser back to after the user agreed to Drive: the launcher (docs/drive-channel.md).
+  const drive = { DRIVE_RETURN: `http://127.0.0.1:${port}/drive-connected` };
+  const secrets = Object.fromEntries(['GOOGLE_DRIVE_CLIENT_ID', 'GOOGLE_DRIVE_CLIENT_SECRET', 'DRIVE_SEAL_KEY'].map((name) => [name, required(name)]));
+  return new PagePlatform(api, packer.pack(), new RelayPlatform(api, packer.pack('relay'), drive, secrets));
 };
 
 const contract = dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')));

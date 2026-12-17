@@ -27,7 +27,7 @@ export class Computer {
   readonly port: number;
   readonly home: string;
   readonly fixtures: Fixtures;
-  readonly browser = new FakeBrowser();
+  readonly browser: FakeBrowser;
   readonly launcher: PackedLauncher;
   readonly #versions = new Map<string, number>();
 
@@ -37,6 +37,8 @@ export class Computer {
     this.page = page;
     this.port = port;
     this.launcher = launcher;
+    page.relay.google.secrets.DRIVE_RETURN = `http://127.0.0.1:${port}/drive-connected`;
+    this.browser = new FakeBrowser(page.relay.google);
   }
 
   /** What the bootstrap script does, with the pnpm and the Node.js that run this test. */

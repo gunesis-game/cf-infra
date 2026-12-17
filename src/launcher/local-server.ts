@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Identity } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/identity.ts';
 import type { BrowserKeys } from './browser-keys.ts';
+import type { DriveConsent } from './drive-consent.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
@@ -18,18 +19,20 @@ export class LocalServer {
   readonly #host: string;
   readonly #keys: BrowserKeys;
   readonly #signIn: SignIn;
+  readonly #drive: DriveConsent;
   readonly #page: StartPage;
   readonly #log: LogFile;
   readonly #servers: Server[] = [];
   readonly #enterPath = '/.cf-infra/enter';
   readonly #bodyLimit = 16 * 1024 * 1024;
 
-  constructor(port: number, keys: BrowserKeys, signIn: SignIn, page: StartPage, log: LogFile) {
+  constructor(port: number, keys: BrowserKeys, signIn: SignIn, drive: DriveConsent, page: StartPage, log: LogFile) {
     this.#port = port;
     this.#host = `127.0.0.1:${port}`;
     this.origin = `http://${this.#host}`;
     this.#keys = keys;
     this.#signIn = signIn;
+    this.#drive = drive;
     this.#page = page;
     this.#log = log;
   }
@@ -95,6 +98,10 @@ export class LocalServer {
       case 'GET /signed-in':
         await this.#signIn.finish(url.searchParams);
         actions.update();
+        return this.#redirect(response, await this.#toDrive());
+      case 'GET /drive': return this.#redirect(response, await this.#drive.start());
+      case 'GET /drive-connected':
+        await this.#drive.finish(url.searchParams);
         return this.#redirect(response, '/');
       case 'GET /open': return this.#open(response, url, actions);
       case 'POST /update':
@@ -114,7 +121,18 @@ export class LocalServer {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
     const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);
-    this.#html(response, 200, this.#page.show({ email: identity.email, busy, outdated, apps, problems }));
+    this.#html(response, 200, this.#page.show({ email: identity.email, drive: this.#drive.copy(identity.user) !== undefined, busy, outdated, apps, problems }));
+  }
+
+  /** Right after the sign-in, the tab goes on to Google, unless Drive is connected already. The apps also work without it. */
+  async #toDrive(): Promise<string> {
+    try {
+      const identity = await this.#signIn.identity();
+      if (identity !== undefined && this.#drive.copy(identity.user) === undefined) return await this.#drive.start();
+    } catch (error) {
+      this.#log.line(`Google Drive cannot be connected now: ${(error as Error).message}`);
+    }
+    return '/';
   }
 
   /** Gives the browser the cookie of an app, and goes to the app. */

@@ -14,7 +14,7 @@ import type { Subscribers } from './subscribers.ts';
  * It opens when it is needed, and stays open while an app here is subscribed to a channel, or else while apps send.
  */
 export class RelayConnection {
-  readonly #create: (token: string) => WebSocket;
+  readonly #create: (token: string, user: string) => WebSocket;
   readonly #signIn: SignIn;
   readonly #log: LogFile;
   readonly #frames = new RelayFrames();
@@ -52,8 +52,8 @@ export class RelayConnection {
   /** How many messages are being answered here. */
   #answering = 0;
 
-  /** Takes what opens a WebSocket to the relay with a token of the user. */
-  constructor(create: (token: string) => WebSocket, signIn: SignIn, log: LogFile) {
+  /** Takes what opens a WebSocket to the relay with a token of the user, and the user it is of. */
+  constructor(create: (token: string, user: string) => WebSocket, signIn: SignIn, log: LogFile) {
     this.#create = create;
     this.#signIn = signIn;
     this.#log = log;
@@ -151,7 +151,7 @@ export class RelayConnection {
     this.#attempt = { next: now + following, pause: following };
     this.#user = user;
     this.#since = now;
-    const socket = this.#socket = this.#create(await this.#signIn.token());
+    const socket = this.#socket = this.#create(await this.#signIn.token(), user);
     socket.binaryType = 'arraybuffer';
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     socket.addEventListener('open', () => {

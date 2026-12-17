@@ -1,4 +1,5 @@
 import { DailyCount } from '../src/relay/daily-count.ts';
+import { DriveChannel } from '../src/relay/drive-channel.ts';
 import { Relay } from '../src/relay/relay.ts';
 import type { RelaySocket } from '../src/relay/relay-socket.ts';
 import type { RelayState } from '../src/relay/relay-state.ts';
@@ -7,6 +8,7 @@ import { ChannelEntrance } from '../src/worker/channel-entrance.ts';
 import { PageWorker } from '../src/worker/page-worker.ts';
 import { RelayConnector } from '../src/worker/relay-connector.ts';
 import type { RelayNamespace } from '../src/worker/relay-namespace.ts';
+import { FakeGoogle } from './fake-google.ts';
 import { FakeSocket } from './fake-socket.ts';
 import { FakeStorage } from './fake-storage.ts';
 import { FakeWebSocket } from './fake-web-socket.ts';
@@ -18,6 +20,8 @@ export class FakeRelay implements RelayNamespace, RelayState {
   /** How many messages the relay takes on one day. */
   limit = Infinity;
   readonly storage = { kv: new FakeStorage() };
+  /** What the relay calls for the channel `drive`. */
+  readonly google = new FakeGoogle();
   readonly #sockets: RelaySocket[] = [];
 
   /** Our real Worker, in front of this relay. */
@@ -62,6 +66,6 @@ export class FakeRelay implements RelayNamespace, RelayState {
       const socket = new FakeSocket();
       // Node.js does not make a response with this status.
       return { socket, response: { status: 101, socket, webSocket: new FakeWebSocket(this, socket) } as unknown as Response };
-    }, new DailyCount(this, this.limit));
+    }, new DailyCount(this, this.limit), new DriveChannel(this.google.secrets, this.google.fetch));
   }
 }

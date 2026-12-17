@@ -16,11 +16,12 @@ export class RelayConnector {
     this.#share = share;
   }
 
-  /** Returns the answer that has the WebSocket. */
-  async connect(identity: Identity): Promise<Response> {
+  /** Returns the answer that has the WebSocket. `drive` is the sealed copy of Google Drive that the launcher sent, which only the relay can open. */
+  async connect(identity: Identity, drive?: string): Promise<Response> {
     if (Date.now() >= this.#closedUntil) {
       // Nothing else of the request goes on, so the relay can trust what it gets.
-      const headers = { upgrade: 'websocket', 'x-identity': encodeURIComponent(JSON.stringify(identity)), 'x-share': String(this.#share) };
+      const headers: Record<string, string> = { upgrade: 'websocket', 'x-identity': encodeURIComponent(JSON.stringify(identity)), 'x-share': String(this.#share) };
+      if (drive !== undefined) headers['x-drive'] = drive;
       const response = await this.#relay.get(this.#relay.idFromName('relay')).fetch(new Request('https://relay.invalid/relay', { headers }));
       if (response.status !== 429) return response;
       this.#closedUntil = Date.now() + this.#askAgain;

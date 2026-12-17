@@ -196,7 +196,15 @@ test('publishes the relay without an address, and again only when it changed', a
   cloudflare.changes.length = 0;
   assert.deepEqual(await delivery.statuses(), ['page: up to date']);
   assert.deepEqual(cloudflare.changes, []);
-  cloudflare.relays[0].metadata.bindings[0].text = 'another version';
+  cloudflare.relays[0].metadata.bindings.find(({ name }: { name: string }) => name === 'PUBLISHED').text = 'another version';
+  assert.deepEqual(await delivery.statuses(), ['page: published']);
+  assert.deepEqual(cloudflare.changes, [relay]);
+  // The secrets of Google Drive go up as secrets, and a new one goes up again.
+  const secrets = cloudflare.relays.at(-1)!.metadata.bindings.filter(({ type }: { type: string }) => type === 'secret_text');
+  assert.deepEqual(secrets.map(({ name }: { name: string }) => name), ['GOOGLE_DRIVE_CLIENT_ID', 'GOOGLE_DRIVE_CLIENT_SECRET', 'DRIVE_SEAL_KEY']);
+  assert.doesNotMatch(JSON.stringify(cloudflare.relays.at(-1)!.metadata.bindings.filter(({ type }: { type: string }) => type === 'plain_text')), /secret/);
+  cloudflare.changes.length = 0;
+  delivery.driveSecrets = { ...delivery.driveSecrets, DRIVE_SEAL_KEY: 'new key' };
   assert.deepEqual(await delivery.statuses(), ['page: published']);
   assert.deepEqual(cloudflare.changes, [relay]);
 
@@ -237,7 +245,7 @@ test('the Cloudflare API class allows every write that the page needs', async (t
   assert.equal((await delivery.statuses()).at(-1), 'page: published');
   // Nothing that costs money by itself, except the relay: no other storage and no schedules.
   assert.deepEqual([...new Set(delivery.cloudflare.latest.metadata.bindings.map(({ type }) => type))], ['plain_text', 'durable_object_namespace']);
-  assert.deepEqual([...new Set(delivery.cloudflare.relays[0].metadata.bindings.map(({ type }) => type))], ['plain_text']);
+  assert.deepEqual([...new Set(delivery.cloudflare.relays[0].metadata.bindings.map(({ type }) => type))], ['plain_text', 'secret_text']);
   assert.equal(delivery.cloudflare.latest.metadata.limits.cpu_ms, 10);
 });
 

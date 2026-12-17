@@ -55,6 +55,12 @@ Do not proceed until authorization is given. Record approved exceptions in this 
    - Accepted risk: Worker requests have no strict limit, as for the page.
    - Uploading it, and running **Setup Cloudflare** for the second application, need the owner's approval each time.
 
+4. **The channel `drive`, approved by the owner on 2026-12-17.** The relay `cf-infra-relay` answers the channel `drive` itself and calls Google Drive as the user of the connection. The design is [docs/drive-channel.md](docs/drive-channel.md).
+   - Expected cost: $0. Expected usage for the test: under 300 messages a day, against the relay's limit of about 290,000. More regular use needs a new look at the real numbers.
+   - It changes exception 2: the relay gets the secrets `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` and `DRIVE_SEAL_KEY`, and `cf-infra` passes it one more header. The relay still has no address, and its storage still has only the count of the day.
+   - Accepted risk: a part of a file keeps the single Durable Object waiting for Google, which is billed as duration. That is why a part is at most 4 MiB.
+   - It needs no new call: the secrets go up with the upload of the relay that is already allowed. Uploading it needs the owner's approval each time, as for exception 1.
+
 They cover nothing else: no other Worker, address, Durable Object, storage or schedule. `scripts/cost-admission.ts` allows exactly these calls.
 
 ## In development, not in production
@@ -91,6 +97,7 @@ Both the code and the infrastructure as code are still very much in development.
 - **Apps only exchange messages.** There is no such thing as a question or a request for data: an app sends a message to a channel, whoever is subscribed gets it, and what it carries can be anything. The contract calls that the state. Never look at, describe or check it here. What an app keeps in its folders, and how, is up to its author too.
 - **All computers are alike, and so are their connections.** Each has one WebSocket to the relay, in one class (`src/launcher/relay-connection.ts`), over which messages and answers go in both directions. Nothing is a "host" or a "client": no role, name, message, class or branch for one. Which apps are subscribed only decides where the relay sends messages.
 - **A channel has rules for delivery, and nothing else.** A **Hub channel** has one subscriber at a time, the **hub**. A **Group channel** has any number, each gets every message, and the first answer wins. The author chooses the name, and the same name is the same channel for every app. It is not tied to computers or users: the verified identity only goes along, and cf-infra never filters. The relay is not the hub. Never define, name or explain a channel by what an app does with it, such as saving data.
+- **The channel `drive` is the one exception, decided by the owner on 2026-12-17.** The relay answers it itself: it reads the state, calls Google Drive as the user of the connection, and nobody else can subscribe to it. Google's token never leaves Cloudflare. The design is [docs/drive-channel.md](docs/drive-channel.md), and its cost is approved exception 4.
 - **HTTP gets no second way into the relay.** A request to the address of a channel becomes a message like any other, over a connection like any other. It is for every program and protocol: never look at the body, and write nothing for a certain one.
 - **The channel of an app is the one thing that may be known before it runs**, decided by the owner on 2026-12-14. The author declares it in the contract, and delivery, the list and the installation may use it, because it says how messages are delivered and not what the app does. Never decide, check or expect anything else about an app earlier: no setting, key, filter, count or rule for it, and no address, policy or secret of its own.
 - **A message is sent as the user who is signed in where the sending app runs**, or who signed in to the program that sent it. The relay takes that from the connection, never from the message, also if the app sends it because of a message from someone else. The name of the sending app is information, and not proof.

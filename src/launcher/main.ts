@@ -8,6 +8,7 @@ import { AppProcess } from './app-process.ts';
 import { AppRunner } from './app-runner.ts';
 import { Browser } from './browser.ts';
 import { BrowserKeys } from './browser-keys.ts';
+import { DriveConsent } from './drive-consent.ts';
 import { HomeFolder } from './home-folder.ts';
 import { Installer } from './installer.ts';
 import { Launcher } from './launcher.ts';
@@ -57,11 +58,16 @@ if (options.includes('--stop')) {
   const before = process.env.CF_INFRA_BROWSER_KEYS;
   delete process.env.CF_INFRA_BROWSER_KEYS;
   const keys = new BrowserKeys(before);
-  const server = new LocalServer(port, keys, signIn, new StartPage(), log);
   const files = new PageFiles(page, signIn);
-  // Only the WebSocket of Node.js takes headers.
-  const socket = (token: string): WebSocket => new WebSocket(`${page.replace(/^http/, 'ws')}/relay`, { headers: { authorization: `Bearer ${token}` } } as unknown as string[]);
+  // Only the WebSocket of Node.js takes headers. The sealed copy of Google Drive goes with the connection, for the relay.
+  const socket = (token: string, user: string): WebSocket => {
+    const sealed = drive.copy(user);
+    const headers = { authorization: `Bearer ${token}`, ...(sealed === undefined ? {} : { 'x-drive': sealed }) };
+    return new WebSocket(`${page.replace(/^http/, 'ws')}/relay`, { headers } as unknown as string[]);
+  };
   const relay = new RelayConnection(socket, signIn, log);
+  const drive = new DriveConsent(home, relay, signIn);
+  const server = new LocalServer(port, keys, signIn, drive, new StartPage(), log);
   const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, () => subscribers.add(app), after));
   const subscribers = new Subscribers(relay, runner, log);
   const launcher = new Launcher(

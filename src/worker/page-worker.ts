@@ -44,7 +44,7 @@ export class PageWorker {
     if (pathname === '/identity') return this.#answer(identity);
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') throw new Refusal(426, 'only for a WebSocket');
     this.#refuseWebsites(request);
-    return this.#relay.connect(identity);
+    return this.#relay.connect(identity, request.headers.get('x-drive') ?? undefined);
   }
 
   async #identity(request: Request, method: string, audience: string): Promise<Identity> {

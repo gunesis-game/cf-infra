@@ -11,9 +11,14 @@ export class RelayPlatform {
   readonly #api: Pick<CloudflareApi, 'call'>;
   readonly #script: WorkerScript;
   readonly #class = 'RelayObject';
+  readonly #variables: Record<string, string>;
+  readonly #secrets: Record<string, string>;
 
-  constructor(api: Pick<CloudflareApi, 'call'>, code: WorkerCode) {
+  /** `variables` and `secrets` are for Google Drive (src/relay/drive-secrets.ts). Secrets are never read back from Cloudflare. */
+  constructor(api: Pick<CloudflareApi, 'call'>, code: WorkerCode, variables: Record<string, string>, secrets: Record<string, string>) {
     this.#api = api;
+    this.#variables = variables;
+    this.#secrets = secrets;
     // For one message. Cloudflare's default is 30 seconds.
     this.#script = new WorkerScript(api, 'cf-infra-relay', code, 1000);
   }
@@ -29,9 +34,11 @@ export class RelayPlatform {
     const domains = await this.#api.call('GET', '/workers/domains') as { hostname: string; service: string }[];
     const domain = domains.find(({ service }) => service === this.#script.name);
     if (domain !== undefined) throw new Error(`the Worker ${this.#script.name} has the address ${domain.hostname}, but may have none; remove it by hand`);
-    const published = createHash('sha256').update(JSON.stringify(this.#script.settings)).digest('hex');
+    // A new secret has to go up too. Only a hash of all of it is kept, from which nobody can find a secret.
+    const published = createHash('sha256').update(JSON.stringify([this.#script.settings, this.#variables, this.#secrets])).digest('hex');
     const same = exists && (await this.#script.variables()).PUBLISHED === published;
-    if (!same) await this.#script.upload({ PUBLISHED: published }, [], { exports: { [this.#class]: { type: 'durable-object', storage: 'sqlite' } } });
+    const secrets = Object.entries(this.#secrets).map(([name, text]) => ({ type: 'secret_text', name, text }));
+    if (!same) await this.#script.upload({ ...this.#variables, PUBLISHED: published }, secrets, { exports: { [this.#class]: { type: 'durable-object', storage: 'sqlite' } } });
     await this.#script.closeOtherAddresses();
     return !same;
   }

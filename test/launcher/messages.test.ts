@@ -147,9 +147,11 @@ async function start(t: TestContext): Promise<{ computer: Computer; apps: Listed
   assert.match(await computer.update(), /app=demo[^]*app=notebook/);
   // It is subscribed only when the user opens it.
   await wait(500);
-  assert.ok(!computer.page.requests.includes('UPGRADE /relay'));
+  // The connection is already open, because Google Drive was connected right after the sign-in.
+  const subscribed = (): boolean => computer.page.relay.getWebSockets().some((socket) => (socket.deserializeAttachment() as { subscribed?: unknown }).subscribed !== undefined);
+  assert.ok(!subscribed());
   await visit(computer, 'notebook', 'a page of its own');
-  await until(() => log(computer).includes('connected to the relay'));
+  await until(subscribed);
   await computer.enter();
   return { computer, apps };
 }

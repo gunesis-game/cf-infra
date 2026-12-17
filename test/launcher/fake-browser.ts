@@ -1,14 +1,26 @@
 import { request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
+import type { FakeGoogle } from '../fake-google.ts';
 
 /** Keeps cookies per host name and follows redirects, as a browser does when the user opens an address. */
 export class FakeBrowser {
   readonly #cookies = new Map<string, Map<string, string>>();
+  readonly #google: FakeGoogle | undefined;
+
+  /** `google` is where the user agrees to Google Drive. */
+  constructor(google?: FakeGoogle) {
+    this.#google = google;
+  }
 
   /** Returns the last answer, and its address. */
   async open(address: string): Promise<{ status: number; headers: IncomingHttpHeaders; text: string; address: string }> {
     let url = new URL(address);
     for (let count = 0; count < 10; count++) {
+      if (url.hostname === 'accounts.google.com') {
+        if (this.#google === undefined) throw new Error('this browser cannot reach Google');
+        url = new URL(this.#google.consent(url));
+        continue;
+      }
       const answer = await this.send(url.href, { headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } });
       if (answer.headers.location === undefined) return { ...answer, address: url.href };
       url = new URL(answer.headers.location, url);

@@ -53,7 +53,7 @@ Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost
 
 ## Publishing
 
-There are two Workers. `cf-infra-relay` has the [relay](data-relay.md#the-relay) and no address (`src/relay-platform.ts`). It is uploaded first, and only when its code changed, because that ends every connection. `cf-infra` has static files and one address, `apps.gunesis.net`. The files are uploaded through the Cloudflare API, which only asks for those that it does not have yet.
+There are two Workers. `cf-infra-relay` has the [relay](data-relay.md#the-relay) and no address (`src/relay-platform.ts`). It is uploaded first, and only when its code or the secrets of [Google Drive](drive-channel.md) changed, because that ends every connection. Those secrets are bindings of the type `secret_text`, which Cloudflare never shows again; the Worker only keeps a hash of everything that was uploaded. `cf-infra` has static files and one address, `apps.gunesis.net`. The files are uploaded through the Cloudflare API, which only asks for those that it does not have yet.
 
 1. **Check Access.** Both applications and the policy must be exactly as the **Setup Cloudflare** workflow (`scripts/setup-cloudflare.ts`) makes them. Delivery never creates or changes anything of Access. An application covers a host name, not a Worker, because Access on a Worker refuses WebSockets.
 2. **Check the addresses.** Access covers only `apps.gunesis.net`, so the Worker may have no other. The run stops if it has one, or if that address belongs to another Worker.

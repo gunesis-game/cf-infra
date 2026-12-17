@@ -1,6 +1,7 @@
 import type { Channel } from './channel.ts';
 import { closeCodes } from './close-codes.ts';
 import type { DailyCount } from './daily-count.ts';
+import type { DriveChannel } from './drive-channel.ts';
 import { RelayFrames } from './relay-frames.ts';
 import type { RelayMember } from './relay-member.ts';
 import type { RelaySocket } from './relay-socket.ts';
@@ -12,12 +13,13 @@ import type { Subscription } from './subscription.ts';
  * Passes messages and answers between computers. All connections are alike. A message goes to every computer where an
  * app is subscribed to its channel, and an answer to the connection that sent the message.
  * Keeps nothing but the connections themselves and the count of the day, because Cloudflare removes the relay from
- * memory while nobody sends.
+ * memory while nobody sends. The channel `drive` is the one exception: the relay answers it itself.
  */
 export class Relay {
   readonly #state: RelayState;
   readonly #open: () => SocketPair;
   readonly #count: DailyCount;
+  readonly #drive: DriveChannel;
   readonly #frames = new RelayFrames();
   /** What a connection costs, in messages. */
   readonly #connectionCost = 20;
@@ -32,12 +34,15 @@ export class Relay {
   readonly #channelsLimit = 6000;
   /** Per user. Every HTTP request to a channel has one too, as long as it waits for an answer. */
   readonly #connectionLimit = 20;
+  /** The sealed copy of Google Drive that a launcher brings. Cloudflare keeps 16 KB with a connection. */
+  readonly #sealedLimit = 2000;
 
-  /** Takes what makes a connection, and what limits the use. */
-  constructor(state: RelayState, open: () => SocketPair, count: DailyCount) {
+  /** Takes what makes a connection, what limits the use, and what answers the channel `drive`. */
+  constructor(state: RelayState, open: () => SocketPair, count: DailyCount, drive: DriveChannel) {
     this.#state = state;
     this.#open = open;
     this.#count = count;
+    this.#drive = drive;
   }
 
   /** Only our own Worker can send this, after it verified the user. The status is 429 if the relay is closed for the day, or for what may only use a share of it. */
@@ -55,7 +60,10 @@ export class Relay {
     for (const old of others.slice(this.#connectionLimit - 1)) this.#close(old, closeCodes.old, 'too many connections');
     const { socket, response } = this.#open();
     this.#state.acceptWebSocket(socket);
-    this.#remember(socket, { id: crypto.randomUUID(), since: Date.now(), identity, count: 0, use });
+    // Passed on by our Worker as the launcher sent it. Only the relay can open it, and checks then whose it is.
+    const sealed = request.headers.get('x-drive');
+    const drive = sealed !== null && sealed.length <= this.#sealedLimit ? { sealed } : undefined;
+    this.#remember(socket, { id: crypto.randomUUID(), since: Date.now(), identity, count: 0, use, drive });
     return response;
   }
 
@@ -75,6 +83,7 @@ export class Relay {
     this.#remember(socket, { ...member, count: member.count + 1 });
     if (head.subscriptions !== undefined) return this.#subscribe(socket, head);
     if (!Number.isSafeInteger(head.id)) return this.#refuse(socket);
+    if (head.channel === this.#drive.name) return this.#toDrive(socket, member, head.id as number, body);
     // The relay's own values come last, so that a message cannot replace them.
     const passed = this.#frames.encode({ ...head, from: member.id, identity: member.identity }, body);
     const subscribers = this.#subscribed().filter((other) => this.#member(other).subscribed!.channels.some(({ name }) => name === head.channel));
@@ -102,6 +111,14 @@ export class Relay {
     return new Response(null, { status: 429 });
   }
 
+  /** Answers like a subscriber would. Nobody else gets the message. */
+  async #toDrive(socket: RelaySocket, { identity, drive }: RelayMember, id: number, state: Uint8Array): Promise<void> {
+    const { answer: { status, headers, body }, access } = await this.#drive.answer(identity, drive, state);
+    // The connection can have ended while Google answered.
+    if (access !== undefined && socket.readyState === 1) this.#remember(socket, { ...this.#member(socket), drive: access ?? undefined });
+    this.#send(socket, this.#frames.encode({ id, answer: { status, headers } }, body));
+  }
+
   #refuse(socket: RelaySocket): void {
     this.#close(socket, closeCodes.wrong, 'not something that a launcher sends');
   }
@@ -126,7 +143,8 @@ export class Relay {
     const channels: Channel[] = [];
     const refused: string[] = [];
     for (const { app, kind, name } of wanted) {
-      const excluded = [...taken, ...channels].some((other) => other.name === name && (other.kind !== 'group' || kind !== 'group'));
+      // Nobody can subscribe to `drive`, because the relay answers it.
+      const excluded = name === this.#drive.name || [...taken, ...channels].some((other) => other.name === name && (other.kind !== 'group' || kind !== 'group'));
       const known = channels.some((other) => other.name === name);
       if (excluded || (!known && JSON.stringify([...channels, { kind, name }]).length > this.#channelsLimit)) refused.push(app);
       else if (!known) channels.push({ kind, name });

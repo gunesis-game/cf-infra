@@ -23,6 +23,8 @@ export class DeliveryRun {
   readonly installs: string[] = [];
   /** Versions that cannot be installed. */
   readonly broken = new Set<string>();
+  /** What the relay gets for Google Drive. */
+  driveSecrets: Record<string, string> = { GOOGLE_DRIVE_CLIENT_ID: 'id', GOOGLE_DRIVE_CLIENT_SECRET: 'secret', DRIVE_SEAL_KEY: 'key' };
   readonly #fixtures: Fixtures;
   readonly #dryRun: boolean;
   readonly #sources = join(import.meta.dirname, '../src');
@@ -38,7 +40,7 @@ export class DeliveryRun {
     const archives = (apps: ListedApp[]): [string, Buffer][] => apps.map((app) => [`/npm/${app.package}.tgz`, Buffer.from(app.package)]);
     const projects = { first: () => 'the first project', build: async (apps: ListedApp[]) => ({ project: { 'pnpm-lock.yaml': '' }, files: new Map(archives(apps)) }) };
     const packer = new WorkerPacker(this.#sources);
-    const relay = new RelayPlatform(this.cloudflare, packer.pack('relay'));
+    const relay = new RelayPlatform(this.cloudflare, packer.pack('relay'), { DRIVE_RETURN: 'http://127.0.0.1:4100/drive-connected' }, this.driveSecrets);
     return new Delivery(
       new Registry('Gunesis-Game', 'token', this.cloudflare.fetch),
       { use: this.#install.bind(this) } as Pick<AppInstaller, 'use'> as AppInstaller,

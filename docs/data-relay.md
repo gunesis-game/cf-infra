@@ -58,7 +58,7 @@ One script does both: `bootstrap.ps1` for Windows, `bootstrap.sh` for Linux.
    | Let pnpm install Node.js and the launcher, which is inside the script | our folder has a launcher. It updates itself, so it is never older than the one in the script |
    | Start the launcher | it is already running |
 
-5. The launcher runs in the background. It opens a page of its own in Ann's browser, at `127.0.0.1`, which goes to the sign-in unless the launcher still has a valid token. Access then asks once whether the launcher may act for her, and she clicks **Allow**. It then lets pnpm install the apps, and the page lists them. The page also has buttons to look for updates and to stop.
+5. The launcher runs in the background. It opens a page of its own in Ann's browser, at `127.0.0.1`, which goes to the sign-in unless the launcher still has a valid token. Access then asks once whether the launcher may act for her, and she clicks **Allow**. The same tab goes on to Google, where she agrees that the apps may use their files in her Drive ([the channel `drive`](drive-channel.md)). If she says no, the apps work without it, and the page has a link to connect it later. The launcher then lets pnpm install the apps, and the page lists them. The page also has buttons to look for updates and to stop.
 
 Ann keeps the script, and runs it again whenever she wants to start the apps. An old copy keeps working, because the launcher lets pnpm install new versions of itself, Node.js and the apps.
 
