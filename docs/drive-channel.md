@@ -1,6 +1,6 @@
 # The Drive channel
 
-**Status: the design was chosen, and its exception approved, by the owner on 2026-12-17. The Google OAuth client and the repository secrets exist. Google was tested the same day ([below](#tested-with-google)). Built the same day, with tests against an imitated Google; not uploaded yet.**
+**Status: the design was chosen, and its exception approved, by the owner on 2026-12-17. The Google OAuth client and the repository secrets exist. Google was tested the same day ([below](#tested-with-google)). Built and uploaded the same day, and Drive was connected for real ([below](#tested-with-google)).**
 
 The code: `src/relay/drive-channel.ts` (everything of Google), `src/relay/relay.ts` (gives it the messages on `drive`), `src/worker/relay-connector.ts` (passes the sealed copy on), `src/launcher/drive-consent.ts` and `src/launcher/local-server.ts` (the consent after the sign-in), and `src/relay-platform.ts` (the secrets). The tests are `test/drive-channel.test.ts` and `test/launcher/drive.test.ts`.
 
@@ -121,7 +121,10 @@ Google's docs list the client secret as optional at its token address, and say t
 
 The permission was then taken back at Google, and the test was deleted. So only who has the secret, which is the relay, can turn a code into a token, or renew it.
 
-Still to be seen once it is uploaded: that the launcher's tab goes on to Google without a second sign-in, and that Google accepts `openid email` next to `drive.file` without a change on the consent screen.
+After the upload on 2026-12-17, the owner signed in with the launcher on Windows, and its page said "Google Drive is connected". So Google accepted the return address on `127.0.0.1:4100` and the scopes `openid email` next to `drive.file`, the relay exchanged the code with the secret, and the email address of the Google account was the one that signed in.
+
+- **The first time**, Google asked the owner to sign in before it showed the consent. Google does that when the browser has no session of its own at Google, for example when the launcher signed in to Access with a renewal token and the browser never went to Google. After that, the browser has the session, and Google asks no more.
+- **"Connect it again"** goes straight to the consent, every time. That is on purpose: the relay asks with `prompt=consent`, because Google only gives a renewal token when the user agrees, and the relay needs one each time.
 
 ## The exception
 
