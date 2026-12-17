@@ -4,9 +4,11 @@ import type { AnswerTarget } from './answer-target.ts';
 import type { AppAnswer } from './app-answer.ts';
 import type { FromApp } from './app/from-app.ts';
 import type { ToApp } from './app/to-app.ts';
+import { UserFileRules } from './app/user-file-rules.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LogFile } from './log-file.ts';
 import type { RelayConnection } from './relay-connection.ts';
+import type { UserFilesConnection } from './user-files-connection.ts';
 
 /**
  * Runs one app in a process of its own, which can read the installed packages, use the folders that it needs, and
@@ -19,6 +21,8 @@ export class AppProcess {
   readonly #main: string;
   readonly #log: LogFile;
   readonly #relay: RelayConnection;
+  readonly #files: UserFilesConnection;
+  readonly #rules = new UserFileRules();
   readonly #started: () => void;
   readonly #after: Promise<void>;
   readonly #answers = new Map<number, AppAnswer>();
@@ -33,12 +37,13 @@ export class AppProcess {
    * process has started.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, started: () => void, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, files: UserFilesConnection, started: () => void, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
     this.#relay = relay;
+    this.#files = files;
     this.#started = started;
     this.#after = after;
   }
@@ -127,6 +132,7 @@ export class AppProcess {
 
   #receive(message: FromApp): void {
     if (message.type === 'produce') return this.#produce(message);
+    if (message.type === 'files') return this.#useFiles(message);
     const answer = 'id' in message ? this.#answers.get(message.id) : undefined;
     // The browser can have gone already.
     if (answer === undefined || message.type === 'ready') return;
@@ -151,10 +157,21 @@ export class AppProcess {
   #produce({ id, channel, state }: FromApp & { type: 'produce' }): void {
     if (!this.app.wiring.producers.some((producer) => producer.channel === channel)) throw new Error('a message for a channel that it did not declare');
     if (typeof state !== 'string' && !(state instanceof Uint8Array)) throw new Error('a message that is not text or bytes');
+    // The launcher's own, for the files of the user. An app gets them through the contract.
+    if (channel === this.#files.channel) return this.#tell({ type: 'produced', id, error: `only the launcher sends to the channel "${channel}"` });
     this.#relay.send(channel, this.app.package, state).then(
       (answer) => this.#tell({ type: 'produced', id, answer }),
       (error: Error) => this.#tell({ type: 'produced', id, error: error.message }),
     );
+  }
+
+  /** Only the interfaces that its author declared, and only what the contract allows, which the app's process checked already. */
+  #useFiles({ id, files, use, name, text }: FromApp & { type: 'files' }): void {
+    if (!this.app.wiring.userFiles.includes(files)) throw new Error('files of an interface that it did not declare');
+    if (!['read', 'write', 'list', 'remove'].includes(use)) throw new Error('not a use of files');
+    if (use !== 'list') this.#rules.name(name);
+    if (use === 'write') this.#rules.text(text);
+    void this.#files.use(this.app.package, files, use, name, text).then((outcome) => this.#tell({ type: 'filed', id, ...outcome }));
   }
 
   #break({ response, done }: AppAnswer): void {

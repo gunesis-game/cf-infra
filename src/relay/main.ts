@@ -1,6 +1,8 @@
 /** Entry point of the Worker that has the relay. It only creates the class and connects it to Cloudflare. */
 import { DailyCount } from './daily-count.ts';
 import { DriveChannel } from './drive-channel.ts';
+import { DriveFiles } from './drive-files.ts';
+import { DriveSeal } from './drive-seal.ts';
 import type { DriveSecrets } from './drive-secrets.ts';
 import { Relay } from './relay.ts';
 import type { RelaySocket } from './relay-socket.ts';
@@ -18,10 +20,12 @@ const messagesPerDay = 16_100 * 20 * 0.9;
 /** The Durable Object. There is one, for everyone. */
 export class RelayObject extends Relay {
   constructor(state: RelayState, secrets: DriveSecrets) {
+    const fetcher = (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
+    const seal = new DriveSeal(secrets.DRIVE_SEAL_KEY);
     super(state, () => {
       const { 0: webSocket, 1: socket } = new WebSocketPair();
       return { socket, response: new Response(null, { status: 101, webSocket } as ResponseInit) };
-    }, new DailyCount(state, messagesPerDay), new DriveChannel(secrets, (url, init) => fetch(url, init)));
+    }, new DailyCount(state, messagesPerDay), new DriveChannel(secrets, fetcher, new DriveFiles(fetcher, seal), seal));
   }
 }
 

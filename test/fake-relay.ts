@@ -1,5 +1,7 @@
 import { DailyCount } from '../src/relay/daily-count.ts';
 import { DriveChannel } from '../src/relay/drive-channel.ts';
+import { DriveFiles } from '../src/relay/drive-files.ts';
+import { DriveSeal } from '../src/relay/drive-seal.ts';
 import { Relay } from '../src/relay/relay.ts';
 import type { RelaySocket } from '../src/relay/relay-socket.ts';
 import type { RelayState } from '../src/relay/relay-state.ts';
@@ -22,6 +24,7 @@ export class FakeRelay implements RelayNamespace, RelayState {
   readonly storage = { kv: new FakeStorage() };
   /** What the relay calls for the channel `drive`. */
   readonly google = new FakeGoogle();
+  readonly #seal = new DriveSeal(this.google.secrets.DRIVE_SEAL_KEY);
   readonly #sockets: RelaySocket[] = [];
 
   /** Our real Worker, in front of this relay. */
@@ -66,6 +69,6 @@ export class FakeRelay implements RelayNamespace, RelayState {
       const socket = new FakeSocket();
       // Node.js does not make a response with this status.
       return { socket, response: { status: 101, socket, webSocket: new FakeWebSocket(this, socket) } as unknown as Response };
-    }, new DailyCount(this, this.limit), new DriveChannel(this.google.secrets, this.google.fetch));
+    }, new DailyCount(this, this.limit), new DriveChannel(this.google.secrets, this.google.fetch, new DriveFiles(this.google.fetch, this.#seal), this.#seal));
   }
 }

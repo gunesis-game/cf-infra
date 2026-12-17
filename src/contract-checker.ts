@@ -20,7 +20,7 @@ export class ContractChecker {
     if (cfInfra === undefined) return { app: false, problems: [] };
     const problems = this.#check(packageDir);
     if (problems.length > 0) return { app: true, problems };
-    const { app, channel, producers, consumer, folders } = this.#wiring(packageDir);
+    const { app, channel, producers, consumer, folders, userFiles } = this.#wiring(packageDir);
     return {
       app: true,
       problems,
@@ -34,6 +34,7 @@ export class ContractChecker {
           producers: producers.map(({ name, channel: to }) => ({ name, channel: to })),
           ...(consumer && { consumer: consumer.name }),
           folders: folders.map(({ name }) => name),
+          userFiles: userFiles.map(({ name }) => name),
         },
       },
     };

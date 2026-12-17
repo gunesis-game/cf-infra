@@ -1,3 +1,5 @@
+import { FakeDrive } from './fake-drive.ts';
+
 /** Google's sign-in, token address and Drive API, as far as the relay and the browser see them. */
 export class FakeGoogle {
   readonly secrets = { GOOGLE_DRIVE_CLIENT_ID: 'drive-client', GOOGLE_DRIVE_CLIENT_SECRET: 'drive-secret', DRIVE_SEAL_KEY: btoa('k'.repeat(32)), DRIVE_RETURN: 'http://127.0.0.1:4100/drive-connected' };
@@ -5,8 +7,10 @@ export class FakeGoogle {
   account: string | undefined;
   /** Whether the user says no. */
   refuse = false;
+  /** The Drive of the user. */
+  readonly files = new FakeDrive();
   /** What Drive answers. */
-  drive: (request: Request) => Response | Promise<Response> = () => Response.json({ id: 'f1' });
+  drive: (request: Request) => Response | Promise<Response> = this.files.handle;
   /** The requests to the Drive API, without the token. */
   readonly requests: { method: string; url: string; type: string | null; body: string }[] = [];
   /** How often a token was renewed. */
@@ -42,7 +46,7 @@ export class FakeGoogle {
     if (url === 'https://oauth2.googleapis.com/token') return this.#token(new URLSearchParams(await request.text()));
     if (!url.startsWith('https://www.googleapis.com/')) throw new Error(`the relay may not call ${url}`);
     if (!this.#access.has(request.headers.get('authorization')?.replace('Bearer ', '') ?? '')) return Response.json({ error: 'invalid' }, { status: 401 });
-    this.requests.push({ method: request.method, url, type: request.headers.get('content-type'), body: await request.text() });
+    this.requests.push({ method: request.method, url, type: request.headers.get('content-type'), body: await request.clone().text() });
     return this.drive(request);
   };
 

@@ -22,6 +22,7 @@ import { SignIn } from './sign-in.ts';
 import { StartPage } from './start-page.ts';
 import { Starter } from './starter.ts';
 import { Subscribers } from './subscribers.ts';
+import { UserFilesConnection } from './user-files-connection.ts';
 
 const file = process.argv[1];
 const options = process.argv.slice(2);
@@ -68,7 +69,8 @@ if (options.includes('--stop')) {
   const relay = new RelayConnection(socket, signIn, log);
   const drive = new DriveConsent(home, relay, signIn);
   const server = new LocalServer(port, keys, signIn, drive, new StartPage(), log);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, () => subscribers.add(app), after));
+  const userFiles = new UserFilesConnection(relay);
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, userFiles, () => subscribers.add(app), after));
   const subscribers = new Subscribers(relay, runner, log);
   const launcher = new Launcher(
     signIn,

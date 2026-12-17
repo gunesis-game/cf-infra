@@ -12,4 +12,6 @@ export interface AppWiring {
   readonly consumer?: string;
   /** The names of the folders that the app asks for. */
   readonly folders: readonly string[];
+  /** The names of the interfaces with files of the user that the app asks for. */
+  readonly userFiles: readonly string[];
 }

@@ -7,7 +7,9 @@ import { KnownContexts } from './known-contexts.ts';
 import { MessageSender } from './message-sender.ts';
 import { RelayedConsumer } from './relayed-consumer.ts';
 import { RelayedProducer } from './relayed-producer.ts';
+import { RelayedUserFiles } from './relayed-user-files.ts';
 import type { ToApp } from './to-app.ts';
+import { UserFileRules } from './user-file-rules.ts';
 
 /** Connects the class of an app to the launcher: gives its constructor what it takes, and brings it the messages. */
 export class AppStarter {
@@ -15,6 +17,7 @@ export class AppStarter {
   readonly #contexts = new KnownContexts();
   readonly #sender: MessageSender;
   readonly #requests: AppRequests;
+  readonly #rules = new UserFileRules();
 
   constructor(app: InstalledApp, App: new (...values: unknown[]) => Bootstrap, send: (message: FromApp) => void) {
     this.#app = app;
@@ -23,7 +26,7 @@ export class AppStarter {
   }
 
   receive(message: ToApp): void {
-    if (message.type === 'produced') this.#sender.receive(message);
+    if (message.type === 'produced' || message.type === 'filed') this.#sender.receive(message);
     else void this.#requests.receive(message);
   }
 
@@ -32,6 +35,7 @@ export class AppStarter {
     const { pathUrl, folders, wiring } = this.#app;
     if (name === 'Mount') return new DeployedMount(pathUrl);
     if (name === wiring.consumer) return new RelayedConsumer(this.#contexts);
+    if (wiring.userFiles.includes(name)) return new RelayedUserFiles(name, this.#sender, this.#contexts, this.#rules);
     const producer = wiring.producers.find((one) => one.name === name);
     return producer ? new RelayedProducer(producer.channel, this.#sender, this.#contexts) : Object.freeze({ path: folders[name] });
   }

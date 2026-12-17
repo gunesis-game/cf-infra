@@ -1,12 +1,12 @@
 # The Drive channel
 
-**Status: the design was chosen, and its exception approved, by the owner on 2026-12-17. The Google OAuth client and the repository secrets exist. Google was tested the same day ([below](#tested-with-google)). Built and uploaded the same day, and Drive was connected for real ([below](#tested-with-google)).**
+**Status: the design was chosen, and its exception approved, by the owner on 2026-12-17. The Google OAuth client and the repository secrets exist. Google was tested the same day ([below](#tested-with-google)). Built and uploaded the same day, and Drive was connected for real ([below](#tested-with-google)). The same day, the owner decided that apps get the files of the user only through the contract, `UserFiles` of contract 0.10.0, and the channel became the launcher's own. That is built, and not uploaded yet.**
 
-The code: `src/relay/drive-channel.ts` (everything of Google), `src/relay/relay.ts` (gives it the messages on `drive`), `src/worker/relay-connector.ts` (passes the sealed copy on), `src/launcher/drive-consent.ts` and `src/launcher/local-server.ts` (the consent after the sign-in), and `src/relay-platform.ts` (the secrets). The tests are `test/drive-channel.test.ts` and `test/launcher/drive.test.ts`.
+The code: `src/relay/drive-channel.ts` (the consent and Google's token), `src/relay/drive-files.ts` (the files in Drive), `src/relay/drive-seal.ts` (what the relay seals), `src/relay/relay.ts` (gives it the messages on `drive`), `src/worker/relay-connector.ts` (passes the sealed copy on), `src/launcher/drive-consent.ts` and `src/launcher/local-server.ts` (the consent after the sign-in), `src/launcher/user-files-connection.ts` and `src/launcher/app/relayed-user-files.ts` (`UserFiles` for the apps), and `src/relay-platform.ts` (the secrets). The tests are `test/drive-channel.test.ts` and `test/launcher/drive.test.ts`.
 
 ## The problem
 
-Apps want to save files in the Google Drive of the user. Everyone who signs in already has a Google account, because the sign-in list only takes Google. But Cloudflare Access cannot give an app access to Drive:
+Apps want to keep files that follow the user to every computer, and the contract gives them `UserFiles` for that. cf-infra keeps those files in the Google Drive of the user. Everyone who signs in already has a Google account, because the sign-in list only takes Google. But Cloudflare Access cannot give an app access to Drive:
 
 - The Google provider of Access only asks Google for the name and the email address, and has no setting for more. We may not change or replace it anyway.
 - Access never passes on the tokens of Google. It keeps the email address and gives out its own token.
@@ -25,8 +25,7 @@ the app ──► launcher ──WebSocket──► cf-infra-relay (Durable Obje
 
 - **Everything of Drive is in the relay.** Only `cf-infra-relay` has the Google client secret and the key for sealing. There is no new path on `apps.gunesis.net`.
 - **The Google token never leaves Cloudflare.** The launcher keeps a sealed copy: the token, encrypted with the relay's key. Without the relay, the copy is of no use, also not to Google.
-- **Apps never see it.** The relay uses the copy of the connection.
-- **Not for apps yet.** The state below is in the form of Google Drive requests, so an app that sent it would stop working if cf-infra moved away from Google. Apps get the user's files only through the contract, which has been asked for in [cf-infra-app#25](https://github.com/gunesis-game/cf-infra-app/issues/25). Then the launcher implements that, and the state of `drive` becomes the launcher's own business.
+- **Apps never see it, nor Google.** An app only has the contract's `UserFiles`: read, write, list and remove text files by name. The launcher implements it with messages on `drive`, which only it sends. If cf-infra kept the files somewhere else, no app would notice ([AGENTS.md](../AGENTS.md)).
 
 ## Where it runs
 
@@ -48,39 +47,49 @@ The steps of [the launcher's sign-in](data-relay.md) stay as they are. Google an
 
 The code is of no use to anyone who catches it, because the exchange needs the client secret, which never leaves the relay. If the user says no at Google, the tab goes on to the apps, and `drive` answers `401` until the user connects Drive with the link on the launcher's page (`/drive`). The launcher keeps the copy in `drive.json`, with the user it is for.
 
-An app could send `start` and `connect` too. That does no harm: the token is always for the user of the connection, and only for the Google account with the same email address.
+Apps cannot send to `drive`: the launcher refuses it. A program that sends to the address of the channel acts as the user who signed in to it, has no sealed copy, and only ever gets a token for that same user and Google account.
 
 ## Connecting to the relay
 
 The launcher sends the sealed copy with its Access token when it opens the WebSocket. The Worker `cf-infra` passes it on to the relay with the identity, without opening it. The relay keeps it with the connection, as it keeps the identity, and in no storage. When it opens the copy, it checks that it is of the user of the connection.
 
-## Sending to Drive
+## The files of the user
 
-The state of a message to `drive` is one JSON line, a newline, and then bytes, if there are any:
+An app declares `export interface Journal extends UserFiles {}` and gets an object for it, as the contract says. Its process checks the contract's rules for names and text, and so does the launcher, which stops an app that sends something else. The launcher then sends the use to `drive`, with the package of the app and the name of the interface, which together say whose files they are. The file is for the user who is signed in on the computer, never for the sender of a message.
 
-```
-{"method":"POST","path":"/upload/drive/v3/files","query":{"uploadType":"resumable"},"type":"application/json"}
-<the body>
-```
+The state is one JSON line, a newline, and then the bytes of a part of the file, if there are any:
 
-- `method` is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`, and `path` starts with `/drive/v3/` or `/upload/drive/v3/`, without a query.
-- `query`, `type` (the `content-type`), `range` (for a part of a download) and `contentRange` (for a part of an upload) are optional texts.
-
-`start` and `connect` are the same line with `{"start":{"state":"…"}}` or `{"connect":{"code":"…"}}`, and no bytes. `start` answers `{"address":"…"}`, and `connect` the sealed copy.
-
-The relay opens the copy of the connection, refreshes the token of Google when it has to, sends the request to `https://www.googleapis.com`, and answers with the status, the body, and of the headers only `content-type`, `location`, `range` and `content-range` of Google: what an upload in parts needs. Only `www.googleapis.com` and Google's token address are used, and only paths of the Drive API. The relay's own answers have a JSON body with `error`.
-
-| What happened | Answer |
+| Line | Answer |
 | --- | --- |
-| Google answered | Its status, those headers and body |
-| Not a request of the Drive API | `400` |
-| Google answered with more than 4 MiB | `502`. Ask for a part with `range` |
-| The connection has no copy, or Google no longer accepts it | `401`. The user connects Drive again on the launcher's page |
-| The copy is of another user than the connection | `403` |
-| More than 4 MiB | `413`. Bigger files go in parts, with an upload of Google that can be continued |
-| No answer of Google within 8 seconds | `504`. The launcher waits 10 seconds for every answer (`src/launcher/relay-connection.ts`) |
+| `{"list":{"app":"…","files":"Journal"}}` | `200`, `{"names":[…]}` |
+| `{"read":{"app":"…","files":"Journal","name":"…"}}` | `200` with the first part, or `404` if there is no such file |
+| `{"read":{"next":"…"}}` | `200` with the next part |
+| `{"write":{"app":"…","files":"Journal","name":"…","size":N}}` and the first part | `200` when it was the last, otherwise `202` |
+| `{"write":{"next":"…"}}` and the next part | the same |
+| `{"remove":{"app":"…","files":"Journal","name":"…"}}` | `200`, also if there was no such file |
+| `{"start":{"state":"…"}}` | `200`, `{"address":"…"}`, [above](#the-sign-in-with-drive) |
+| `{"connect":{"code":"…"}}` | `200` and the sealed copy |
 
-Nobody can subscribe to `drive`: the relay refuses that, as it refuses a second hub. The limits of every connection stay: 2,000 messages, and one hour (`src/relay/relay.ts`). That is 8 GB in parts of 4 MiB.
+- **Parts.** A part has 4 MiB, the last one less, so a file of 10 MB is three messages. Where it goes on is in the header `x-next`, sealed for the user: the relay only takes it back from the same user. A read also says the whole size in `x-size`.
+- **Whole writes.** A write is an upload of Google that can be continued. Google keeps the file as it was until the last part has come.
+- **The same version.** A read in parts reads the version of the file that it began with, also when another place writes meanwhile.
+- **In Drive**, every file is in the folder `cf-infra`, with the name that the app gave it. Two properties of its own say whose it is: `cfInfraFiles`, a hash of the package and the interface, because Google only keeps short ones, and `cfInfraName`, the name. The folder is made the first time.
+- **Two of a name.** Two places can make the same name at the same time, and Drive then has two files. The one changed last counts, for reading, writing and the list. Remove removes both.
+- **Remove** puts the file in the bin of the user's Drive, from which they can take it back for 30 days.
+
+The relay renews the token of Google when it has to, and only calls `www.googleapis.com` and Google's token address. The launcher turns its answers into those of the contract (`src/launcher/user-files-connection.ts`):
+
+| What happened | Relay | The app gets |
+| --- | --- | --- |
+| The connection has no copy, Google no longer accepts it, or does not allow the file | `401` | `reason: 'not-allowed'` |
+| The copy is of another user than the connection | `403` | `reason: 'not-allowed'` |
+| The Drive is full (`storageQuotaExceeded`) | `507` | `reason: 'full'` |
+| Google answered something else, too late (8 seconds), or the relay cannot be reached | `503`, `504`, `502` | `reason: 'unavailable'` |
+| Not something that the launcher sends | `400`, `413` | the launcher never sends it |
+
+Nobody can subscribe to `drive`: the relay refuses that, as it refuses a second hub. The limits of every connection stay: 2,000 messages, and one hour (`src/relay/relay.ts`).
+
+**Not tested with Google yet:** searching by the properties, uploads in parts, and reading a version with `range` are tested against an imitation of Drive (`test/fake-drive.ts`), written from Google's docs. Whether Drive's search finds a file the moment it is written, which the contract asks, has to be seen with the real Drive.
 
 ## When somebody is taken off the list
 
@@ -93,7 +102,7 @@ Nobody can subscribe to `drive`: the relay refuses that, as it refuses a second 
 
 From the docs of Cloudflare on 2026-12-17: a received WebSocket message is billed as one twentieth of a request, and the relay counts it that way. It closes at 90% of its limit, about 290,000 messages a day (`src/relay/main.ts`). Waiting for I/O keeps a Durable Object in memory, and that time is billed.
 
-- **Requests:** a part of a file is one message, and connecting Drive is two. A few hundred a day is well below 1% of what the relay allows.
+- **Requests:** a part of a file is one message, so a file of 10 MB is three, and connecting Drive is two. A few hundred a day is well below 1% of what the relay allows.
 - **Duration:** a few seconds for each part stays far inside the 400,000 GB-s that the plan includes each month.
 - **Memory:** the relay is one Durable Object for everyone, and the examples of Cloudflare bill 128 MB. That is why a part may be 4 MiB, not the 16 MiB of other messages.
 - **Worker requests:** none more. The sealed copy goes along with the connection that the launcher opens anyway.
@@ -143,6 +152,7 @@ The owner decided on 2026-12-17 that the relay itself answers the channel `drive
 - The relay looks at the state of a message, only on `drive`. That is needed because the state is the only thing that says which call to make. The sealed copy is not in it.
 - The relay is the subscriber of a channel, only of `drive`.
 - A channel is defined by what is done with it, only `drive`.
+- Only the launcher sends to a channel, only to `drive`. Apps get what it does only through the contract.
 
 ## Secrets and setup
 

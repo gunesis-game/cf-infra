@@ -11,17 +11,22 @@ const checker = new ContractChecker(check, wiring);
 test('gives what is needed to build a compliant app', async (t) => {
   const { packageDir } = await new Fixtures(t).installed();
   assert.deepEqual(await checker.check(packageDir), {
-    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), wiring: { takes: ['Mount'], producers: [], folders: [] } },
+    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), wiring: { takes: ['Mount'], producers: [], folders: [], userFiles: [] } },
   });
 });
 
-test('names the channels that an app sends to and is on, and its folders', async (t) => {
+test('names the channels that an app sends to and is on, its folders and its files of the user', async (t) => {
   const fixtures = new Fixtures(t);
   const wired = async (files: Record<string, string>) => (await checker.check((await fixtures.installed(undefined, undefined, files)).packageDir)).compliant?.wiring;
-  assert.deepEqual(await wired(fixtures.sender), { takes: ['Greetings'], producers: [{ name: 'Greetings', channel: 'greetings' }], folders: [] });
+  assert.deepEqual(await wired(fixtures.sender), { takes: ['Greetings'], producers: [{ name: 'Greetings', channel: 'greetings' }], folders: [], userFiles: [] });
   assert.deepEqual(await wired(fixtures.subscriber), {
-    takes: ['Incoming', 'Data', 'Backup'], channel: { kind: 'hub', name: 'greetings' }, producers: [], consumer: 'Incoming', folders: ['Backup', 'Data'],
+    takes: ['Incoming', 'Data', 'Backup'], channel: { kind: 'hub', name: 'greetings' }, producers: [], consumer: 'Incoming', folders: ['Backup', 'Data'], userFiles: [],
   });
+  const journal = {
+    'src/app.ts': "import type { Bootstrap } from '../config/bootstrap.ts';\nimport type { Journal } from './journal.ts';\n\nexport class App implements Bootstrap {\n  constructor(journal: Journal) {}\n  async handle(): Promise<Response> { return new Response(); }\n}\n",
+    'src/journal.ts': "import type { UserFiles } from '../config/user-files.ts';\n\nexport interface Journal extends UserFiles {}\n",
+  };
+  assert.deepEqual(await wired(journal), { takes: ['Journal'], producers: [], folders: [], userFiles: ['Journal'] });
 });
 
 test('passes on the problems of an app that does not comply', async (t) => {
