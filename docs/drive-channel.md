@@ -25,8 +25,8 @@ the app ──► launcher ──WebSocket──► cf-infra-relay (Durable Obje
 
 - **Everything of Drive is in the relay.** Only `cf-infra-relay` has the Google client secret and the key for sealing. There is no new path on `apps.gunesis.net`.
 - **The Google token never leaves Cloudflare.** The launcher keeps a sealed copy: the token, encrypted with the relay's key. Without the relay, the copy is of no use, also not to Google.
-- **Apps never see it.** They send to `drive` like to any channel, and the relay uses the copy of their connection.
-- **No contract change.** The author declares the channel like any other: `export interface Drive extends StateProducer<'drive'> {}`.
+- **Apps never see it.** The relay uses the copy of the connection.
+- **Not for apps yet.** The state below is in the form of Google Drive requests, so an app that sent it would stop working if cf-infra moved away from Google. Apps get the user's files only through the contract, which has been asked for in [cf-infra-app#25](https://github.com/gunesis-game/cf-infra-app/issues/25). Then the launcher implements that, and the state of `drive` becomes the launcher's own business.
 
 ## Where it runs
 
