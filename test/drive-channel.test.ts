@@ -32,8 +32,10 @@ class Launcher {
     const id = ++this.#id;
     const state = Buffer.concat([Buffer.from(`${JSON.stringify(line)}\n`), Buffer.from(body)]);
     await this.relay.receive(this.socket, frames.encode({ id, channel: 'drive', senderApp: 'cf-infra', text: false }, state).buffer);
-    const { head, body: content } = frames.decode((this.socket.sent.shift() as Uint8Array).slice().buffer)!;
-    assert.equal(head.id, id);
+    // The answer to this one, also when others run at the same time.
+    const index = this.socket.sent.findIndex((sent) => frames.decode((sent as Uint8Array).slice().buffer)!.head.id === id);
+    assert.notEqual(index, -1);
+    const { head, body: content } = frames.decode((this.socket.sent.splice(index, 1)[0] as Uint8Array).slice().buffer)!;
     const { status, headers } = head.answer as { status: number; headers: [string, string][] };
     return { status, headers, body: Buffer.from(content).toString(), bytes: content };
   }
@@ -186,6 +188,49 @@ test('keeps the files of each app and interface apart, and the newest of a name 
   assert.equal(await launcher.read('day', notes), 'last');
   assert.equal((await launcher.drive({ remove: { ...notes, name: 'day' } })).status, 200);
   assert.equal(await launcher.read('day', notes), undefined);
+});
+
+test('keeps the files of the user in one folder, also when many new ones are written at the same time', async () => {
+  const relay = new FakeRelay();
+  const { files } = relay.google;
+  const launcher = await Launcher.connect(relay);
+  await launcher.connectDrive();
+  files.latency = 20;
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  assert.deepEqual(await Promise.all(names.map((name) => launcher.write(name, name))), names.map(() => 200));
+  // Each made a folder, because none could see another one yet, but all took the oldest.
+  const folders = files.folders();
+  assert.ok(folders.length > 1);
+  assert.deepEqual(folders.filter((names) => names.length > 0), [names]);
+
+  // Later, the empty ones go into the bin.
+  files.age(11 * 60_000);
+  await launcher.write('i', 'i');
+  assert.deepEqual(files.folders(), [[...names, 'i']]);
+  assert.deepEqual(await launcher.list(), [...names, 'i']);
+});
+
+test('brings files into one folder when Drive has several, a few at each write', async () => {
+  const relay = new FakeRelay();
+  const { files } = relay.google;
+  const launcher = await Launcher.connect(relay);
+  await launcher.connectDrive();
+  // A search of Drive that lags makes a folder at every write of a new name.
+  files.lag = Infinity;
+  const names = Array.from({ length: 13 }, (_, index) => `n${index + 10}`);
+  for (const name of names) assert.equal(await launcher.write(name, name), 200);
+  assert.equal(files.folders().length, 13);
+  files.lag = 0;
+
+  // Every write takes the oldest and moves ten files, and a folder only goes into the bin once it is old.
+  await launcher.write('m1', '');
+  assert.deepEqual(files.folders().map((names) => names.length), [12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
+  files.age(11 * 60_000);
+  await launcher.write('m2', '');
+  assert.deepEqual(files.folders(), [[...names, 'm1', 'm2'].sort()]);
+  assert.equal(await launcher.read('n22'), 'n22');
+  // Nothing of the files went into the bin.
+  assert.ok([...files.files.values()].filter(({ trashed }) => trashed).every(({ appProperties }) => appProperties.cfInfra === 'folder'));
 });
 
 test('only the Google account of the user who signed in, and only for that user', async () => {

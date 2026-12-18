@@ -1,5 +1,6 @@
 import type { DriveCall } from './drive-call.ts';
 import type { DriveFile } from './drive-file.ts';
+import type { DriveFolder } from './drive-folder.ts';
 import type { DriveSeal } from './drive-seal.ts';
 import type { DriveUpload } from './drive-upload.ts';
 import type { MessageAnswer } from './message-answer.ts';
@@ -8,8 +9,8 @@ import type { MessageAnswer } from './message-answer.ts';
  * The files of the user that the contract's `UserFiles` gives an app, kept in the user's Google Drive. Only the
  * launcher sends these, for the app that it runs. The app never sees Google's names, identifiers or answers.
  *
- * Every file is in one folder, `cf-infra`, and is found by two properties of its own: the package and the interface it
- * is of, as a hash, and the name that the app gave it. Two places can create the same name at the same time, so there
+ * Every file is in one folder, `cf-infra` (see `#folder`), and is found by two properties of its own: the package and
+ * the interface it is of, as a hash, and the name that the app gave it. Two places can create the same name at the same time, so there
  * can be two files of it: the one changed last counts.
  */
 export class DriveFiles {
@@ -25,6 +26,10 @@ export class DriveFiles {
   /** The contract's names. */
   readonly #name = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+)?$/;
   readonly #interface = /^[A-Za-z_$][\w$]{0,99}$/;
+  /** How many files a write moves into the one folder at most, so that it stays short. */
+  readonly #moves = 10;
+  /** How old another folder has to be before it goes into the bin: by then every search of Drive shows the older one. */
+  readonly #settled = 10 * 60_000;
 
   constructor(fetcher: (url: string, init: RequestInit) => Promise<Response>, seal: DriveSeal) {
     this.#fetch = fetcher;
@@ -143,23 +148,66 @@ export class DriveFiles {
     return (await response.json() as { files?: DriveFile[] }).files ?? [];
   }
 
-  /** The folder that has all files, made the first time. */
+  /**
+   * The folder that has all files, made the first time. Nothing in Drive makes looking for it and making it one step,
+   * so writes that run at the same time, or a search of Drive that lags, can make several. Every write takes the
+   * oldest, and brings a few files of the others into it, so that they become one again.
+   */
   async #folder(call: DriveCall): Promise<string | MessageAnswer> {
-    const found = await call(this.#search(`appProperties has { key='cfInfra' and value='folder' } and mimeType = '${this.#folderType}' and trashed = false`, 'files(id)'));
-    if (!found.ok) return this.#failed(found);
-    const [folder] = (await found.json() as { files?: { id: string }[] }).files ?? [];
-    if (folder !== undefined) return folder.id;
-    const made = await call(`${this.#api}/drive/v3/files?fields=id`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'cf-infra', mimeType: this.#folderType, appProperties: { cfInfra: 'folder' } }),
-    });
-    if (!made.ok) return this.#failed(made);
-    return (await made.json() as { id: string }).id;
+    let folders = await this.#folders(call);
+    if (!Array.isArray(folders)) return folders;
+    if (folders.length === 0) {
+      const made = await call(`${this.#api}/drive/v3/files?fields=id`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'cf-infra', mimeType: this.#folderType, appProperties: { cfInfra: 'folder' } }),
+      });
+      if (!made.ok) return this.#failed(made);
+      const { id } = await made.json() as { id: string };
+      // Another write may have made one at the same time.
+      const again = await this.#folders(call);
+      folders = Array.isArray(again) && again.length > 0 ? again : [{ id, createdTime: '' }];
+    }
+    const [folder, ...others] = folders;
+    await this.#gather(call, folder.id, others);
+    return folder.id;
   }
 
-  #search(q: string, fields: string, page?: string): string {
-    const query = new URLSearchParams({ q, fields, orderBy: 'modifiedTime desc', pageSize: '1000', spaces: 'drive' });
+  /** Every folder of these files, the oldest first. Or the answer if Google refused. */
+  async #folders(call: DriveCall): Promise<DriveFolder[] | MessageAnswer> {
+    const found = await call(this.#search(`appProperties has { key='cfInfra' and value='folder' } and mimeType = '${this.#folderType}' and trashed = false`, 'files(id,createdTime)', undefined, 'createdTime'));
+    if (!found.ok) return this.#failed(found);
+    const folders = (await found.json() as { files?: DriveFolder[] }).files ?? [];
+    // The same order for every write, also when two were made at the same time.
+    return folders.sort((a, b) => a.createdTime.localeCompare(b.createdTime) || a.id.localeCompare(b.id));
+  }
+
+  /**
+   * Moves a few files of the other folders into the one, and puts an empty one into the bin once it is so old that no
+   * write takes it any more. When Google refuses, the write goes on, and a later one goes on with this.
+   */
+  async #gather(call: DriveCall, into: string, others: DriveFolder[]): Promise<void> {
+    let left = this.#moves;
+    for (const other of others) {
+      if (left === 0) return;
+      const listed = await call(this.#search(`'${other.id}' in parents and trashed = false`, 'nextPageToken,files(id)', undefined, 'createdTime', left));
+      if (!listed.ok) return;
+      const { files = [], nextPageToken } = await listed.json() as { files?: { id: string }[]; nextPageToken?: string };
+      const some = files.slice(0, left);
+      for (const { id } of some) {
+        const moved = await call(`${this.#api}/drive/v3/files/${id}?${new URLSearchParams({ addParents: into, removeParents: other.id, fields: 'id' })}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{}' });
+        if (!moved.ok) return;
+        left--;
+      }
+      if (nextPageToken !== undefined || some.length < files.length) return;
+      if (Date.now() - Date.parse(other.createdTime) < this.#settled) continue;
+      const trashed = await call(`${this.#api}/drive/v3/files/${other.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"trashed":true}' });
+      if (!trashed.ok) return;
+    }
+  }
+
+  #search(q: string, fields: string, page?: string, orderBy = 'modifiedTime desc', size = 1000): string {
+    const query = new URLSearchParams({ q, fields, orderBy, pageSize: String(size), spaces: 'drive' });
     if (page !== undefined) query.set('pageToken', page);
     return `${this.#api}/drive/v3/files?${query}`;
   }
