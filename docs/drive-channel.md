@@ -90,7 +90,9 @@ The relay renews the token of Google when it has to, and only calls `www.googlea
 
 Nobody can subscribe to `drive`: the relay refuses that, as it refuses a second hub. The limits of every connection stay: 2,000 messages, and one hour (`src/relay/relay.ts`).
 
-**Not tested with Google yet:** searching by the properties, uploads in parts, and reading a version with `range` are tested against an imitation of Drive (`test/fake-drive.ts`), written from Google's docs. Whether Drive's search finds a file the moment it is written, which the contract asks, has to be seen with the real Drive.
+**Not tested with Google yet:** uploads in parts and reading a version with `range` are tested against an imitation of Drive (`test/fake-drive.ts`), written from Google's docs.
+
+**Seen with the real Drive on 2026-12-18:** Drive's search finds a file the moment it is written, which the contract asks. A probe made a file with properties of its own 50 times, and changed it, with the `drive.file` scope and the same kind of search as the relay. Each time, the first search right after found the new file, and the newest version of the changed one. That does not rule out a lag under other load, so `#folder` still copes with one. The probe and its files were removed afterwards.
 
 ## When somebody is taken off the list
 
