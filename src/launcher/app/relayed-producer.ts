@@ -1,4 +1,5 @@
 import type { Context } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/context.ts';
+import type { StopContext } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/stop-context.ts';
 import type { StateProducer } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/state-producer.ts';
 import type { KnownContexts } from './known-contexts.ts';
 import type { MessageSender } from './message-sender.ts';
@@ -15,7 +16,7 @@ export class RelayedProducer implements StateProducer<string> {
     this.#contexts = contexts;
   }
 
-  async produce(context: Context, state: string | Uint8Array): Promise<Response | undefined> {
+  async produce(context: Context | StopContext, state: string | Uint8Array): Promise<Response | undefined> {
     this.#contexts.state(context);
     if (typeof state !== 'string' && !(state instanceof Uint8Array)) throw new TypeError('the state is not text or bytes');
     return this.#sender.send(this.#channel, state);

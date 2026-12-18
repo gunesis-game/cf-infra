@@ -1,5 +1,6 @@
 import { fork } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { setTimeout as wait } from 'node:timers/promises';
 import type { AnswerTarget } from './answer-target.ts';
 import type { AppAnswer } from './app-answer.ts';
 import type { FromApp } from './app/from-app.ts';
@@ -8,6 +9,7 @@ import { UserFileRules } from './app/user-file-rules.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LogFile } from './log-file.ts';
 import type { RelayConnection } from './relay-connection.ts';
+import type { SignIn } from './sign-in.ts';
 import type { UserFilesConnection } from './user-files-connection.ts';
 
 /**
@@ -22,6 +24,8 @@ export class AppProcess {
   readonly #log: LogFile;
   readonly #relay: RelayConnection;
   readonly #files: UserFilesConnection;
+  readonly #signIn: SignIn;
+  readonly #gracePeriod: number;
   readonly #rules = new UserFileRules();
   readonly #started: () => void;
   readonly #after: Promise<void>;
@@ -29,27 +33,33 @@ export class AppProcess {
   readonly #startLimit = 30_000;
   #process: Promise<ChildProcess> | undefined;
   #running: ChildProcess | undefined;
-  #retired = false;
+  #retiring: Promise<void> | undefined;
+  /** What to call when the last request is done, and when `beforeStop` has settled, while the app stops. */
+  #idle: (() => void) | undefined;
+  #stopped: (() => void) | undefined;
   #count = 0;
 
   /**
-   * Takes the folder with the launcher's own modules, the one in it that starts an app, and what to call each time the
-   * process has started.
+   * Takes the folder with the launcher's own modules, the one in it that starts an app, the milliseconds that the app
+   * has for `beforeStop`, and what to call each time the process has started.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, files: UserFilesConnection, started: () => void, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, files: UserFilesConnection, signIn: SignIn, gracePeriod: number, started: () => void, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
     this.#relay = relay;
     this.#files = files;
+    this.#signIn = signIn;
+    this.#gracePeriod = gracePeriod;
     this.#started = started;
     this.#after = after;
   }
 
-  /** Resolves when the browser has the whole answer. */
+  /** Resolves when the browser has the whole answer. An app that is stopping gets no new requests or messages. */
   async handle(request: Omit<ToApp & { type: 'request' }, 'id' | 'type'>, response: AnswerTarget): Promise<void> {
+    if (this.#retiring !== undefined) return this.#break({ response, done: () => {} });
     const id = ++this.#count;
     try {
       await new Promise<void>((resolve, reject) => {
@@ -62,25 +72,42 @@ export class AppProcess {
       });
     } finally {
       this.#answers.delete(id);
-      if (this.#retired && this.#answers.size === 0) this.stop();
+      if (this.#answers.size === 0) this.#idle?.();
     }
   }
 
-  /** Stops the process after the requests that it is working on. Resolves when it has ended. It gets no more requests. */
-  async retire(): Promise<void> {
-    this.#retired = true;
-    // If requests wait for this too, they came first, so the process has started when this goes on.
-    await this.#after;
-    const running = this.#running;
-    if (running === undefined) return;
-    const ended = new Promise<void>((resolve) => running.once('close', () => resolve()));
-    if (this.#answers.size === 0) this.stop();
-    else setTimeout(() => this.stop(), 60_000).unref();
-    await ended;
+  /**
+   * Stops the app as planned: it gets no more requests or messages, and its instance gets `beforeStop`. The process
+   * ends once that and the requests that it is working on are done, or once the grace period is over. Resolves when it
+   * has ended. Calling it again returns the same promise.
+   */
+  retire(): Promise<void> {
+    this.#retiring ??= this.#retire();
+    return this.#retiring;
   }
 
-  stop(): void {
-    this.#running?.kill('SIGKILL');
+  async #retire(): Promise<void> {
+    // If requests wait for this too, they came first, so the process has started when this goes on.
+    await this.#after;
+    // Only a process that is ready takes messages.
+    const child = await this.#process?.catch(() => undefined);
+    if (child === undefined || this.#running !== child) return;
+    const ended = new Promise<void>((resolve) => child.once('close', () => resolve()));
+    const idle = this.#answers.size === 0 ? Promise.resolve() : new Promise<void>((resolve) => this.#idle = resolve);
+    // Within the grace period too, because finding it out can take a request to the page.
+    const identity = await Promise.race([this.#signIn.identity().catch(() => undefined), wait(this.#gracePeriod, undefined, { ref: false })]);
+    let stopped: Promise<void> = Promise.resolve();
+    if (identity === undefined) this.#log.line(`${this.app.name} stops without beforeStop(), because nobody is signed in`);
+    else stopped = new Promise((resolve) => {
+      this.#stopped = resolve;
+      this.#tell({ type: 'stop', identity, gracePeriod: this.#gracePeriod });
+    });
+    const over = wait(this.#gracePeriod, 'over', { ref: false });
+    if (await Promise.race([Promise.all([idle, stopped]), ended, over]) === 'over') {
+      this.#log.line(`${this.app.name} is stopped, because it did not finish within the grace period of ${this.#gracePeriod} ms`);
+    }
+    child.kill('SIGKILL');
+    await ended;
   }
 
   #start(): Promise<ChildProcess> {
@@ -133,6 +160,7 @@ export class AppProcess {
   #receive(message: FromApp): void {
     if (message.type === 'produce') return this.#produce(message);
     if (message.type === 'files') return this.#useFiles(message);
+    if (message.type === 'stopped') return this.#stopped?.();
     const answer = 'id' in message ? this.#answers.get(message.id) : undefined;
     // The browser can have gone already.
     if (answer === undefined || message.type === 'ready') return;

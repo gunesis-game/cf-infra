@@ -4,4 +4,6 @@ export interface Settings {
   readonly page: string;
   /** The port of every app on the user's computer. */
   readonly port: number;
+  /** How many milliseconds an app has before a planned stop, for its `beforeStop`. The same for every app. */
+  readonly gracePeriod: number;
 }

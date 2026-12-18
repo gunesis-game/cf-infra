@@ -30,8 +30,10 @@ export class AppRunner {
     }
   }
 
-  stop(): void {
-    for (const process of this.processes.values()) process.stop();
+  /** Stops every app as planned, also earlier versions that are still stopping. Resolves when all have ended. */
+  async stop(): Promise<void> {
+    for (const process of this.processes.values()) this.#end(process);
+    await Promise.all(this.#ended.values());
   }
 
   #end(process: AppProcess): void {

@@ -51,7 +51,7 @@ const platform = (): PagePlatform => {
 const contract = dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')));
 const pnpm = new Pnpm();
 const registry = new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch);
-const launcher = await new LauncherPacker(sources, pnpm).pack({ page, port });
+const launcher = await new LauncherPacker(sources, pnpm).pack({ page, port, gracePeriod: 20_000 });
 const settings = readFileSync(join(contract, 'pnpm-workspace.yaml'), 'utf8');
 const projects = new ProjectBuilder(new PackageRegistry(registry, launcher), launcher, node, page, settings, pnpm);
 

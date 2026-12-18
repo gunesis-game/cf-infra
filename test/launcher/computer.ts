@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,7 +94,7 @@ export class Computer {
 
   /** The launcher for this page and port. `extra` makes it a different version. */
   static async pack(page: FakePage, port: number, extra = {}): Promise<PackedLauncher> {
-    return new LauncherPacker(join(import.meta.dirname, '../../src'), new Pnpm()).pack({ page: page.origin, port, ...extra });
+    return new LauncherPacker(join(import.meta.dirname, '../../src'), new Pnpm()).pack({ page: page.origin, port, gracePeriod: 3000, ...extra });
   }
 
   /** Publishes an app to the registry, and checks it as the workflow does. Each call for the same name gives a newer version. */
@@ -135,9 +135,22 @@ export class Computer {
     });
   }
 
+  /** Resolves once the launcher has ended, which first stops its apps as planned. */
   async stop(): Promise<void> {
     if (existsSync(join(this.home, 'current'))) await this.run('--stop');
+    // The launcher has the port until it ends.
+    for (let count = 0; count < 100 && await this.#listening(); count++) await wait(100);
     await wait(500);
+  }
+
+  #listening(): Promise<boolean> {
+    return new Promise((resolve) => {
+      const socket = connect(this.port, '127.0.0.1', () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.on('error', () => resolve(false));
+    });
   }
 
   /** Runs the launcher and opens the address that it prints. Returns the page that lists the apps. */

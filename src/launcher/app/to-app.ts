@@ -25,4 +25,6 @@ export type ToApp =
   /** The browser has taken the last part of the body, so the next one can come. */
   | { readonly type: 'more'; readonly id: number }
   /** The browser does not want the answer any more. */
-  | { readonly type: 'cancel'; readonly id: number };
+  | { readonly type: 'cancel'; readonly id: number }
+  /** A planned stop: no more requests come. `identity` is the user signed in on this computer. */
+  | { readonly type: 'stop'; readonly identity: Identity; readonly gracePeriod: number };

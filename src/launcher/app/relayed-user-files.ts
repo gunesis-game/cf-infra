@@ -1,4 +1,5 @@
 import type { Context } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/context.ts';
+import type { StopContext } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/stop-context.ts';
 import type { UserFiles } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/user-files.ts';
 import type { KnownContexts } from './known-contexts.ts';
 import type { MessageSender } from './message-sender.ts';
@@ -21,22 +22,22 @@ export class RelayedUserFiles implements UserFiles {
     this.#rules = rules;
   }
 
-  async read(context: Context, name: string): Promise<string | undefined> {
+  async read(context: Context | StopContext, name: string): Promise<string | undefined> {
     this.#contexts.state(context);
     return (await this.#sender.files(this.#files, 'read', this.#rules.name(name))).text;
   }
 
-  async write(context: Context, name: string, text: string): Promise<void> {
+  async write(context: Context | StopContext, name: string, text: string): Promise<void> {
     this.#contexts.state(context);
     await this.#sender.files(this.#files, 'write', this.#rules.name(name), this.#rules.text(text));
   }
 
-  async list(context: Context): Promise<readonly string[]> {
+  async list(context: Context | StopContext): Promise<readonly string[]> {
     this.#contexts.state(context);
     return [...(await this.#sender.files(this.#files, 'list')).names ?? []];
   }
 
-  async remove(context: Context, name: string): Promise<void> {
+  async remove(context: Context | StopContext, name: string): Promise<void> {
     this.#contexts.state(context);
     await this.#sender.files(this.#files, 'remove', this.#rules.name(name));
   }

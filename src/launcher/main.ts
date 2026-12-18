@@ -38,7 +38,7 @@ if (options.includes('--stop')) {
   process.exitCode = failed ? 1 : 0;
 } else {
   const codeDir = realpathSync.native(resolve(import.meta.dirname, '..'));
-  const { page, port }: Settings = JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
+  const { page, port, gracePeriod }: Settings = JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
   const itself = JSON.parse(readFileSync(join(codeDir, 'package.json'), 'utf8'));
   const log = new LogFile(home.in('logs', 'launcher.log'));
   const tell = (text: string, failed = false): Promise<void> => {
@@ -70,7 +70,7 @@ if (options.includes('--stop')) {
   const drive = new DriveConsent(home, relay, signIn);
   const server = new LocalServer(port, keys, signIn, drive, new StartPage(), log);
   const userFiles = new UserFilesConnection(relay);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, userFiles, () => subscribers.add(app), after));
+  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, userFiles, signIn, gracePeriod, () => subscribers.add(app), after));
   const subscribers = new Subscribers(relay, runner, log);
   const launcher = new Launcher(
     signIn,
@@ -79,8 +79,9 @@ if (options.includes('--stop')) {
     new AppFolders(home),
     runner,
     subscribers,
-    (folder) => {
-      runner.stop();
+    async (folder) => {
+      // The apps can still use the relay while they stop.
+      await runner.stop();
       relay.close();
       end();
       const node = join(folder, 'node_modules/.bin', process.platform === 'win32' ? 'node.exe' : 'node');
@@ -95,8 +96,8 @@ if (options.includes('--stop')) {
       process.exit();
     },
     options.includes('--restarted'),
-    () => {
-      runner.stop();
+    async () => {
+      await runner.stop();
       relay.close();
       end();
       process.exit();

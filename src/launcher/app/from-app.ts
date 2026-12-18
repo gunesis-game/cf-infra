@@ -1,6 +1,8 @@
 /** What the process of an app sends to the launcher. `id` says which request it is about. */
 export type FromApp =
   | { readonly type: 'ready' }
+  /** After a `stop`: `beforeStop` has settled, or the grace period is over, or the instance has none. */
+  | { readonly type: 'stopped' }
   /** A message for a channel. Here, `id` counts those messages. */
   | { readonly type: 'produce'; readonly id: number; readonly channel: string; readonly state: string | Uint8Array }
   /** A use of the files of the user, in the interface `files`. `id` counts these together with the messages. */

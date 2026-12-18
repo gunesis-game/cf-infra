@@ -1,4 +1,5 @@
 import type { Bootstrap } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/bootstrap.ts';
+import type { StopContext } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/stop-context.ts';
 import type { FromApp } from './from-app.ts';
 import type { KnownContexts } from './known-contexts.ts';
 import { RequestLogger } from './request-logger.ts';
@@ -21,8 +22,36 @@ export class AppRequests {
 
   async receive(message: ToApp): Promise<void> {
     if (message.type === 'request') return this.#request(message);
+    if (message.type === 'stop') return this.#stop(message);
     if (message.type === 'cancel') this.#cancels.get(message.id)?.abort();
     this.#waiting.get(message.id)?.();
+  }
+
+  /**
+   * Gives the instance, if it has `beforeStop`, a context of its own, which the relayed interfaces accept until that
+   * settles or the grace period is over. Says so only when it settled: when the time is over, the launcher stops the
+   * process anyway.
+   */
+  async #stop({ identity, gracePeriod }: ToApp & { type: 'stop' }): Promise<void> {
+    const app = this.#app;
+    if (typeof app?.beforeStop === 'function') {
+      const logger = new RequestLogger();
+      const over = new AbortController();
+      const context: StopContext = Object.freeze({ identity: Object.freeze({ ...identity }), logger, gracePeriod, signal: over.signal });
+      this.#contexts.add(context, undefined);
+      const timer = setTimeout(() => {
+        this.#contexts.end(context);
+        over.abort(new Error(`the grace period of ${gracePeriod} ms is over`));
+      }, gracePeriod);
+      try {
+        await app.beforeStop(context);
+      } catch (error) {
+        logger.error.enqueue(error instanceof Error ? error : new Error(String(error)));
+      }
+      clearTimeout(timer);
+      this.#contexts.end(context);
+    }
+    this.#send({ type: 'stopped' });
   }
 
   async #request({ id, method, url, headers, body, identity, message }: ToApp & { type: 'request' }): Promise<void> {

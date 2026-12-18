@@ -136,7 +136,8 @@ Our workflow publishes a registry and a project, and pnpm installs that:
 - **Programs that are not browsers** cannot use that address. They send to the channel of an app [over HTTP](channel-entrance.md), also from the same computer. An app without a channel is only for browsers.
 - A request of more than 16 MiB gets `413`. An answer can have any size, and goes to the browser while the app makes it.
 - **Every app runs through the same code.** `src/launcher/app-runner.ts` has the processes, and `src/launcher/app/app-starter.ts` gives the constructor what it takes. Nothing there depends on which app it is.
-- **At most one process of an app runs on a computer.** A new version starts after the earlier one has ended, which can finish its answers first, for at most a minute. Requests wait for that.
+- **At most one process of an app runs on a computer.** A new version starts after the earlier one has ended. Requests wait for that.
+- **Before a planned stop**, the launcher calls the contract's `beforeStop` if the instance has one: when a new version replaces it, when the app is gone from the list, and when the launcher stops or restarts itself (`src/launcher/app-process.ts`). From then on the app gets no new requests or messages, and the ones that it is handling may finish. Its stop context has the user signed in on this computer, and the files of the user, `produce` and `consume` accept it until `beforeStop` settles. The launcher ends the process once that and the requests are done, or after the **grace period of 20 seconds**, whichever is first, and logs it when the time was up. A crash, a forced stop, or a stop while nobody is signed in skips `beforeStop`. The grace period is decided at delivery (`deliver.ts`) and is the same for every app.
 - **Node's permission model** limits each app to reading what is installed, which includes the code of the other apps, and using the [folders that it asked for](#the-folders-of-an-app). Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
 - If somebody is subscribed but no answer comes within 10 seconds, `produce` throws an error. The message may have been handled anyway. The launcher does not try again, because that could do something twice.
 - Log messages go to a file per app on the user's computer, of at most 5 MiB, and one older file. The owner does not see them.
@@ -316,6 +317,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 9. Move to contract 0.9.1: [messages and channels](#messages-and-channels) instead of requests for data. Done on 2026-12-14, in code and tests. Online since the same day, with `agent-nav-mcp` 0.2.1, which was made for it.
 10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, and online since the same day. [Tried](channel-entrance.md#tried-with-the-real-cloudflare) with a real program, which got answers from `agent-nav-mcp` 0.3.0.
 11. Try a hub and an app that sends to it with the real relay, also from a second computer. A hub is published, `agent-nav-mcp` 0.3.0, but no app that sends to one.
+12. Move to contract 0.11.0, and call `beforeStop` [before a planned stop](#running-an-app) ([cf-infra#3](https://github.com/gunesis-game/cf-infra/issues/3)). Done on 2026-12-18, in code and tests. Not uploaded yet.
 
 ## Sources
 
