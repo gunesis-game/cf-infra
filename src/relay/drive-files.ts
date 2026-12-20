@@ -17,7 +17,7 @@ export class DriveFiles {
   readonly #fetch: (url: string, init: RequestInit) => Promise<Response>;
   readonly #seal: DriveSeal;
   readonly #api = 'https://www.googleapis.com';
-  readonly #uploads = 'https://www.googleapis.com/upload/drive/v3/files?';
+  readonly #uploads = 'https://www.googleapis.com/upload/drive/v3/files';
   readonly #folderType = 'application/vnd.google-apps.folder';
   /** A multiple of 256 KiB, as Google wants, and small, because the relay is one Durable Object for everyone. */
   readonly part = 4 * 1024 * 1024;
@@ -97,18 +97,19 @@ export class DriveFiles {
 
   async #write(call: DriveCall, user: string, files: string, name: string, id: string | undefined, size: number, body: Uint8Array): Promise<MessageAnswer> {
     const headers = { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': 'text/plain', 'x-upload-content-length': String(size) };
+    const endpoint = id === undefined ? this.#uploads : `${this.#uploads}/${id}`;
     let started: Response;
     if (id !== undefined) {
-      started = await call(`${this.#api}/upload/drive/v3/files/${id}?uploadType=resumable`, { method: 'PATCH', headers, body: '{}' });
+      started = await call(`${endpoint}?uploadType=resumable`, { method: 'PATCH', headers, body: '{}' });
     } else {
       const folder = await this.#folder(call);
       if (typeof folder !== 'string') return folder;
       const metadata = { name, mimeType: 'text/plain', parents: [folder], appProperties: { cfInfraFiles: files, cfInfraName: name } };
-      started = await call(`${this.#uploads}uploadType=resumable`, { method: 'POST', headers, body: JSON.stringify(metadata) });
+      started = await call(`${endpoint}?uploadType=resumable`, { method: 'POST', headers, body: JSON.stringify(metadata) });
     }
     if (!started.ok) return this.#failed(started);
     const upload = started.headers.get('location') ?? '';
-    if (!upload.startsWith(this.#uploads)) return this.#say(503, 'Google gave no address for the upload');
+    if (!upload.startsWith(endpoint + '?') && !upload.startsWith(this.#uploads + '?')) return this.#say(503, 'Google gave no address for the upload');
     return this.#put(call, user, { upload, offset: 0, size }, body);
   }
 

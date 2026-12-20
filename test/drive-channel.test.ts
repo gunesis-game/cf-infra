@@ -133,6 +133,38 @@ test('connects Drive after the sign-in, and keeps the files of the user in it', 
   assert.equal(google.renewals, 1);
 });
 
+test('an upload can keep the path of the file being changed, but cannot switch files', async () => {
+  const relay = new FakeRelay();
+  const launcher = await Launcher.connect(relay);
+  await launcher.connectDrive();
+  assert.equal(await launcher.write('notes.md', 'first'), 200);
+  const { google } = relay;
+  let wrongFile = true;
+  let puts = 0;
+  google.drive = async (request) => {
+    const url = new URL(request.url);
+    if (request.method === 'PUT') {
+      puts++;
+      url.pathname = '/upload/drive/v3/files';
+      return google.files.handle(new Request(url, request));
+    }
+    const response = await google.files.handle(request);
+    if (request.method === 'PATCH' && response.headers.has('location')) {
+      const location = new URL(response.headers.get('location')!);
+      location.pathname = url.pathname + (wrongFile ? '-other' : '');
+      response.headers.set('location', location.href);
+    }
+    return response;
+  };
+  assert.equal(await launcher.write('notes.md', 'wrong'), 503);
+  assert.equal(puts, 0);
+  assert.equal(google.files.text('notes.md'), 'first');
+  wrongFile = false;
+  assert.equal(await launcher.write('notes.md', 'second'), 200);
+  assert.equal(puts, 1);
+  assert.equal(google.files.text('notes.md'), 'second');
+});
+
 test('reads and writes a large file in parts, and only shows it whole', async () => {
   const relay = new FakeRelay();
   const { google } = relay;
