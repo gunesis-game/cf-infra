@@ -23,6 +23,8 @@ export class LocalServer {
   readonly #page: StartPage;
   readonly #log: LogFile;
   readonly #servers: Server[] = [];
+  /** Whether the page has to check Google Drive when it is shown next. Also in a launcher that restarted itself, because the earlier one did not get to it. */
+  #launched = true;
   readonly #enterPath = '/.cf-infra/enter';
   readonly #bodyLimit = 16 * 1024 * 1024;
 
@@ -50,6 +52,7 @@ export class LocalServer {
 
   /** An address that works once, and gives the browser its cookie. */
   entry(): string {
+    this.#launched = true;
     return `${this.origin}/enter?key=${this.#keys.ticket(this.#host)}`;
   }
 
@@ -90,11 +93,10 @@ export class LocalServer {
   }
 
   async #own(request: IncomingMessage, response: ServerResponse, url: URL, actions: LauncherActions): Promise<void> {
-    if (url.pathname === '/enter') return this.#enter(response, url, '/launched');
+    if (url.pathname === '/enter') return this.#enter(response, url, '/');
     if (!this.#allowed(request, url)) return this.#message(response, 403, 'Run the script that starts the apps again, to open them in this browser.');
     switch (`${request.method} ${url.pathname}`) {
       case 'GET /': return this.#start(response, actions);
-      case 'GET /launched': return this.#redirect(response, await this.#toDrive(false));
       case 'GET /sign-in': return this.#redirect(response, await this.#signIn.start());
       case 'GET /signed-in':
         await this.#signIn.finish(url.searchParams);
@@ -121,6 +123,12 @@ export class LocalServer {
   async #start(response: ServerResponse, { busy, outdated, problems, processes }: LauncherActions): Promise<void> {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
+    // Not while it gets the apps: a launcher that then restarts itself would not know the user who comes back from Google.
+    if (this.#launched && !busy) {
+      this.#launched = false;
+      const next = await this.#toDrive(false);
+      if (next !== '/') return this.#redirect(response, next);
+    }
     const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);
     this.#html(response, 200, this.#page.show({ email: identity.email, drive: this.#drive.copy(identity.user) !== undefined, busy, outdated, apps, problems }));
   }

@@ -123,7 +123,8 @@ test('a launch takes the user to Google again when what they agreed to has ended
     return consent(address);
   };
   const file = join(computer.home, 'drive.json');
-  await computer.publish([await computer.app(undefined, 'demo', journal)]);
+  const app = await computer.app(undefined, 'demo', journal);
+  await computer.publish([app]);
   await computer.open();
   await computer.enter();
   assert.equal((await computer.browser.send(computer.url('/notes/'), { method: 'POST', body: 'tea', ...own })).status, 200);
@@ -145,12 +146,27 @@ test('a launch takes the user to Google again when what they agreed to has ended
   await computer.enter();
   assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'tea');
 
+  // Also when the launch updates the launcher, which then restarts itself.
+  await computer.stop();
+  google.revoke();
+  const next = await Computer.pack(computer.page, computer.port, { newer: true });
+  await computer.publish([app], next);
+  const { text } = await computer.run();
+  await computer.browser.open(computer.address(text)).catch(() => {});
+  const log = (): string => readFileSync(join(computer.home, 'logs/launcher.log'), 'utf8');
+  for (let count = 0; !log().includes('after an update of the launcher'); count++) {
+    assert.ok(count < 100);
+    await wait(100);
+  }
+  assert.match(await computer.settled(), /Google Drive is connected/);
+  assert.equal(consents, 3);
+
   // Also when the launcher was running already. Someone who says no is not asked at every launch.
   google.revoke();
   google.refuse = true;
   assert.match(await computer.open(), /Google Drive is not connected/);
-  assert.equal(consents, 3);
+  assert.equal(consents, 4);
   assert.ok(!existsSync(file));
   assert.match(await computer.open(), /Google Drive is not connected/);
-  assert.equal(consents, 3);
+  assert.equal(consents, 4);
 });
