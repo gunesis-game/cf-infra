@@ -112,3 +112,45 @@ test('the apps work when the user says no to Drive, and Drive can be connected l
   assert.deepEqual([full.status, full.text], [500, 'full: the files of the user are not available: full']);
   assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'tea');
 });
+
+test('a launch takes the user to Google again when what they agreed to has ended', async (t) => {
+  const computer = await Computer.start(t);
+  const { google } = computer.page.relay;
+  let consents = 0;
+  const consent = google.consent.bind(google);
+  google.consent = (address) => {
+    consents++;
+    return consent(address);
+  };
+  const file = join(computer.home, 'drive.json');
+  await computer.publish([await computer.app(undefined, 'demo', journal)]);
+  await computer.open();
+  await computer.enter();
+  assert.equal((await computer.browser.send(computer.url('/notes/'), { method: 'POST', body: 'tea', ...own })).status, 200);
+  const first = readFileSync(file, 'utf8');
+  assert.equal(consents, 1);
+
+  // While it works, and when Google cannot be asked, a launch goes straight to the apps.
+  assert.match(await computer.open(), /Google Drive is connected/);
+  google.drive = () => new Response(null, { status: 500 });
+  assert.match(await computer.open(), /Google Drive is connected/);
+  google.drive = google.files.handle;
+  assert.equal(consents, 1);
+
+  await computer.stop();
+  google.revoke();
+  assert.match(await computer.open(), /Google Drive is connected/);
+  assert.equal(consents, 2);
+  assert.notEqual(readFileSync(file, 'utf8'), first);
+  await computer.enter();
+  assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'tea');
+
+  // Also when the launcher was running already. Someone who says no is not asked at every launch.
+  google.revoke();
+  google.refuse = true;
+  assert.match(await computer.open(), /Google Drive is not connected/);
+  assert.equal(consents, 3);
+  assert.ok(!existsSync(file));
+  assert.match(await computer.open(), /Google Drive is not connected/);
+  assert.equal(consents, 3);
+});

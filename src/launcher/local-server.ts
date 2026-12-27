@@ -90,15 +90,16 @@ export class LocalServer {
   }
 
   async #own(request: IncomingMessage, response: ServerResponse, url: URL, actions: LauncherActions): Promise<void> {
-    if (url.pathname === '/enter') return this.#enter(response, url, '/');
+    if (url.pathname === '/enter') return this.#enter(response, url, '/launched');
     if (!this.#allowed(request, url)) return this.#message(response, 403, 'Run the script that starts the apps again, to open them in this browser.');
     switch (`${request.method} ${url.pathname}`) {
       case 'GET /': return this.#start(response, actions);
+      case 'GET /launched': return this.#redirect(response, await this.#toDrive(false));
       case 'GET /sign-in': return this.#redirect(response, await this.#signIn.start());
       case 'GET /signed-in':
         await this.#signIn.finish(url.searchParams);
         actions.update();
-        return this.#redirect(response, await this.#toDrive());
+        return this.#redirect(response, await this.#toDrive(true));
       case 'GET /drive': return this.#redirect(response, await this.#drive.start());
       case 'GET /drive-connected':
         await this.#drive.finish(url.searchParams);
@@ -124,13 +125,16 @@ export class LocalServer {
     this.#html(response, 200, this.#page.show({ email: identity.email, drive: this.#drive.copy(identity.user) !== undefined, busy, outdated, apps, problems }));
   }
 
-  /** Right after the sign-in, the tab goes on to Google, unless Drive is connected already. The apps also work without it. */
-  async #toDrive(): Promise<string> {
+  /**
+   * After a launch and after the sign-in, the tab goes on to Google if what the user agreed to there has ended. After the
+   * sign-in also if Drive was never connected. The apps also work without it.
+   */
+  async #toDrive(signedIn: boolean): Promise<string> {
     try {
       const identity = await this.#signIn.identity();
-      if (identity !== undefined && this.#drive.copy(identity.user) === undefined) return await this.#drive.start();
+      if (identity !== undefined && (await this.#drive.ended(identity.user) || (signedIn && this.#drive.copy(identity.user) === undefined))) return await this.#drive.start();
     } catch (error) {
-      this.#log.line(`Google Drive cannot be connected now: ${(error as Error).message}`);
+      this.#log.line(`Google Drive cannot be checked or connected now: ${(error as Error).message}`);
     }
     return '/';
   }

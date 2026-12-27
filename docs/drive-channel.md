@@ -47,6 +47,8 @@ The steps of [the launcher's sign-in](data-relay.md) stay as they are. Google an
 
 The code is of no use to anyone who catches it, because the exchange needs the client secret, which never leaves the relay. If the user says no at Google, the tab goes on to the apps, and `drive` answers `401` until the user connects Drive with the link on the launcher's page (`/drive`). The launcher keeps the copy in `drive.json`, with the user it is for.
 
+**At every launch**, the browser tab first goes to `/launched`, where the launcher sends one `list` to `drive`, for files that no app has. If the answer is `401`, what the user agreed to has ended, and the tab goes on to Google, as after the sign-in. This happens every 7 days while the Google client is in testing ([below](#googles-rules)). If the user does not answer there, the next launch asks again. If they say no, the launcher removes its copy and does not ask again. If the relay or Google cannot be asked, the tab goes to the apps. While the launcher runs, it does not check, so the page can still say that Drive is connected until the next launch.
+
 Apps cannot send to `drive`: the launcher refuses it. A program that sends to the address of the channel acts as the user who signed in to it, has no sealed copy, and only ever gets a token for that same user and Google account.
 
 ## Connecting to the relay
@@ -105,7 +107,7 @@ Nobody can subscribe to `drive`: the relay refuses that, as it refuses a second 
 
 From the docs of Cloudflare on 2026-12-17: a received WebSocket message is billed as one twentieth of a request, and the relay counts it that way. It closes at 90% of its limit, about 290,000 messages a day (`src/relay/main.ts`). Waiting for I/O keeps a Durable Object in memory, and that time is billed.
 
-- **Requests:** a part of a file is one message, so a file of 10 MB is three, and connecting Drive is two. A few hundred a day is well below 1% of what the relay allows.
+- **Requests:** a part of a file is one message, so a file of 10 MB is three, connecting Drive is two, and a launch is one. A few hundred a day is well below 1% of what the relay allows.
 - **Duration:** a few seconds for each part stays far inside the 400,000 GB-s that the plan includes each month.
 - **Memory:** the relay is one Durable Object for everyone, and the examples of Cloudflare bill 128 MB. That is why a part may be 4 MiB, not the 16 MiB of other messages.
 - **Worker requests:** none more. The sealed copy goes along with the connection that the launcher opens anyway.
