@@ -15,7 +15,7 @@ An app that asks Google itself would keep a Google token that works without Clou
 
 ## The idea
 
-The user agrees to Drive right after the launcher's sign-in, in the same browser tab, once. After that, Drive is a channel, `drive`, that the relay answers itself, as the user of the connection.
+The user agrees to Drive after the launcher's sign-in, in the same browser tab, once. After that, Drive is a channel, `drive`, that the relay answers itself, as the user of the connection.
 
 ```
 the app ──► launcher ──WebSocket──► cf-infra-relay (Durable Object) ──HTTPS──► Google
@@ -47,7 +47,7 @@ The steps of [the launcher's sign-in](data-relay.md) stay as they are. Google an
 
 The code is of no use to anyone who catches it, because the exchange needs the client secret, which never leaves the relay. If the user says no at Google, the tab goes on to the apps, and `drive` answers `401` until the user connects Drive with the link on the launcher's page (`/drive`). The launcher keeps the copy in `drive.json`, with the user it is for.
 
-**At every launch**, also when the launcher restarted itself after an update, the first page that it shows once it has the apps sends one `list` to `drive`, for files that no app has. If the answer is `401`, what the user agreed to has ended, and the tab goes on to Google, as after the sign-in. This happens every 7 days while the Google client is in testing ([below](#googles-rules)). If the user does not answer there, the next launch asks again. If they say no, the launcher removes its copy and does not ask again. If the relay or Google cannot be asked, the page shows the apps. After that it does not check, so the page can still say that Drive is connected until the next launch.
+**At every launch**, also when the launcher restarted itself after an update, the first page that it shows once it has the apps sends one `list` to `drive`, for files that no app has. If the answer is `401`, what the user agreed to has ended, and the tab goes on to Google. After a sign-in, the tab also waits for the apps before it goes there: until then the launcher can still update and restart itself, and the new one would refuse what the user brings back from Google. This happens every 7 days while the Google client is in testing ([below](#googles-rules)). If the user does not answer there, the next launch asks again. If they say no, the launcher removes its copy and does not ask again. If the relay or Google cannot be asked, the page shows the apps. After that it does not check, so the page can still say that Drive is connected until the next launch.
 
 Apps cannot send to `drive`: the launcher refuses it. A program that sends to the address of the channel acts as the user who signed in to it, has no sealed copy, and only ever gets a token for that same user and Google account.
 

@@ -25,6 +25,8 @@ export class LocalServer {
   readonly #servers: Server[] = [];
   /** Whether the page has to check Google Drive when it is shown next. Also in a launcher that restarted itself, because the earlier one did not get to it. */
   #launched = true;
+  /** Whether the user signed in since then. */
+  #signedIn = false;
   readonly #enterPath = '/.cf-infra/enter';
   readonly #bodyLimit = 16 * 1024 * 1024;
 
@@ -101,7 +103,8 @@ export class LocalServer {
       case 'GET /signed-in':
         await this.#signIn.finish(url.searchParams);
         actions.update();
-        return this.#redirect(response, await this.#toDrive(true));
+        this.#signedIn = true;
+        return this.#redirect(response, '/');
       case 'GET /drive': return this.#redirect(response, await this.#drive.start());
       case 'GET /drive-connected':
         await this.#drive.finish(url.searchParams);
@@ -124,9 +127,10 @@ export class LocalServer {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
     // Not while it gets the apps: a launcher that then restarts itself would not know the user who comes back from Google.
-    if (this.#launched && !busy) {
-      this.#launched = false;
-      const next = await this.#toDrive(false);
+    if ((this.#launched || this.#signedIn) && !busy) {
+      const signedIn = this.#signedIn;
+      this.#launched = this.#signedIn = false;
+      const next = await this.#toDrive(signedIn);
       if (next !== '/') return this.#redirect(response, next);
     }
     const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);

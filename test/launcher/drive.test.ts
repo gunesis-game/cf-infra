@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -169,4 +169,33 @@ test('a launch takes the user to Google again when what they agreed to has ended
   assert.ok(!existsSync(file));
   assert.match(await computer.open(), /Google Drive is not connected/);
   assert.equal(consents, 4);
+});
+
+test('goes to Google after a sign-in only when the launcher has updated itself', async (t) => {
+  const computer = await Computer.start(t);
+  const { google } = computer.page.relay;
+  const app = await computer.app(undefined, 'demo', journal);
+  await computer.publish([app]);
+  await computer.open();
+  await computer.stop();
+  const log = (): string => readFileSync(join(computer.home, 'logs/launcher.log'), 'utf8');
+  const updated = (): boolean => log().includes('after an update of the launcher');
+  // The launcher that sends the user to Google has to be the one that they come back to.
+  const consents: boolean[] = [];
+  const consent = google.consent.bind(google);
+  google.consent = (address) => {
+    consents.push(updated());
+    return consent(address);
+  };
+  google.revoke();
+  rmSync(join(computer.home, 'sign-in.json'));
+  await computer.publish([app], await Computer.pack(computer.page, computer.port, { newer: true }));
+  const { text } = await computer.run();
+  await computer.browser.open(computer.address(text)).catch(() => {});
+  for (let count = 0; !updated(); count++) {
+    assert.ok(count < 100);
+    await wait(100);
+  }
+  assert.match(await computer.settled(), /Google Drive is connected/);
+  assert.deepEqual(consents, [true]);
 });
