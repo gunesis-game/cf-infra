@@ -317,8 +317,8 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 9. Move to contract 0.9.1: [messages and channels](#messages-and-channels) instead of requests for data. Done on 2026-12-14, in code and tests. Online since the same day.
 10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, and online since the same day. [Tried](channel-entrance.md#tried-with-the-real-cloudflare) with a real program, which got answers from an app.
 11. Try a hub and an app that sends to it with the real relay, also from a second computer.
-12. Move to contract 0.11.0, and call `beforeStop` [before a planned stop](#running-an-app) ([cf-infra#3](https://github.com/gunesis-game/cf-infra/issues/3)). Done on 2026-12-18, in code and tests. Not uploaded yet.
-13. Move to contract 0.12.0, and let apps [give each other files](file-share.md), on the same computer or straight between two ([cf-infra#5](https://github.com/gunesis-game/cf-infra/issues/5)). Done on 2026-12-29, in code and tests. On one computer, it is online since the same day. Between two, it is not uploaded yet, and not tried with real ones.
+12. Move to contract 0.11.0, and call `beforeStop` [before a planned stop](#running-an-app) ([cf-infra#3](https://github.com/gunesis-game/cf-infra/issues/3)). Done on 2026-12-18, and online since 2026-12-29 at the latest.
+13. Move to contract 0.12.0, and let apps [give each other files](file-share.md), on the same computer or straight between two ([cf-infra#5](https://github.com/gunesis-game/cf-infra/issues/5)). Done on 2026-12-29, and online since the same day. Between two computers, it is not tried with real ones.
 
 ## Sources
 
