@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { fork, spawn } from 'node:child_process';
+import { fork, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -13,6 +13,8 @@ import { Computer } from './computer.ts';
 const windows = process.platform === 'win32';
 const skip = !windows && 'only works on Windows';
 const system = join(process.env.SystemRoot ?? '', 'System32');
+/** A program from the Microsoft Store without a window, which most computers with Windows have. */
+const winget = join(process.env.LOCALAPPDATA ?? '', 'Microsoft/WindowsApps/winget.exe');
 type Start = { does: 'start' | 'run' | 'tell' | 'copy' | 'crash' | 'version'; program?: string; args?: string[]; text?: string };
 type Result = { version?: string; pid?: number; status?: number | null; output?: string; error?: string };
 
@@ -148,6 +150,34 @@ test('an app starts the programs that it names, and stops when anything else sta
   await computer.update();
   assert.equal((await ask({ does: 'version' })).version, 'plain');
   assert.match((await ask({ does: 'run', program: 'lib:bin/shell.exe', args: ['/d', '/c', 'exit'] })).error!, /access to this API has been restricted/i);
+});
+
+test('a program from the Microsoft Store is ended too, but never one of the user', { skip }, async (t) => {
+  if (spawnSync(winget, ['--version'], { windowsHide: true }).status !== 0) return t.skip('this computer has no winget, which comes from the Microsoft Store');
+  const { computer, ask, log, stops } = await prepare(t);
+  const ended = (): number => log().match(/The program was ended: .*\\WindowsApps\\.*\\winget\.exe/gi)?.length ?? 0;
+  assert.equal((await ask({ does: 'version' })).version, 'one');
+
+  // The user has one that works for a second or more.
+  const file = join(computer.home, 'large.bin');
+  writeFileSync(file, '');
+  truncateSync(file, 2 ** 31);
+  const own = spawn(winget, ['hash', file], { stdio: 'ignore', windowsHide: true });
+  const finished = once(own, 'exit');
+  await wait(200);
+
+  await ask({ does: 'start', program: winget, args: ['hash', file] });
+  await until('the app stops', () => stops().length === 1);
+  assert.equal(ended(), 1);
+  assert.equal(own.exitCode, null, 'the one of the user has to run longer than this');
+
+  // One that a named program starts.
+  assert.equal((await ask({ does: 'version' })).version, 'one');
+  await ask({ does: 'start', program: 'lib:bin/shell.exe', args: ['/d', '/q'] });
+  await ask({ does: 'tell', text: `"${winget}" --info\r\n` });
+  await until('the app stops again', () => stops().length === 2);
+  assert.equal(ended(), 2);
+  assert.deepEqual(await finished, [0, null]);
 });
 
 test('an update waits for the programs of an app, and only the newest one follows', { skip }, async (t) => {

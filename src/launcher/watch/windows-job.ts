@@ -1,13 +1,14 @@
 import type * as Ffi from 'node:ffi';
-
-type Functions = Record<string, (...values: unknown[]) => any>;
+import type { WindowsFunctions } from './windows-functions.ts';
+import type { WindowsProcess } from './windows-process.ts';
 
 /**
- * A job object of Windows, which holds a process and everything that starts below it, and ends all of that when this
- * process ends. A wrong call to Windows ends the process that makes it, so this never belongs in the launcher itself.
+ * A job object of Windows, which holds a process and what starts below it, and ends all of that when this process ends.
+ * Windows leaves programs from the Microsoft Store out of it. A wrong call to Windows ends the process that makes it, so
+ * this never belongs in the launcher itself.
  */
 export class WindowsJob {
-  readonly #windows: Functions;
+  readonly #windows: WindowsFunctions;
   readonly #job: bigint;
   readonly #port: bigint;
   readonly #message = Buffer.alloc(4);
@@ -26,10 +27,8 @@ export class WindowsJob {
       IsProcessInJob: { return: 'int32', arguments: ['pointer', 'pointer', 'pointer'] },
       GetQueuedCompletionStatus: { return: 'int32', arguments: ['pointer', 'pointer', 'pointer', 'pointer', 'uint32'] },
       OpenProcess: { return: 'pointer', arguments: ['uint32', 'int32', 'uint32'] },
-      QueryFullProcessImageNameW: { return: 'int32', arguments: ['pointer', 'uint32', 'pointer', 'pointer'] },
-      TerminateProcess: { return: 'int32', arguments: ['pointer', 'uint32'] },
       CloseHandle: { return: 'int32', arguments: ['pointer'] },
-    }).functions as Functions;
+    }).functions as WindowsFunctions;
     this.#job = this.#succeeded('CreateJobObject', this.#windows.CreateJobObjectW(null, null));
     // JOBOBJECT_EXTENDED_LIMIT_INFORMATION with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, so nothing outlives this process.
     const limits = Buffer.alloc(144);
@@ -72,27 +71,17 @@ export class WindowsJob {
     }
   }
 
-  /**
-   * Gives the full path of a program in the job to `allowed`, and ends the program if that returns false. Returns the
-   * path, or undefined if the program has ended already.
-   */
-  check(processId: number, allowed: (path: string) => boolean): string | undefined {
-    // PROCESS_QUERY_LIMITED_INFORMATION and PROCESS_TERMINATE. While it is open, no other process gets this ID.
-    const process = this.#windows.OpenProcess(0x1001, 0, processId);
-    if (process === 0n) return undefined;
-    try {
-      const inside = Buffer.alloc(4);
-      if (this.#windows.IsProcessInJob(process, this.#job, inside) === 0 || inside.readInt32LE() === 0) return undefined;
-      const text = Buffer.alloc(65_536);
-      const length = Buffer.alloc(4);
-      length.writeUInt32LE(text.length / 2);
-      if (this.#windows.QueryFullProcessImageNameW(process, 0, text, length) === 0) return undefined;
-      const path = text.toString('utf16le', 0, length.readUInt32LE() * 2);
-      if (!allowed(path)) this.#windows.TerminateProcess(process, 1);
-      return path;
-    } finally {
-      this.#windows.CloseHandle(process);
-    }
+  has(process: WindowsProcess): boolean {
+    const inside = Buffer.alloc(4);
+    return this.#windows.IsProcessInJob(process.handle, this.#job, inside) !== 0 && inside.readInt32LE() !== 0;
+  }
+
+  /** Changes whenever anything in the job does something, and starting a program always is. */
+  activity(): string {
+    // JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION: the page faults, and the operations that neither read nor write.
+    const counts = Buffer.alloc(96);
+    this.#succeeded('the counts of the job', this.#windows.QueryInformationJobObject(this.#job, 8, counts, counts.length, null));
+    return `${counts.readUInt32LE(32)} ${counts.readBigUInt64LE(64)}`;
   }
 
   /** Ends everything in the job. */

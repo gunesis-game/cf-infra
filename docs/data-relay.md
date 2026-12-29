@@ -213,6 +213,7 @@ An app that has to run other programs, such as a compiler, names them with the c
 
 - **Node.js cannot limit an app to certain programs.** Its permission is one yes or no, so the launcher gives it only to an app that asks, and watches what starts.
 - **A job object of Windows holds the app and everything that starts below it.** For each process of such an app, a small process of its own (`src/launcher/watch/`) calls Windows with `node:ffi`. That is experimental, and a wrong call ends the process that makes it, so it is not in the launcher. The code of the app is only loaded once it is watched. If that fails, the app does not run.
+- **Windows leaves programs from the Microsoft Store out of the job**, such as Notepad in Windows 11, and no setting of the job that was tried changes that ([cf-infra#7](https://github.com/gunesis-game/cf-infra/issues/7)). So the watcher also looks for processes that the app or one of its programs started, wherever they are. It looks about every 15 ms while the app or its programs do something, and otherwise every second. It holds each parent open, so that its ID cannot belong to another process, and compares when both started. That way it never ends a program that the user started, also not one of the same kind.
 - **A program that is not on the list is ended at once**, whoever started it. Full paths are compared, with links resolved. Then the app stops as planned, its log says which program it was, and it starts again with the next request or message.
 - **`conhost.exe` in the `System32` folder of Windows may always run**, because Windows starts it by itself for programs with a console. It does not make an app busy.
 - **An app is busy while one of its programs runs**, and for one second after the last one, because a build can start one after another. A new version, or the removal of the app, waits for that without a limit. Until then the earlier version gets the requests and messages, and the launcher's page says that something waits. Only the newest version that waits is started.
@@ -222,7 +223,9 @@ An app that has to run other programs, such as a compiler, names them with the c
 
 **Measured** on 2026-12-29 with Node.js 26.15.0: an app started 400 programs that it named, and 160 others, of which 60 at once. All 400 ran. All 160 were ended before they wrote anything. That is no guarantee, because Windows reports a program after it was made.
 
-**What it does not protect against:** the list limits which programs run, and not what they do. They are not held to the permissions of the app, so they can use every file of the user and the network. A program can also ask Windows, for example with WMI, to start another one that is not in the job. A program that ends before its path can be read is only logged.
+**Measured with Store programs** on 2026-12-30, with Node.js 26.15.0 and Windows 11 (build 26300): 150 starts of `winget` and 4 of Notepad, directly and through a named program, up to 8 at once. All were ended before they wrote anything. The five that were timed were ended within 70 ms. In the same test, 600 programs that were named all ran. The watcher used 0.8% of one processor core while the app did nothing, and about 30 to 60% while the app started programs without a pause.
+
+**What it does not protect against:** the list limits which programs run, and not what they do. They are not held to the permissions of the app, so they can use every file of the user and the network. A program can also ask Windows to start another one, for example with WMI, through Explorer, or with an address such as `ms-settings:`. A part of Windows is then the parent, so that one is not expected to be seen. That was not tried. A program that ends before its path can be read is only logged. A Store program that ends within about 15 ms may not be seen at all, and what it started is not seen then either.
 
 **For authors:** a package of the organisation can have at most 12.5 MiB, install scripts do not run, and everybody who uses the apps downloads the programs of all of them.
 
@@ -345,6 +348,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 12. Move to contract 0.11.0, and call `beforeStop` [before a planned stop](#running-an-app) ([cf-infra#3](https://github.com/gunesis-game/cf-infra/issues/3)). Done on 2026-12-18, and online since 2026-12-29 at the latest.
 13. Move to contract 0.12.0, and let apps [give each other files](file-share.md), on the same computer or straight between two ([cf-infra#5](https://github.com/gunesis-game/cf-infra/issues/5)). Done on 2026-12-29, and online since the same day. Between two computers, it is not tried with real ones.
 14. Move to contract 0.13.0, and let apps [start the programs that they name](#the-programs-of-an-app) ([cf-infra#6](https://github.com/gunesis-game/cf-infra/issues/6)). Done on 2026-12-29, and online since the same day. Not tried yet with a real app that starts programs.
+15. End programs from the Microsoft Store that an app did not name too ([cf-infra#7](https://github.com/gunesis-game/cf-infra/issues/7)). Done on 2026-12-30, in code and tests.
 
 ## Sources
 
