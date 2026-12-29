@@ -344,7 +344,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 11. Try a hub and an app that sends to it with the real relay, also from a second computer.
 12. Move to contract 0.11.0, and call `beforeStop` [before a planned stop](#running-an-app) ([cf-infra#3](https://github.com/gunesis-game/cf-infra/issues/3)). Done on 2026-12-18, and online since 2026-12-29 at the latest.
 13. Move to contract 0.12.0, and let apps [give each other files](file-share.md), on the same computer or straight between two ([cf-infra#5](https://github.com/gunesis-game/cf-infra/issues/5)). Done on 2026-12-29, and online since the same day. Between two computers, it is not tried with real ones.
-14. Move to contract 0.13.0, and let apps [start the programs that they name](#the-programs-of-an-app) ([cf-infra#6](https://github.com/gunesis-game/cf-infra/issues/6)). Done on 2026-12-29, in code and tests. Not delivered yet.
+14. Move to contract 0.13.0, and let apps [start the programs that they name](#the-programs-of-an-app) ([cf-infra#6](https://github.com/gunesis-game/cf-infra/issues/6)). Done on 2026-12-29, and online since the same day. Not tried yet with a real app that starts programs.
 
 ## Sources
 
