@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ShareOutcome } from './app/share-outcome.ts';
 import type { ShareUse } from './app/share-use.ts';
@@ -7,25 +7,33 @@ import type { FileCopier } from './file-copier.ts';
 import type { FileOffers } from './file-offers.ts';
 import type { FolderPaths } from './folder-paths.ts';
 import type { LogFile } from './log-file.ts';
+import type { RemoteFiles } from './remote-files.ts';
 import { ShareFailure } from './share-failure.ts';
 
 /** Offers and fetches files for one process of an app, as the contract's `FileShare` asks (docs/file-share.md). */
 export class SharedFiles {
+  readonly #project: string;
   readonly #folders: FolderPaths;
   readonly #incoming: string;
   readonly #offers: FileOffers;
   readonly #copier: FileCopier;
+  readonly #remote: RemoteFiles;
   readonly #log: LogFile;
   readonly #stopped = new AbortController();
   /** What ends each offer of this process. */
   readonly #own = new Map<string, AbortController>();
 
-  /** Takes the folder for copies that are not done. No app can use it, and it is on the same disk as the folders of the apps. */
-  constructor(folders: FolderPaths, incoming: string, offers: FileOffers, copier: FileCopier, log: LogFile) {
+  /**
+   * Takes the folder of the project that the app runs from, and the one for copies that are not done. No app can use
+   * that one, and it is on the same disk as the folders of the apps.
+   */
+  constructor(project: string, folders: FolderPaths, incoming: string, offers: FileOffers, copier: FileCopier, remote: RemoteFiles, log: LogFile) {
+    this.#project = project;
     this.#folders = folders;
     this.#incoming = incoming;
     this.#offers = offers;
     this.#copier = copier;
+    this.#remote = remote;
     this.#log = log;
   }
 
@@ -52,7 +60,7 @@ export class SharedFiles {
     if (await this.#folders.file(path) === undefined) throw new Error(`there is no file at "${path}"`);
     if (this.#stopped.signal.aborted) throw new Error('the app has stopped');
     const end = new AbortController();
-    const text = this.#offers.add({ path, folders: this.#folders, ended: end.signal });
+    const text = this.#offers.add({ path, folders: this.#folders, project: this.#project, ended: end.signal });
     this.#own.set(text, end);
     return text;
   }
@@ -70,7 +78,12 @@ export class SharedFiles {
     const unfinished = join(this.#incoming, randomUUID());
     try {
       await mkdir(this.#incoming, { recursive: true, mode: 0o700 });
-      await this.#copier.copy(offer, unfinished, maxBytes, this.#stopped.signal);
+      if (offer === undefined) await this.#remote.fetch(text, this.#project, unfinished, maxBytes, this.#stopped.signal);
+      else await this.#copier.copy(offer, unfinished, maxBytes, this.#stopped.signal);
+      // Here, because Node.js refuses it in a process with permissions, which gets the files of other computers.
+      const file = await open(unfinished, 'r+');
+      await file.sync().finally(() => file.close());
+      if (this.#stopped.signal.aborted) throw new Error('the app has stopped');
       // Resolved again, because a link can have changed during a long copy.
       await rename(unfinished, await this.#folders.target(path));
     } catch (error) {

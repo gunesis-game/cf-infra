@@ -6,6 +6,8 @@ export interface FileOffer {
   readonly path: string;
   /** The folders of the app that offers it. */
   readonly folders: FolderPaths;
+  /** The folder of the project that the app runs from. */
+  readonly project: string;
   /** Aborted when the offer ends. */
   readonly ended: AbortSignal;
 }

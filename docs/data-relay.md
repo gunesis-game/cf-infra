@@ -1,6 +1,6 @@
 # Running apps on users' computers, and the messages between them
 
-**Status: approved by the owner on 2026-12-13, built, and online.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. The first app on a channel, `agent-nav-mcp` 0.3.0, is online since 2026-12-14, and answered messages that a program [sent over HTTP](channel-entrance.md#tried-with-the-real-cloudflare). No app sends messages yet. The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
+**Status: approved by the owner on 2026-12-13, built, and online.** The launcher, the bootstrap scripts, the registry, the page, its Worker and the relay are online. On 2026-12-14, an app on a channel answered messages that a program [sent over HTTP](channel-entrance.md#tried-with-the-real-cloudflare). The approval includes the [decisions](#decisions-of-the-owner) below, and [cost admission](cost-admission.md) is open for the page and the relay only. How the page is made and published is in [delivery.md](delivery.md).
 
 ## The idea
 
@@ -314,11 +314,11 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 6. Deliver the relay. Approved by the owner on 2026-12-13, to test it with the real Cloudflare, and online since the same day. One computer stayed connected then, to [measure](#measured) that the relay hibernates.
 7. Let delivery accept every app that complies. Approved by the owner and done on 2026-12-13.
 8. Let programs on the same computer use an app with a key. Done on 2026-12-14, and removed the same day, when the owner decided that programs only [send to a channel](channel-entrance.md).
-9. Move to contract 0.9.1: [messages and channels](#messages-and-channels) instead of requests for data. Done on 2026-12-14, in code and tests. Online since the same day, with `agent-nav-mcp` 0.2.1, which was made for it.
-10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, and online since the same day. [Tried](channel-entrance.md#tried-with-the-real-cloudflare) with a real program, which got answers from `agent-nav-mcp` 0.3.0.
-11. Try a hub and an app that sends to it with the real relay, also from a second computer. A hub is published, `agent-nav-mcp` 0.3.0, but no app that sends to one.
+9. Move to contract 0.9.1: [messages and channels](#messages-and-channels) instead of requests for data. Done on 2026-12-14, in code and tests. Online since the same day.
+10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, and online since the same day. [Tried](channel-entrance.md#tried-with-the-real-cloudflare) with a real program, which got answers from an app.
+11. Try a hub and an app that sends to it with the real relay, also from a second computer.
 12. Move to contract 0.11.0, and call `beforeStop` [before a planned stop](#running-an-app) ([cf-infra#3](https://github.com/gunesis-game/cf-infra/issues/3)). Done on 2026-12-18, in code and tests. Not uploaded yet.
-13. Move to contract 0.12.0, and let apps on the same computer [give each other files](file-share.md) ([cf-infra#5](https://github.com/gunesis-game/cf-infra/issues/5)). Done on 2026-12-29, in code and tests. Not uploaded yet. Between two computers comes after a try with two real ones.
+13. Move to contract 0.12.0, and let apps [give each other files](file-share.md), on the same computer or straight between two ([cf-infra#5](https://github.com/gunesis-game/cf-infra/issues/5)). Done on 2026-12-29, in code and tests. On one computer, it is online since the same day. Between two, it is not uploaded yet, and not tried with real ones.
 
 ## Sources
 

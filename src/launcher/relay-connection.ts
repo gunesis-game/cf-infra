@@ -5,9 +5,10 @@ import type { MessageAnswer } from '../relay/message-answer.ts';
 import type { ReceivedMessage } from '../relay/received-message.ts';
 import { RelayFrames } from '../relay/relay-frames.ts';
 import type { SentMessage } from '../relay/sent-message.ts';
+import type { Subscription } from '../relay/subscription.ts';
 import type { LogFile } from './log-file.ts';
+import type { MessageTaker } from './message-taker.ts';
 import type { SignIn } from './sign-in.ts';
-import type { Subscribers } from './subscribers.ts';
 
 /**
  * The one WebSocket between this computer and the relay. Messages and answers go over it in both directions.
@@ -48,7 +49,7 @@ export class RelayConnection {
   #told = false;
   #hour = { start: -Infinity, count: 0 };
   #sent = -Infinity;
-  #subscribers: Subscribers | undefined;
+  readonly #takers = new Set<MessageTaker>();
   /** How many messages are being answered here. */
   #answering = 0;
 
@@ -88,10 +89,14 @@ export class RelayConnection {
     }
   }
 
-  /** Takes what has the subscribed apps. Also when one was added to it or removed. */
-  subscribe(subscribers: Subscribers): void {
-    this.#subscribers = subscribers;
+  /** Takes what has something that is subscribed. Also when that changed. */
+  subscribe(taker: MessageTaker): void {
+    this.#takers.add(taker);
     void this.#check();
+  }
+
+  get #subscriptions(): Subscription[] {
+    return [...this.#takers].flatMap(({ list }) => list);
   }
 
   /** Also when the other side ended it, or does not react any more. */
@@ -108,7 +113,7 @@ export class RelayConnection {
 
   /** Every minute, and when something changed. */
   async #check(): Promise<void> {
-    if (!this.#subscribers?.list.length) {
+    if (this.#subscriptions.length === 0) {
       // The relay still has to hear once that the last one has gone.
       if (this.#told) this.#ready?.then((socket) => this.#tell(socket), () => {});
       if (Date.now() - this.#sent >= this.#idleLimit) this.close();
@@ -124,7 +129,7 @@ export class RelayConnection {
 
   /** Says which apps are subscribed here. The relay takes this instead of what it knew before. */
   #tell(socket: WebSocket): void {
-    const subscriptions = this.#subscribers?.list ?? [];
+    const subscriptions = this.#subscriptions;
     this.#told = subscriptions.length > 0;
     this.#expect(socket, this.#frames.encode({ launcher: this.#itself, subscriptions }));
   }
@@ -156,7 +161,7 @@ export class RelayConnection {
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     socket.addEventListener('open', () => {
       // Before any message of an app here, which can be for one that is subscribed.
-      if (this.#subscribers?.list.length) this.#tell(socket);
+      if (this.#subscriptions.length > 0) this.#tell(socket);
       resolve();
     });
     const end = (): void => {
@@ -185,7 +190,7 @@ export class RelayConnection {
 
   #receive(message: unknown): void {
     const { head, body } = this.#frames.decode(message)!;
-    if (head.refused !== undefined) return this.#subscribers?.refuse(head.refused as string[]);
+    if (head.refused !== undefined) return this.#takers.forEach((taker) => taker.refuse(head.refused as string[]));
     if (head.channel !== undefined) return void this.#answer(head as unknown as ReceivedMessage, body);
     this.#waiting.get(head.id as number)?.receive(head, body);
   }
@@ -197,7 +202,7 @@ export class RelayConnection {
     this.#answering++;
     try {
       const state = text ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(body) : body;
-      const { status, headers, body: given } = await this.#subscribers!.deliver(message, state, this.#sizeLimit);
+      const { status, headers, body: given } = await Promise.any([...this.#takers].map((taker) => taker.deliver(message, state, this.#sizeLimit)));
       head = { id, answer: { status, headers } };
       content = given;
     } catch {

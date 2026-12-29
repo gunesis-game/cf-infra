@@ -11,24 +11,26 @@ export class ProjectBuilder {
   readonly #packages: PackageRegistry;
   readonly #launcher: PackedLauncher;
   readonly #node: string | undefined;
+  readonly #libraries: Readonly<Record<string, string>>;
   readonly #origin: string;
   readonly #settings: string;
   readonly #pnpm: Pnpm;
 
   /**
-   * Takes the version of Node.js, the origin of the page, and the supply-chain settings as `pnpm-workspace.yaml`.
+   * Takes the version of Node.js, the versions of the libraries that the launcher uses, the origin of the page, and the supply-chain settings as `pnpm-workspace.yaml`.
    * Without a version, the project has no Node.js of its own.
    */
-  constructor(packages: PackageRegistry, launcher: PackedLauncher, node: string | undefined, origin: string, settings: string, pnpm: Pnpm) {
+  constructor(packages: PackageRegistry, launcher: PackedLauncher, node: string | undefined, libraries: Readonly<Record<string, string>>, origin: string, settings: string, pnpm: Pnpm) {
     this.#packages = packages;
     this.#launcher = launcher;
     this.#node = node;
+    this.#libraries = libraries;
     this.#origin = origin;
     this.#settings = settings;
     this.#pnpm = pnpm;
   }
 
-  /** The project that the bootstrap script installs, before anyone has signed in. The launcher is next to it. */
+  /** The project that the bootstrap script installs, before anyone has signed in. The launcher is next to it. It needs no libraries before it has apps. */
   first(): string {
     return this.#manifest([[this.#launcher.name, 'file:launcher.tgz']]);
   }
@@ -37,7 +39,7 @@ export class ProjectBuilder {
   async build(apps: ListedApp[]): Promise<{ project: Record<string, string>; files: Map<string, string | Buffer> }> {
     const folder = await mkdtemp(join(tmpdir(), 'cf-infra-project-'));
     try {
-      const manifest = this.#manifest([[this.#launcher.name, this.#launcher.version], ...apps.map((app): [string, string] => [app.package, app.version])]);
+      const manifest = this.#manifest([[this.#launcher.name, this.#launcher.version], ...Object.entries(this.#libraries), ...apps.map((app): [string, string] => [app.package, app.version])]);
       await writeFile(join(folder, 'package.json'), manifest);
       await this.#packages.serve(async (origin) => {
         // With a cache of its own, because pnpm remembers packages by their address, and another registry can have had this port.

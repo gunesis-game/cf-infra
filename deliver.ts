@@ -12,6 +12,7 @@ import { BuildId } from './src/build-id.ts';
 import { CloudflareApi } from './src/cloudflare-api.ts';
 import { ContractChecker } from './src/contract-checker.ts';
 import { Delivery } from './src/delivery.ts';
+import { launcherLibraries } from './src/launcher-libraries.ts';
 import { LauncherPacker } from './src/launcher-packer.ts';
 import { PackageRegistry } from './src/package-registry.ts';
 import { PagePlatform } from './src/page-platform.ts';
@@ -51,9 +52,9 @@ const platform = (): PagePlatform => {
 const contract = dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json')));
 const pnpm = new Pnpm();
 const registry = new Registry(required('GITHUB_REPOSITORY_OWNER'), required('GITHUB_TOKEN'), fetch);
-const launcher = await new LauncherPacker(sources, pnpm).pack({ page, port, gracePeriod: 20_000 });
+const launcher = await new LauncherPacker(sources, pnpm).pack({ page, port, gracePeriod: 20_000, stun: 'stun:stun.cloudflare.com:3478' });
 const settings = readFileSync(join(contract, 'pnpm-workspace.yaml'), 'utf8');
-const projects = new ProjectBuilder(new PackageRegistry(registry, launcher), launcher, node, page, settings, pnpm);
+const projects = new ProjectBuilder(new PackageRegistry(registry, launcher), launcher, node, launcherLibraries, page, settings, pnpm);
 
 const delivery = new Delivery(
   registry,

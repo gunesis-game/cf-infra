@@ -20,6 +20,7 @@ import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { PageFiles } from './page-files.ts';
 import { RelayConnection } from './relay-connection.ts';
+import { RemoteFiles } from './remote-files.ts';
 import type { Settings } from './settings.ts';
 import { SharedFiles } from './shared-files.ts';
 import { SignIn } from './sign-in.ts';
@@ -42,7 +43,7 @@ if (options.includes('--stop')) {
   process.exitCode = failed ? 1 : 0;
 } else {
   const codeDir = realpathSync.native(resolve(import.meta.dirname, '..'));
-  const { page, port, gracePeriod }: Settings = JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
+  const { page, port, gracePeriod, stun }: Settings = JSON.parse(readFileSync(join(codeDir, 'settings.json'), 'utf8'));
   const itself = JSON.parse(readFileSync(join(codeDir, 'package.json'), 'utf8'));
   const log = new LogFile(home.in('logs', 'launcher.log'));
   const tell = (text: string, failed = false): Promise<void> => {
@@ -74,10 +75,11 @@ if (options.includes('--stop')) {
   const drive = new DriveConsent(home, relay, signIn);
   const server = new LocalServer(port, keys, signIn, drive, new StartPage(), log);
   const userFiles = new UserFilesConnection(relay);
-  const [offers, copier] = [new FileOffers(), new FileCopier()];
+  const [offers, copier] = [new FileOffers(() => remote.offered()), new FileCopier()];
+  const remote = new RemoteFiles(relay, offers, stun, codeDir, log);
   const runner = new AppRunner((app, after) => {
     const appLog = new LogFile(home.in('logs', `${app.name}.log`));
-    const share = (): SharedFiles => new SharedFiles(new FolderPaths(Object.values(app.folders)), home.in('incoming'), offers, copier, appLog);
+    const share = (): SharedFiles => new SharedFiles(app.folder, new FolderPaths(Object.values(app.folders)), home.in('incoming'), offers, copier, remote, appLog);
     return new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), appLog, relay, userFiles, share, signIn, gracePeriod, () => subscribers.add(app), after);
   });
   const subscribers = new Subscribers(relay, runner, log);

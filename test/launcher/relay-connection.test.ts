@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { LogFile } from '../../src/launcher/log-file.ts';
+import type { MessageTaker } from '../../src/launcher/message-taker.ts';
 import { RelayConnection } from '../../src/launcher/relay-connection.ts';
 import type { SignIn } from '../../src/launcher/sign-in.ts';
-import type { Subscribers } from '../../src/launcher/subscribers.ts';
 import type { Subscription } from '../../src/relay/subscription.ts';
 import { TestSocket } from './test-socket.ts';
 
@@ -22,6 +22,16 @@ class Scene {
   readonly given: PromiseWithResolvers<void>[] = [];
   readonly states: unknown[] = [];
   readonly #list: Subscription[] = [];
+  readonly #taker: MessageTaker = {
+    list: this.#list,
+    deliver: async (_message, state) => {
+      this.states.push(state);
+      this.given.push(Promise.withResolvers());
+      await this.given.at(-1)!.promise;
+      return { ...ok, body: new Uint8Array() };
+    },
+    refuse: (apps) => void this.#list.splice(0, Infinity, ...this.#list.filter(({ app }) => !apps.includes(app))),
+  };
   readonly connection: RelayConnection;
   readonly #t: TestContext;
   #launcher: unknown;
@@ -75,14 +85,7 @@ class Scene {
   /** Now these are subscribed here. */
   async subscribe(...list: Subscription[]): Promise<void> {
     this.#list.splice(0, Infinity, ...list);
-    const deliver = async (_message: unknown, state: unknown) => {
-      this.states.push(state);
-      this.given.push(Promise.withResolvers());
-      await this.given.at(-1)!.promise;
-      return { ...ok, body: new Uint8Array() };
-    };
-    const refuse = (apps: string[]) => void this.#list.splice(0, Infinity, ...this.#list.filter(({ app }) => !apps.includes(app)));
-    this.connection.subscribe({ list: this.#list, deliver, refuse } as unknown as Subscribers);
+    this.connection.subscribe(this.#taker);
     await this.settle();
   }
 

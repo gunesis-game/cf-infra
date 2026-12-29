@@ -29,6 +29,8 @@ export class Computer {
   readonly fixtures: Fixtures;
   readonly browser: FakeBrowser;
   readonly launcher: PackedLauncher;
+  /** What the launcher uses of others, for the tests that need it, because pnpm downloads it from npmjs. */
+  libraries: Readonly<Record<string, string>> = {};
   readonly #versions = new Map<string, number>();
 
   constructor(home: string, fixtures: Fixtures, page: FakePage, port: number, launcher: PackedLauncher) {
@@ -94,7 +96,7 @@ export class Computer {
 
   /** The launcher for this page and port. `extra` makes it a different version. */
   static async pack(page: FakePage, port: number, extra = {}): Promise<PackedLauncher> {
-    return new LauncherPacker(join(import.meta.dirname, '../../src'), new Pnpm()).pack({ page: page.origin, port, gracePeriod: 3000, ...extra });
+    return new LauncherPacker(join(import.meta.dirname, '../../src'), new Pnpm()).pack({ page: page.origin, port, gracePeriod: 3000, stun: '', ...extra });
   }
 
   /** Publishes an app to the registry, and checks it as the workflow does. Each call for the same name gives a newer version. */
@@ -113,7 +115,7 @@ export class Computer {
 
   projects(launcher = this.launcher, node?: string): ProjectBuilder {
     const settings = readFileSync(join(dirname(fileURLToPath(import.meta.resolve('@gunesis-game/pnpm-plugin-cf-infra/package.json'))), 'pnpm-workspace.yaml'), 'utf8');
-    return new ProjectBuilder(new PackageRegistry(this.page.registry as unknown as Registry, launcher), launcher, node, this.page.origin, settings, new Pnpm());
+    return new ProjectBuilder(new PackageRegistry(this.page.registry as unknown as Registry, launcher), launcher, node, this.libraries, this.page.origin, settings, new Pnpm());
   }
 
   async publish(apps: ListedApp[], launcher = this.launcher, node?: string): Promise<void> {

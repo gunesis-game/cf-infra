@@ -6,4 +6,6 @@ export interface Settings {
   readonly port: number;
   /** How many milliseconds an app has before a planned stop, for its `beforeStop`. The same for every app. */
   readonly gracePeriod: number;
+  /** The STUN server that tells a computer its public address, or nothing to only use the addresses that it knows. */
+  readonly stun: string;
 }

@@ -10,6 +10,7 @@ import { FileCopier } from '../../src/launcher/file-copier.ts';
 import { FileOffers } from '../../src/launcher/file-offers.ts';
 import { FolderPaths } from '../../src/launcher/folder-paths.ts';
 import { LogFile } from '../../src/launcher/log-file.ts';
+import type { RemoteFiles } from '../../src/launcher/remote-files.ts';
 import { SharedFiles } from '../../src/launcher/shared-files.ts';
 import { Fixtures } from '../fixtures.ts';
 
@@ -22,8 +23,10 @@ class Pair {
   /** Reads a few bytes at a time, so that something can happen during a copy. */
   constructor(t: TestContext, copier: FileCopier = new FileCopier(4)) {
     this.dir = new Fixtures(t).dir({ 'from/.keep': '', 'to/b.bin': 'old', 'outside/a.bin': 'secret' });
-    const [offers, log] = [new FileOffers(), new LogFile(this.path('log'))];
-    const create = (name: string): SharedFiles => new SharedFiles(new FolderPaths([this.path(name)]), this.path('incoming'), offers, copier, log);
+    const [offers, log] = [new FileOffers(() => {}), new LogFile(this.path('log'))];
+    // Other launchers are in file-share.test.ts.
+    const remote = { fetch: async () => { throw new Error('no connection'); } } as unknown as RemoteFiles;
+    const create = (name: string): SharedFiles => new SharedFiles(this.dir, new FolderPaths([this.path(name)]), this.path('incoming'), offers, copier, remote, log);
     [this.from, this.to] = [create('from'), create('to')];
   }
 
@@ -78,7 +81,7 @@ test('says why a file cannot be fetched, and leaves nothing behind', async (t) =
   const offer = await pair.offer('12345');
   assert.deepEqual(await pair.fetch(offer, 4), { reason: 'too-large' });
   assert.deepEqual(await pair.fetch('made up'), { reason: 'gone' });
-  // Another launcher. Two of them cannot connect yet.
+  // Another launcher, which cannot be reached.
   assert.deepEqual(await pair.fetch(await new Pair(t).offer('x')), { reason: 'unavailable' });
   rmSync(pair.path('from', 'a.bin'));
   assert.deepEqual(await pair.fetch(offer), { reason: 'gone' });
