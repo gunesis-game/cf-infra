@@ -1,5 +1,5 @@
-import type { InstalledApp } from './installed-app.ts';
 import type { LauncherState } from './launcher-state.ts';
+import type { ShownApp } from './shown-app.ts';
 
 /** The launcher's own page, which lists the apps. */
 export class StartPage {
@@ -17,6 +17,17 @@ export class StartPage {
     ].join('\n'));
   }
 
+  /** Asks before the apps stop, because these are working. The path is of the button that was pressed. */
+  confirm(path: '/stop' | '/restart', busy: readonly string[], seconds: number): string {
+    const [label, what] = path === '/stop' ? ['Stop anyway', 'stop'] : ['Restart anyway', 'restart'];
+    return this.#html('', [
+      `<p>${busy.length === 1 ? 'This app is' : 'These apps are'} still working:</p>`,
+      `<ul>${busy.map((name) => `<li>${this.#text(name)}</li>`).join('')}</ul>`,
+      `<p>If you ${what} now, ${busy.length === 1 ? 'it has' : 'they have'} at most ${seconds} seconds to finish.</p>`,
+      `<form method="post" action="${path}?anyway"><button>${label}</button></form> <a href="/">Let ${busy.length === 1 ? 'it' : 'them'} work</a>`,
+    ].join('\n'));
+  }
+
   /** Goes to the apps when the new launcher has had time to start. */
   restarting(): string {
     return this.#html('<meta http-equiv="refresh" content="3; url=/">', '<p>The launcher starts again…</p>\n<p><a href="/">All apps</a></p>');
@@ -27,8 +38,9 @@ export class StartPage {
     return this.#html('', `<p>${this.#text(text)}</p>${link ? `<p><a href="${this.#text(link.href)}">${this.#text(link.label)}</a></p>` : ''}`);
   }
 
-  #app({ name, version }: InstalledApp): string {
-    return `<li><a href="/open?app=${encodeURIComponent(name)}">${this.#text(name)}</a> <small>${this.#text(version)}</small></li>`;
+  #app({ name, version, busy, waits }: ShownApp): string {
+    const state = waits === 'update' ? ' · working, and is updated when it is done' : waits === 'removal' ? ' · working, and is removed when it is done' : busy ? ' · working' : '';
+    return `<li><a href="/open?app=${encodeURIComponent(name)}">${this.#text(name)}</a> <small>${this.#text(version)}${state}</small></li>`;
   }
 
   #html(head: string, body: string): string {

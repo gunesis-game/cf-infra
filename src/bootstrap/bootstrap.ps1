@@ -73,7 +73,10 @@ function Install-FirstProject {
 
 try {
   if ($Remove) {
-    if (Test-Path -LiteralPath $current) { Start-Launcher '--stop' }
+    if (Test-Path -LiteralPath $current) {
+      Start-Launcher '--stop'
+      if ($LASTEXITCODE -ne 0) { throw 'The apps were not stopped, so nothing was removed.' }
+    }
     for ($try = 1; $rest = @(Get-Removable); $try++) {
       # Windows keeps a program until it has really stopped.
       try { $rest | Remove-Item -Recurse -Force } catch { if ($try -ge 10) { throw }; Start-Sleep -Seconds 1 }

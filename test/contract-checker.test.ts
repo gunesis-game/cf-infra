@@ -33,6 +33,16 @@ test('names the channels that an app sends to and is on, its folders, its files 
     'src/files.ts': "import type { FileShare } from '../config/file-share.ts';\n\nexport interface Files extends FileShare {}\n",
   };
   assert.deepEqual(await wired(sharing), { takes: ['Files', 'Data'], producers: [], folders: ['Data'], userFiles: [], fileShares: ['Files'] });
+  const building = {
+    'package.json': JSON.stringify({ name: '@gunesis-game/demo', version: '1.0.0', cfInfra: fixtures.declaration, dependencies: { '@gunesis-game/lib': '1.0.0' } }),
+    'src/app.ts': "import type { Bootstrap } from '../config/bootstrap.ts';\nimport type { Data } from './data.ts';\nimport type { Programs } from './programs.ts';\n\nexport class App implements Bootstrap {\n  constructor(programs: Programs, data: Data) {}\n  async handle(): Promise<Response> { return new Response(); }\n}\n",
+    'src/data.ts': fixtures.subscriber['src/data.ts'],
+    'src/programs.ts': "import type { ChildProcesses } from '../config/child-processes.ts';\n\nexport interface Programs extends ChildProcesses<'package:@gunesis-game/lib/bin/' | 'folder:Data/*/a.exe'> {}\n",
+  };
+  assert.deepEqual(await wired(building), {
+    takes: ['Programs', 'Data'], producers: [], folders: ['Data'], userFiles: [], fileShares: [],
+    childProcesses: { name: 'Programs', programs: [{ from: 'package', name: '@gunesis-game/lib', path: 'bin/' }, { from: 'folder', name: 'Data', path: '*/a.exe' }] },
+  });
 });
 
 test('passes on the problems of an app that does not comply', async (t) => {

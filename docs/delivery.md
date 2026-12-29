@@ -82,6 +82,7 @@ The launcher implements the interfaces on the computer of the user, see [Running
 | `StateConsumer` | Returns what was sent with a message, as text or bytes |
 | `Folder` | The path of a [folder](data-relay.md#the-folders-of-an-app) on the user's computer that only this app can use |
 | `FileShare` | Copies [files](file-share.md) between the folders of two apps, on the same computer or straight between two computers |
+| `ChildProcesses` | The permission to start the [programs that the author named](data-relay.md#the-programs-of-an-app), which the launcher watches. Only on Windows |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
 | `Context` | `request`, `identity`, `senderApp` and `logger`, made for each request and message. `senderApp` is also undefined for a message that came over HTTP |
 | `Identity` | What the Worker says about the user who signed in to the launcher, or for a message, about the one where it was sent, or who signed in to the program that sent it |

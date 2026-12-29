@@ -5,6 +5,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { AppFolders } from './app-folders.ts';
 import { AppProcess } from './app-process.ts';
+import { AppPrograms } from './app-programs.ts';
 import { AppRunner } from './app-runner.ts';
 import { Browser } from './browser.ts';
 import { BrowserKeys } from './browser-keys.ts';
@@ -19,6 +20,7 @@ import { LauncherCommands } from './launcher-commands.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { PageFiles } from './page-files.ts';
+import { Question } from './question.ts';
 import { RelayConnection } from './relay-connection.ts';
 import { RemoteFiles } from './remote-files.ts';
 import type { Settings } from './settings.ts';
@@ -36,7 +38,15 @@ const home = new HomeFolder(realpathSync.native(process.env.CF_INFRA_HOME!));
 const commands = new LauncherCommands(home);
 
 if (options.includes('--stop')) {
-  await commands.send('stop');
+  const busy = await commands.send('stop');
+  if (busy) {
+    if (await new Question(process.stdin, process.stdout).ask(`Still working: ${busy}. If you stop now, that ends after a moment. Stop anyway?`)) {
+      await commands.send('stop-anyway');
+    } else {
+      console.log('Nothing was stopped.');
+      process.exitCode = 1;
+    }
+  }
 } else if (!options.includes('--background')) {
   const { text, failed } = await new Starter(file).start();
   console.log(text);
@@ -73,15 +83,16 @@ if (options.includes('--stop')) {
   };
   const relay = new RelayConnection(socket, signIn, log);
   const drive = new DriveConsent(home, relay, signIn);
-  const server = new LocalServer(port, keys, signIn, drive, new StartPage(), log);
+  const server = new LocalServer(port, keys, signIn, drive, new StartPage(), gracePeriod, log);
   const userFiles = new UserFilesConnection(relay);
   const [offers, copier] = [new FileOffers(() => remote.offered()), new FileCopier()];
   const remote = new RemoteFiles(relay, offers, stun, codeDir, log);
-  const runner = new AppRunner((app, after) => {
+  const programs = new AppPrograms();
+  const runner = new AppRunner((app, events, after) => {
     const appLog = new LogFile(home.in('logs', `${app.name}.log`));
     const share = (): SharedFiles => new SharedFiles(app.folder, new FolderPaths(Object.values(app.folders)), home.in('incoming'), offers, copier, remote, appLog);
-    return new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), appLog, relay, userFiles, share, signIn, gracePeriod, () => subscribers.add(app), after);
-  });
+    return new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), appLog, relay, userFiles, share, signIn, gracePeriod, app.wiring.childProcesses && programs.of(app), { ...events, started: () => subscribers.add(app) }, after);
+  }, () => subscribers.update());
   const subscribers = new Subscribers(relay, runner, log);
   const launcher = new Launcher(
     signIn,
@@ -119,7 +130,10 @@ if (options.includes('--stop')) {
   );
 
   const command = (name: string): string => {
-    if (name === 'stop') setImmediate(() => launcher.stop());
+    // The names of the apps that are working, if the user has to be asked first.
+    const busy = name === 'stop' ? [...runner.processes].filter(([, process]) => process.busy).map(([app]) => app).join(', ') : '';
+    if (busy !== '') return busy;
+    if (name === 'stop' || name === 'stop-anyway') setImmediate(() => launcher.stop());
     if (name !== 'open') return '';
     const address = server.entry();
     open(address);

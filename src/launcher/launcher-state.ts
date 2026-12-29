@@ -1,4 +1,4 @@
-import type { InstalledApp } from './installed-app.ts';
+import type { ShownApp } from './shown-app.ts';
 
 /** What the launcher's own page shows. */
 export interface LauncherState {
@@ -10,6 +10,6 @@ export interface LauncherState {
   readonly busy: boolean;
   /** Whether a newer launcher is installed, which runs after a restart. */
   readonly outdated: boolean;
-  readonly apps: InstalledApp[];
+  readonly apps: ShownApp[];
   readonly problems: string[];
 }

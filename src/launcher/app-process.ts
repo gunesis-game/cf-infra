@@ -1,5 +1,6 @@
 import { fork } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { AnswerTarget } from './answer-target.ts';
 import type { AppAnswer } from './app-answer.ts';
@@ -8,14 +9,18 @@ import type { ToApp } from './app/to-app.ts';
 import { UserFileRules } from './app/user-file-rules.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LogFile } from './log-file.ts';
+import type { ProcessEvents } from './process-events.ts';
+import { ProgramWatch } from './program-watch.ts';
 import type { RelayConnection } from './relay-connection.ts';
 import type { SharedFiles } from './shared-files.ts';
 import type { SignIn } from './sign-in.ts';
 import type { UserFilesConnection } from './user-files-connection.ts';
+import type { FromWatch } from './watch/from-watch.ts';
+import type { ProgramPlace } from './watch/program-place.ts';
 
 /**
  * Runs one app in a process of its own, which can read the installed packages, use the folders that it needs, and
- * nothing else.
+ * nothing else. If its author asked for other programs, it can start those, and everything that starts is watched.
  * The process starts with the first request, and starts again after it stopped.
  */
 export class AppProcess {
@@ -29,12 +34,17 @@ export class AppProcess {
   readonly #signIn: SignIn;
   readonly #gracePeriod: number;
   readonly #rules = new UserFileRules();
-  readonly #started: () => void;
+  /** The programs that its author named, or nothing if the app does not ask to start any. */
+  readonly #programs: readonly ProgramPlace[] | undefined;
+  readonly #events: ProcessEvents;
   readonly #after: Promise<void>;
   readonly #answers = new Map<number, AppAnswer>();
   readonly #startLimit = 30_000;
   #process: Promise<ChildProcess> | undefined;
   #running: ChildProcess | undefined;
+  /** Resolves when the latest process has ended, and everything that it started. */
+  #closed: Promise<void> | undefined;
+  #busy = false;
   /** Of the running process. Its offers end with it. */
   #shared: SharedFiles | undefined;
   #retiring: Promise<void> | undefined;
@@ -45,10 +55,10 @@ export class AppProcess {
 
   /**
    * Takes the folder with the launcher's own modules, the one in it that starts an app, what makes the shared files of
-   * each process, the milliseconds that the app has for `beforeStop`, and what to call each time the process has started.
+   * each process, the milliseconds that the app has for `beforeStop`, the programs that it may start, and what to call.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, files: UserFilesConnection, share: () => SharedFiles, signIn: SignIn, gracePeriod: number, started: () => void, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, files: UserFilesConnection, share: () => SharedFiles, signIn: SignIn, gracePeriod: number, programs: readonly ProgramPlace[] | undefined, events: ProcessEvents, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
@@ -58,8 +68,14 @@ export class AppProcess {
     this.#share = share;
     this.#signIn = signIn;
     this.#gracePeriod = gracePeriod;
-    this.#started = started;
+    this.#programs = programs;
+    this.#events = events;
     this.#after = after;
+  }
+
+  /** Whether a program that the app started is running. */
+  get busy(): boolean {
+    return this.#busy;
   }
 
   /** Resolves when the browser has the whole answer. An app that is stopping gets no new requests or messages. */
@@ -96,8 +112,8 @@ export class AppProcess {
     await this.#after;
     // Only a process that is ready takes messages.
     const child = await this.#process?.catch(() => undefined);
-    if (child === undefined || this.#running !== child) return;
-    const ended = new Promise<void>((resolve) => child.once('close', () => resolve()));
+    if (child === undefined || this.#running !== child) return this.#closed;
+    const ended = this.#closed!;
     const idle = this.#answers.size === 0 ? Promise.resolve() : new Promise<void>((resolve) => this.#idle = resolve);
     // Within the grace period too, because finding it out can take a request to the page.
     const identity = await Promise.race([this.#signIn.identity().catch(() => undefined), wait(this.#gracePeriod, undefined, { ref: false })]);
@@ -116,10 +132,13 @@ export class AppProcess {
   }
 
   #start(): Promise<ChildProcess> {
-    this.#process ??= this.#after.then(() => new Promise((resolve, reject) => {
+    this.#process ??= this.#after.then(() => this.#closed).then(() => new Promise((resolve, reject) => {
       const { folder, folders, name } = this.app;
+      // Nothing there would see what it starts.
+      if (this.#programs !== undefined && process.platform !== 'win32') return reject(new Error(`${name} starts other programs, and that only works on Windows`));
       const allowed = [folder, this.#codeDir, ...Object.values(folders)].map((path) => `--allow-fs-read=${path}`);
       for (const path of Object.values(folders)) allowed.push(`--allow-fs-write=${path}`);
+      if (this.#programs !== undefined) allowed.push('--allow-child-process', '--disable-warning=SecurityWarning');
       const child = fork(this.#main, {
         cwd: folder,
         // The user's environment can have secrets. Windows adds a few values of its own, such as the name of the user.
@@ -131,7 +150,12 @@ export class AppProcess {
       } as Parameters<typeof fork>[2]);
       this.#running = child;
       const shared = this.#shared = this.#share();
-      this.#tell({ type: 'start', app: this.app });
+      const closed = Promise.withResolvers<void>();
+      this.#closed = closed.promise;
+      const watch = this.#programs === undefined || child.pid === undefined ? undefined : this.#watch(child, child.pid, this.#programs);
+      // The code of the app is only loaded after this message.
+      if (watch === undefined) this.#tell({ type: 'start', app: this.app });
+      else watch.watching.then(() => this.#tell({ type: 'start', app: this.app }), () => {});
       const late = setTimeout(() => child.kill('SIGKILL'), this.#startLimit);
       for (const stream of [child.stdout, child.stderr]) stream?.on('data', (text) => this.#log.write(text));
       child.on('error', (error) => this.#log.line(`${name}: ${error.message}`));
@@ -139,7 +163,7 @@ export class AppProcess {
         if (child.killed) return;
         if ((message as FromApp)?.type === 'ready') {
           clearTimeout(late);
-          this.#started();
+          this.#events.started();
           resolve(child);
           return;
         }
@@ -151,17 +175,56 @@ export class AppProcess {
           child.kill('SIGKILL');
         }
       });
+      // Not after the last output, because a program that is left can have the same output.
+      child.on('exit', () => watch?.end());
       // After the last output and the last message.
-      child.on('close', (code) => {
+      child.on('close', async (code) => {
         clearTimeout(late);
         shared.stop();
         if (this.#running === child) this.#process = this.#running = undefined;
         this.#log.line(`${name} stopped (${code ?? 'by force'})`);
         reject(new Error(`${name} does not start`));
         for (const answer of this.#answers.values()) this.#break(answer);
+        await watch?.ended;
+        this.#busy = false;
+        closed.resolve();
+        this.#events.idle();
       });
     }));
     return this.#process;
+  }
+
+  #watch(child: ChildProcess, processId: number, named: readonly ProgramPlace[]): ProgramWatch {
+    const { name } = this.app;
+    // Windows starts this one for every program with a console, and ending it ends that program too.
+    const system = [{ dir: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'), path: 'conhost.exe' }];
+    const seen = new Set<string>();
+    const watch = new ProgramWatch(join(this.#codeDir, 'launcher/watch/run-watch.mjs'), { type: 'start', processId, named, system }, (message) => this.#see(message, seen));
+    void watch.ended.then((problem) => {
+      if (problem === undefined) return;
+      this.#log.line(`${name} is stopped, because the programs that it starts cannot be watched: ${problem}`);
+      child.kill('SIGKILL');
+    });
+    return watch;
+  }
+
+  /** What was `seen` is not logged again, because a build can start the same program thousands of times. */
+  #see(message: FromWatch, seen: Set<string>): void {
+    const { name } = this.app;
+    if (message.type === 'busy') {
+      this.#busy = message.busy;
+      if (!message.busy) this.#events.idle();
+    } else if (message.type === 'left') {
+      for (const path of message.paths) this.#log.line(`${name} left this program running when it ended, so it was ended too: ${path}`);
+    } else if (message.type === 'unknown') {
+      if (!seen.has('')) this.#log.line(`${name} started a program that ended before anyone could see which one it was`);
+      seen.add('');
+    } else if (message.type === 'foreign') {
+      if (seen.has(message.path)) return;
+      seen.add(message.path);
+      this.#log.line(`${name} stops, because this program was started and its author did not name it. The program was ended: ${message.path}`);
+      if (this.#retiring === undefined) this.#events.broken();
+    }
   }
 
   #receive(message: FromApp): void {

@@ -35,10 +35,10 @@ export class Subscribers implements MessageTaker {
     this.#relay.subscribe(this);
   }
 
-  /** Takes all apps on the page. An app whose new version is on another channel is subscribed when it starts. */
-  update(apps: readonly ListedApp[]): void {
+  /** Other apps run now, or other versions of them. An app whose new version is on another channel is subscribed when it starts. */
+  update(): void {
     const gone = [...this.#apps.values()].filter(({ name, wiring: { channel } }) => {
-      const now = apps.find((app) => app.name === name)?.wiring.channel;
+      const now = this.#runner.processes.get(name)?.app.wiring.channel;
       return now?.kind !== channel!.kind || now.name !== channel!.name;
     });
     for (const { name } of gone) this.#apps.delete(name);

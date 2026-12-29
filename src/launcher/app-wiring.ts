@@ -1,4 +1,5 @@
 import type { Channel } from '../relay/channel.ts';
+import type { NamedProgram } from './named-program.ts';
 
 /** What the launcher needs to create the Bootstrap class of an app, from what the contract package's `wiring` reports. */
 export interface AppWiring {
@@ -16,4 +17,6 @@ export interface AppWiring {
   readonly userFiles: readonly string[];
   /** The names of the interfaces with which the app offers and fetches files. */
   readonly fileShares: readonly string[];
+  /** The name of the interface with which the app asks to start other programs, and what its author named. Not there if it does not ask. */
+  readonly childProcesses?: { readonly name: string; readonly programs: readonly NamedProgram[] };
 }

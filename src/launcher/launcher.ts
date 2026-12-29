@@ -3,6 +3,7 @@ import type { AppFolders } from './app-folders.ts';
 import type { AppList } from './app-list.ts';
 import type { AppProcess } from './app-process.ts';
 import type { AppRunner } from './app-runner.ts';
+import type { InstalledApp } from './installed-app.ts';
 import type { Installer } from './installer.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
@@ -74,6 +75,10 @@ export class Launcher implements LauncherActions {
     return this.#runner.processes;
   }
 
+  get waiting(): ReadonlyMap<string, InstalledApp | undefined> {
+    return this.#runner.waiting;
+  }
+
   update(): void {
     if (this.#updating) {
       this.#again = true;
@@ -114,7 +119,7 @@ export class Launcher implements LauncherActions {
       this.#runner.run({ ...app, folder, entry: join(folder, 'node_modules', app.package, app.entry), folders: this.#folders.of(app) });
     }
     this.#runner.keepOnly(new Set(list.apps.map(({ name }) => name)));
-    this.#subscribers.update(list.apps);
+    this.#subscribers.update();
     this.problems = [];
     if (first) this.#cleaning = this.#installer.clean([name, this.#own]).catch((error: Error) => this.#log.line(`cleaning: ${error.message}`));
   }

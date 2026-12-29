@@ -38,6 +38,8 @@ export class AppStarter {
     if (name === wiring.consumer) return new RelayedConsumer(this.#contexts);
     if (wiring.userFiles.includes(name)) return new RelayedUserFiles(name, this.#sender, this.#contexts, this.#rules);
     if (wiring.fileShares.includes(name)) return new RelayedFileShare(name, this.#sender, this.#contexts);
+    // The app starts the programs itself.
+    if (name === wiring.childProcesses?.name) return Object.freeze({});
     const producer = wiring.producers.find((one) => one.name === name);
     return producer ? new RelayedProducer(producer.channel, this.#sender, this.#contexts) : Object.freeze({ path: folders[name] });
   }

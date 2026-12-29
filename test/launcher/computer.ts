@@ -100,7 +100,7 @@ export class Computer {
   }
 
   /** Publishes an app to the registry, and checks it as the workflow does. Each call for the same name gives a newer version. */
-  async app(source?: string, name = 'demo', files?: Record<string, string>): Promise<ListedApp> {
+  async app(source?: string, name = 'demo', files?: Record<string, string | Buffer>): Promise<ListedApp> {
     const { root, packageDir } = await this.fixtures.installed(source, `@gunesis-game/${name}`, files);
     const { compliant, problems } = await new ContractChecker(check, wiring).check(packageDir);
     if (compliant === undefined) throw new Error(problems.join('\n'));
@@ -130,10 +130,17 @@ export class Computer {
 
   /** Runs the launcher as the bootstrap script does. Returns what it prints. */
   async run(...options: string[]): Promise<{ text: string; failed: boolean }> {
+    return this.answer('', ...options);
+  }
+
+  /** The same, with what the user types. Without anything, nobody can be asked. */
+  async answer(typed: string, ...options: string[]): Promise<{ text: string; failed: boolean }> {
     return new Promise((resolve) => {
       const project = join(this.home, 'projects', readFileSync(join(this.home, 'current'), 'utf8'));
       const start = join(project, 'node_modules', this.launcher.name, 'launcher/start.mjs');
-      execFile(process.execPath, ['--disable-warning=ExperimentalWarning', start, ...options], { env: this.environment() }, (error, stdout, stderr) => resolve({ text: stdout + stderr, failed: error !== null }));
+      const child = execFile(process.execPath, ['--disable-warning=ExperimentalWarning', start, ...options], { env: this.environment() }, (error, stdout, stderr) => resolve({ text: stdout + stderr, failed: error !== null }));
+      child.stdin!.on('error', () => {});
+      child.stdin!.end(typed);
     });
   }
 

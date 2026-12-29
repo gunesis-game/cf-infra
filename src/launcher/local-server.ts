@@ -6,6 +6,7 @@ import type { DriveConsent } from './drive-consent.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';
+import type { ShownApp } from './shown-app.ts';
 import type { SignIn } from './sign-in.ts';
 import type { StartPage } from './start-page.ts';
 
@@ -21,6 +22,7 @@ export class LocalServer {
   readonly #signIn: SignIn;
   readonly #drive: DriveConsent;
   readonly #page: StartPage;
+  readonly #gracePeriod: number;
   readonly #log: LogFile;
   readonly #servers: Server[] = [];
   /** Whether the page has to check Google Drive when it is shown next. Also in a launcher that restarted itself, because the earlier one did not get to it. */
@@ -30,7 +32,7 @@ export class LocalServer {
   readonly #enterPath = '/.cf-infra/enter';
   readonly #bodyLimit = 16 * 1024 * 1024;
 
-  constructor(port: number, keys: BrowserKeys, signIn: SignIn, drive: DriveConsent, page: StartPage, log: LogFile) {
+  constructor(port: number, keys: BrowserKeys, signIn: SignIn, drive: DriveConsent, page: StartPage, gracePeriod: number, log: LogFile) {
     this.#port = port;
     this.#host = `127.0.0.1:${port}`;
     this.origin = `http://${this.#host}`;
@@ -38,6 +40,7 @@ export class LocalServer {
     this.#signIn = signIn;
     this.#drive = drive;
     this.#page = page;
+    this.#gracePeriod = gracePeriod;
     this.#log = log;
   }
 
@@ -114,16 +117,26 @@ export class LocalServer {
         actions.update();
         return this.#redirect(response, '/');
       case 'POST /restart':
+        if (this.#asks(response, url, actions)) return;
         response.on('close', () => actions.restart());
         return this.#html(response, 200, this.#page.restarting());
       case 'POST /stop':
+        if (this.#asks(response, url, actions)) return;
         response.on('close', () => actions.stop());
         return this.#message(response, 200, 'The apps are stopped. Run the script to start them again.');
       default: return this.#message(response, 404, 'There is nothing here.', { href: '/', label: 'All apps' });
     }
   }
 
-  async #start(response: ServerResponse, { busy, outdated, problems, processes }: LauncherActions): Promise<void> {
+  /** Asks the user before a stop that ends what an app is working on. Returns false if there is nothing to ask, or the user has answered. */
+  #asks(response: ServerResponse, url: URL, { processes }: LauncherActions): boolean {
+    const busy = [...processes].filter(([, process]) => process.busy).map(([name]) => name);
+    if (busy.length === 0 || url.searchParams.has('anyway')) return false;
+    this.#html(response, 200, this.#page.confirm(url.pathname as '/stop' | '/restart', busy, Math.round(this.#gracePeriod / 1000)));
+    return true;
+  }
+
+  async #start(response: ServerResponse, { busy, outdated, problems, processes, waiting }: LauncherActions): Promise<void> {
     const identity = await this.#signIn.identity();
     if (identity === undefined) return this.#redirect(response, '/sign-in');
     // Not while it gets the apps: a launcher that then restarts itself would not know the user who comes back from Google.
@@ -133,7 +146,9 @@ export class LocalServer {
       const next = await this.#toDrive(signedIn);
       if (next !== '/') return this.#redirect(response, next);
     }
-    const apps = [...processes.values()].map(({ app }) => app).sort((a, b) => a.name < b.name ? -1 : 1);
+    const apps = [...processes.values()].map(({ app: { name, version }, busy }): ShownApp => {
+      return { name, version, busy, ...(waiting.has(name) && { waits: waiting.get(name) === undefined ? 'removal' : 'update' }) };
+    }).sort((a, b) => a.name < b.name ? -1 : 1);
     this.#html(response, 200, this.#page.show({ email: identity.email, drive: this.#drive.copy(identity.user) !== undefined, busy, outdated, apps, problems }));
   }
 

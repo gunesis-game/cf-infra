@@ -137,8 +137,8 @@ Our workflow publishes a registry and a project, and pnpm installs that:
 - A request of more than 16 MiB gets `413`. An answer can have any size, and goes to the browser while the app makes it.
 - **Every app runs through the same code.** `src/launcher/app-runner.ts` has the processes, and `src/launcher/app/app-starter.ts` gives the constructor what it takes. Nothing there depends on which app it is.
 - **At most one process of an app runs on a computer.** A new version starts after the earlier one has ended. Requests wait for that.
-- **Before a planned stop**, the launcher calls the contract's `beforeStop` if the instance has one: when a new version replaces it, when the app is gone from the list, and when the launcher stops or restarts itself (`src/launcher/app-process.ts`). From then on the app gets no new requests or messages, and the ones that it is handling may finish. Its stop context has the user signed in on this computer, and the files of the user, `produce` and `consume` accept it until `beforeStop` settles. The launcher ends the process once that and the requests are done, or after the **grace period of 20 seconds**, whichever is first, and logs it when the time was up. A crash, a forced stop, or a stop while nobody is signed in skips `beforeStop`. The grace period is decided at delivery (`deliver.ts`) and is the same for every app.
-- **Node's permission model** limits each app to reading what is installed, which includes the code of the other apps, and using the [folders that it asked for](#the-folders-of-an-app). Other files, other programs and the network are refused. Node's documentation says that this stops mistakes, not malicious code.
+- **Before a planned stop**, the launcher calls the contract's `beforeStop` if the instance has one: when a new version replaces it, when the app is gone from the list, when it started [a program that its author did not name](#the-programs-of-an-app), and when the launcher stops or restarts itself (`src/launcher/app-process.ts`). From then on the app gets no new requests or messages, and the ones that it is handling may finish. Its stop context has the user signed in on this computer, and the files of the user, `produce` and `consume` accept it until `beforeStop` settles. The launcher ends the process once that and the requests are done, or after the **grace period of 20 seconds**, whichever is first, and logs it when the time was up. A crash, a forced stop, or a stop while nobody is signed in skips `beforeStop`. The grace period is decided at delivery (`deliver.ts`) and is the same for every app.
+- **Node's permission model** limits each app to reading what is installed, which includes the code of the other apps, and using the [folders that it asked for](#the-folders-of-an-app). Other files and the network are refused, and so are other programs, except for an app that [asks for them](#the-programs-of-an-app). Node's documentation says that this stops mistakes, not malicious code.
 - If somebody is subscribed but no answer comes within 10 seconds, `produce` throws an error. The message may have been handled anyway. The launcher does not try again, because that could do something twice.
 - Log messages go to a file per app on the user's computer, of at most 5 MiB, and one older file. The owner does not see them.
 
@@ -206,6 +206,25 @@ The contract asks for a path of each folder that exists, is the same one after a
 Everything else is up to the app: what it writes and reads there, and whether and how it makes copies or brings them back. On another computer the same app has other folders, which can be empty.
 
 If cf-infra is ever replaced, the next platform installs the same packages and gives them the same folders. Neither the apps nor what they kept change.
+
+## The programs of an app
+
+An app that has to run other programs, such as a compiler, names them with the contract's `ChildProcesses` ([cf-infra#6](https://github.com/gunesis-game/cf-infra/issues/6)). It starts and ends them itself. The programs are in packages that it depends on, or in its own folders. The user is not asked about the list. All other apps can start none.
+
+- **Node.js cannot limit an app to certain programs.** Its permission is one yes or no, so the launcher gives it only to an app that asks, and watches what starts.
+- **A job object of Windows holds the app and everything that starts below it.** For each process of such an app, a small process of its own (`src/launcher/watch/`) calls Windows with `node:ffi`. That is experimental, and a wrong call ends the process that makes it, so it is not in the launcher. The code of the app is only loaded once it is watched. If that fails, the app does not run.
+- **A program that is not on the list is ended at once**, whoever started it. Full paths are compared, with links resolved. Then the app stops as planned, its log says which program it was, and it starts again with the next request or message.
+- **`conhost.exe` in the `System32` folder of Windows may always run**, because Windows starts it by itself for programs with a console. It does not make an app busy.
+- **An app is busy while one of its programs runs**, and for one second after the last one, because a build can start one after another. A new version, or the removal of the app, waits for that without a limit. Until then the earlier version gets the requests and messages, and the launcher's page says that something waits. Only the newest version that waits is started.
+- **The user is asked before a stop or restart of the launcher ends such work**, on the page and in the terminal, also when the script removes everything. If they go on, or if there is no input to ask with, the apps get the normal grace period.
+- **Nothing is left behind.** Whatever still runs when the app has ended is ended too, and logged. When the launcher itself ends suddenly, Windows ends the app and its programs.
+- **Only on Windows.** On Linux such an app does not run, and says so when it is opened. All other apps do.
+
+**Measured** on 2026-12-29 with Node.js 26.15.0: an app started 400 programs that it named, and 160 others, of which 60 at once. All 400 ran. All 160 were ended before they wrote anything. That is no guarantee, because Windows reports a program after it was made.
+
+**What it does not protect against:** the list limits which programs run, and not what they do. They are not held to the permissions of the app, so they can use every file of the user and the network. A program can also ask Windows, for example with WMI, to start another one that is not in the job. A program that ends before its path can be read is only logged.
+
+**For authors:** a package of the organisation can have at most 12.5 MiB, install scripts do not run, and everybody who uses the apps downloads the programs of all of them.
 
 ## Cost and quotas
 
@@ -276,13 +295,15 @@ Nothing else costs money: Node.js comes from nodejs.org, and neither the script 
 - **Users have to install something**, with a script that Windows does not trust by itself.
 - **Support.** Firewalls, antivirus programs and company rules can stop the launcher on a computer that we cannot see.
 
+- **The programs of an app are not limited in what they do**, see [above](#the-programs-of-an-app). An app that asks for them has to be reviewed before it is published. Its list shows what to look at.
+
 ## Decisions of the owner
 
 Made on 2026-12-13:
 
 1. **Apps run in Node.js on each user's computer**, downloaded from our own page. Phones and tablets are not supported.
 2. **Authorization belongs to each app.** cf-infra only authenticates, and gives every app the identity. Each decides for itself what that user may do: one before it sends a message, and another one when it gets it. Neither has to know the rules of the other. An app runs on the computer of its user, so someone with technical skills can skip a rule in an app, and that is accepted. Nobody can pretend to be someone else, because the user comes from the sign-in.
-3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. An app may also use the folders that it asked for.
+3. **An app may only read its own folder.** No other files, no other programs and no network, so an app cannot send data elsewhere. Apps that call other websites do not work. That can be allowed later. An app may also use the folders that it asked for. Decision 9 changed this for programs.
 4. **cf-infra does not keep data.** It provides the infrastructure, such as the relay, which carries messages and answers.
 5. **The relay may keep the count of the day**, and nothing else, so that its use has a strict limit.
 
@@ -291,6 +312,10 @@ Made on 2026-12-14:
 6. **An app is subscribed only while a user runs it.** Its channel is the one thing about it that may be known before that. No setting or key chooses the app or the computer, see [when an app is subscribed](#when-an-app-is-subscribed).
 7. **Apps exchange only messages**, over channels that authors name. There is no request for data: what a message carries can be anything. Nobody is subscribed to a channel as a certain user or computer, the identity only goes along, and the first answer wins.
 8. **A message is always sent as the user where the sending app runs**, never as whoever sent the message that the app got.
+
+Made on 2026-12-29:
+
+9. **An app may start other programs if it names them** in the contract. The launcher ends anything else and stops the app, does not end an app while its programs work, and asks before the user stops it then. The person at the computer is not asked about the list. See [the programs of an app](#the-programs-of-an-app).
 
 ## To find out first
 
@@ -319,6 +344,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 11. Try a hub and an app that sends to it with the real relay, also from a second computer.
 12. Move to contract 0.11.0, and call `beforeStop` [before a planned stop](#running-an-app) ([cf-infra#3](https://github.com/gunesis-game/cf-infra/issues/3)). Done on 2026-12-18, and online since 2026-12-29 at the latest.
 13. Move to contract 0.12.0, and let apps [give each other files](file-share.md), on the same computer or straight between two ([cf-infra#5](https://github.com/gunesis-game/cf-infra/issues/5)). Done on 2026-12-29, and online since the same day. Between two computers, it is not tried with real ones.
+14. Move to contract 0.13.0, and let apps [start the programs that they name](#the-programs-of-an-app) ([cf-infra#6](https://github.com/gunesis-game/cf-infra/issues/6)). Done on 2026-12-29, in code and tests. Not delivered yet.
 
 ## Sources
 

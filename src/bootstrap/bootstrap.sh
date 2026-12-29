@@ -63,7 +63,7 @@ LAUNCHER
 }
 
 if [ "${1:-}" = --remove ]; then
-  if [ -f "$folder/current" ]; then start_launcher --stop; fi
+  if [ -f "$folder/current" ]; then start_launcher --stop || fail 'the apps were not stopped, so nothing was removed.'; fi
   # What is in the folders of apps belongs to those apps.
   if [ -d "$folder/folders" ]; then
     find "$folder" -mindepth 1 -maxdepth 1 ! -name folders -exec rm -rf {} +
