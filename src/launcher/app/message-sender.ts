@@ -1,10 +1,11 @@
 import type { FromApp } from './from-app.ts';
+import type { ShareUse } from './share-use.ts';
 import type { ToApp } from './to-app.ts';
 
-/** Hands the messages and the files of the app over to the launcher, which has the connection, and waits for the answers. */
+/** Hands what the app sends, keeps and shares over to the launcher, which has the connection, and waits for the answers. */
 export class MessageSender {
   readonly #send: (message: FromApp) => void;
-  readonly #waiting = new Map<number, (outcome: ToApp & { type: 'produced' | 'filed' }) => void>();
+  readonly #waiting = new Map<number, (outcome: ToApp & { type: 'produced' | 'filed' | 'shared' }) => void>();
   readonly #withoutBody = [204, 205, 304];
   #count = 0;
 
@@ -28,12 +29,20 @@ export class MessageSender {
     return outcome;
   }
 
-  receive(outcome: ToApp & { type: 'produced' | 'filed' }): void {
+  /** Throws the contract's error with a `reason` if the file cannot be fetched, and one without it if the app asked for something wrong. */
+  async share(share: string, use: ShareUse): Promise<ToApp & { type: 'shared' }> {
+    const outcome = await this.#ask((id) => ({ type: 'share', id, share, ...use })) as ToApp & { type: 'shared' };
+    if (outcome.wrong !== undefined) throw new TypeError(outcome.wrong);
+    if (outcome.reason !== undefined) throw Object.assign(new Error(`the file cannot be fetched: ${outcome.reason}`), { name: 'FileShareError', reason: outcome.reason });
+    return outcome;
+  }
+
+  receive(outcome: ToApp & { type: 'produced' | 'filed' | 'shared' }): void {
     this.#waiting.get(outcome.id)?.(outcome);
     this.#waiting.delete(outcome.id);
   }
 
-  #ask(message: (id: number) => FromApp): Promise<ToApp & { type: 'produced' | 'filed' }> {
+  #ask(message: (id: number) => FromApp): Promise<ToApp & { type: 'produced' | 'filed' | 'shared' }> {
     const id = ++this.#count;
     return new Promise((resolve) => {
       this.#waiting.set(id, resolve);

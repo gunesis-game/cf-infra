@@ -11,22 +11,28 @@ const checker = new ContractChecker(check, wiring);
 test('gives what is needed to build a compliant app', async (t) => {
   const { packageDir } = await new Fixtures(t).installed();
   assert.deepEqual(await checker.check(packageDir), {
-    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), wiring: { takes: ['Mount'], producers: [], folders: [], userFiles: [] } },
+    app: true, problems: [], compliant: { pathUrl: new URL('https://app.invalid/notes/'), entry: join(packageDir, 'src', 'app.ts'), wiring: { takes: ['Mount'], producers: [], folders: [], userFiles: [], fileShares: [] } },
   });
 });
 
-test('names the channels that an app sends to and is on, its folders and its files of the user', async (t) => {
+test('names the channels that an app sends to and is on, its folders, its files of the user and its file shares', async (t) => {
   const fixtures = new Fixtures(t);
   const wired = async (files: Record<string, string>) => (await checker.check((await fixtures.installed(undefined, undefined, files)).packageDir)).compliant?.wiring;
-  assert.deepEqual(await wired(fixtures.sender), { takes: ['Greetings'], producers: [{ name: 'Greetings', channel: 'greetings' }], folders: [], userFiles: [] });
+  assert.deepEqual(await wired(fixtures.sender), { takes: ['Greetings'], producers: [{ name: 'Greetings', channel: 'greetings' }], folders: [], userFiles: [], fileShares: [] });
   assert.deepEqual(await wired(fixtures.subscriber), {
-    takes: ['Incoming', 'Data', 'Backup'], channel: { kind: 'hub', name: 'greetings' }, producers: [], consumer: 'Incoming', folders: ['Backup', 'Data'], userFiles: [],
+    takes: ['Incoming', 'Data', 'Backup'], channel: { kind: 'hub', name: 'greetings' }, producers: [], consumer: 'Incoming', folders: ['Backup', 'Data'], userFiles: [], fileShares: [],
   });
   const journal = {
     'src/app.ts': "import type { Bootstrap } from '../config/bootstrap.ts';\nimport type { Journal } from './journal.ts';\n\nexport class App implements Bootstrap {\n  constructor(journal: Journal) {}\n  async handle(): Promise<Response> { return new Response(); }\n}\n",
     'src/journal.ts': "import type { UserFiles } from '../config/user-files.ts';\n\nexport interface Journal extends UserFiles {}\n",
   };
-  assert.deepEqual(await wired(journal), { takes: ['Journal'], producers: [], folders: [], userFiles: ['Journal'] });
+  assert.deepEqual(await wired(journal), { takes: ['Journal'], producers: [], folders: [], userFiles: ['Journal'], fileShares: [] });
+  const sharing = {
+    'src/app.ts': "import type { Bootstrap } from '../config/bootstrap.ts';\nimport type { Data } from './data.ts';\nimport type { Files } from './files.ts';\n\nexport class App implements Bootstrap {\n  constructor(files: Files, data: Data) {}\n  async handle(): Promise<Response> { return new Response(); }\n}\n",
+    'src/data.ts': fixtures.subscriber['src/data.ts'],
+    'src/files.ts': "import type { FileShare } from '../config/file-share.ts';\n\nexport interface Files extends FileShare {}\n",
+  };
+  assert.deepEqual(await wired(sharing), { takes: ['Files', 'Data'], producers: [], folders: ['Data'], userFiles: [], fileShares: ['Files'] });
 });
 
 test('passes on the problems of an app that does not comply', async (t) => {

@@ -6,4 +6,5 @@ export interface Wiring extends Pick<AppWiring, 'channel' | 'producers'> {
   readonly consumer?: { readonly name: string };
   readonly folders: readonly { readonly name: string }[];
   readonly userFiles: readonly { readonly name: string }[];
+  readonly fileShares: readonly { readonly name: string }[];
 }

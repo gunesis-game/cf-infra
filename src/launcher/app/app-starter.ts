@@ -6,6 +6,7 @@ import type { FromApp } from './from-app.ts';
 import { KnownContexts } from './known-contexts.ts';
 import { MessageSender } from './message-sender.ts';
 import { RelayedConsumer } from './relayed-consumer.ts';
+import { RelayedFileShare } from './relayed-file-share.ts';
 import { RelayedProducer } from './relayed-producer.ts';
 import { RelayedUserFiles } from './relayed-user-files.ts';
 import type { ToApp } from './to-app.ts';
@@ -26,7 +27,7 @@ export class AppStarter {
   }
 
   receive(message: ToApp): void {
-    if (message.type === 'produced' || message.type === 'filed') this.#sender.receive(message);
+    if (message.type === 'produced' || message.type === 'filed' || message.type === 'shared') this.#sender.receive(message);
     else void this.#requests.receive(message);
   }
 
@@ -36,6 +37,7 @@ export class AppStarter {
     if (name === 'Mount') return new DeployedMount(pathUrl);
     if (name === wiring.consumer) return new RelayedConsumer(this.#contexts);
     if (wiring.userFiles.includes(name)) return new RelayedUserFiles(name, this.#sender, this.#contexts, this.#rules);
+    if (wiring.fileShares.includes(name)) return new RelayedFileShare(name, this.#sender, this.#contexts);
     const producer = wiring.producers.find((one) => one.name === name);
     return producer ? new RelayedProducer(producer.channel, this.#sender, this.#contexts) : Object.freeze({ path: folders[name] });
   }

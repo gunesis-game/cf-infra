@@ -9,6 +9,9 @@ import { AppRunner } from './app-runner.ts';
 import { Browser } from './browser.ts';
 import { BrowserKeys } from './browser-keys.ts';
 import { DriveConsent } from './drive-consent.ts';
+import { FileCopier } from './file-copier.ts';
+import { FileOffers } from './file-offers.ts';
+import { FolderPaths } from './folder-paths.ts';
 import { HomeFolder } from './home-folder.ts';
 import { Installer } from './installer.ts';
 import { Launcher } from './launcher.ts';
@@ -18,6 +21,7 @@ import { LogFile } from './log-file.ts';
 import { PageFiles } from './page-files.ts';
 import { RelayConnection } from './relay-connection.ts';
 import type { Settings } from './settings.ts';
+import { SharedFiles } from './shared-files.ts';
 import { SignIn } from './sign-in.ts';
 import { StartPage } from './start-page.ts';
 import { Starter } from './starter.ts';
@@ -70,7 +74,12 @@ if (options.includes('--stop')) {
   const drive = new DriveConsent(home, relay, signIn);
   const server = new LocalServer(port, keys, signIn, drive, new StartPage(), log);
   const userFiles = new UserFilesConnection(relay);
-  const runner = new AppRunner((app, after) => new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), new LogFile(home.in('logs', `${app.name}.log`)), relay, userFiles, signIn, gracePeriod, () => subscribers.add(app), after));
+  const [offers, copier] = [new FileOffers(), new FileCopier()];
+  const runner = new AppRunner((app, after) => {
+    const appLog = new LogFile(home.in('logs', `${app.name}.log`));
+    const share = (): SharedFiles => new SharedFiles(new FolderPaths(Object.values(app.folders)), home.in('incoming'), offers, copier, appLog);
+    return new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), appLog, relay, userFiles, share, signIn, gracePeriod, () => subscribers.add(app), after);
+  });
   const subscribers = new Subscribers(relay, runner, log);
   const launcher = new Launcher(
     signIn,
@@ -118,6 +127,8 @@ if (options.includes('--stop')) {
     // Only one program can have the port, so only one launcher runs.
     await server.listen(launcher);
     await commands.receive(command);
+    // Copies that were not done when an earlier launcher ended suddenly.
+    home.keepOnly('incoming', []);
     launcher.update();
     setInterval(() => launcher.update(), 24 * 60 * 60 * 1000);
     if (before === undefined) {

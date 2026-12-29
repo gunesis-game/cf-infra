@@ -201,7 +201,7 @@ Access must protect the **host name** instead of the Worker, because Access on a
 
 An app that wants to keep something asks for a folder. The author declares an interface for each, and its name is the name of the folder. That is all the permission that is needed: cf-infra has no rules, options or checks of its own for them.
 
-The contract asks for a path of each folder that exists, is the same one after a restart and for every later version, and that no other app can reach. So the launcher (`src/launcher/app-folders.ts`) gives the app `folders/<app>/<name>` in its own folder, and lets that app read and write there. It never looks at what is in it, and never moves or deletes it, also not when the app or the launcher is removed.
+The contract asks for a path of each folder that exists, is the same one after a restart and for every later version, and that no other app can reach. So the launcher (`src/launcher/app-folders.ts`) gives the app `folders/<app>/<name>` in its own folder, and lets that app read and write there. It never looks at what is in it, and never moves or deletes it, also not when the app or the launcher is removed. The one exception is a file that the app itself [offers or fetches](file-share.md).
 
 Everything else is up to the app: what it writes and reads there, and whether and how it makes copies or brings them back. On another computer the same app has other folders, which can be empty.
 
@@ -318,6 +318,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 10. Let programs [send to a channel over HTTP](channel-entrance.md). Approved and done on 2026-12-14, and online since the same day. [Tried](channel-entrance.md#tried-with-the-real-cloudflare) with a real program, which got answers from `agent-nav-mcp` 0.3.0.
 11. Try a hub and an app that sends to it with the real relay, also from a second computer. A hub is published, `agent-nav-mcp` 0.3.0, but no app that sends to one.
 12. Move to contract 0.11.0, and call `beforeStop` [before a planned stop](#running-an-app) ([cf-infra#3](https://github.com/gunesis-game/cf-infra/issues/3)). Done on 2026-12-18, in code and tests. Not uploaded yet.
+13. Move to contract 0.12.0, and let apps on the same computer [give each other files](file-share.md) ([cf-infra#5](https://github.com/gunesis-game/cf-infra/issues/5)). Done on 2026-12-29, in code and tests. Not uploaded yet. Between two computers comes after a try with two real ones.
 
 ## Sources
 

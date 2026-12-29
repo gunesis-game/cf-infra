@@ -9,6 +9,7 @@ import { UserFileRules } from './app/user-file-rules.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LogFile } from './log-file.ts';
 import type { RelayConnection } from './relay-connection.ts';
+import type { SharedFiles } from './shared-files.ts';
 import type { SignIn } from './sign-in.ts';
 import type { UserFilesConnection } from './user-files-connection.ts';
 
@@ -24,6 +25,7 @@ export class AppProcess {
   readonly #log: LogFile;
   readonly #relay: RelayConnection;
   readonly #files: UserFilesConnection;
+  readonly #share: () => SharedFiles;
   readonly #signIn: SignIn;
   readonly #gracePeriod: number;
   readonly #rules = new UserFileRules();
@@ -33,6 +35,8 @@ export class AppProcess {
   readonly #startLimit = 30_000;
   #process: Promise<ChildProcess> | undefined;
   #running: ChildProcess | undefined;
+  /** Of the running process. Its offers end with it. */
+  #shared: SharedFiles | undefined;
   #retiring: Promise<void> | undefined;
   /** What to call when the last request is done, and when `beforeStop` has settled, while the app stops. */
   #idle: (() => void) | undefined;
@@ -40,17 +44,18 @@ export class AppProcess {
   #count = 0;
 
   /**
-   * Takes the folder with the launcher's own modules, the one in it that starts an app, the milliseconds that the app
-   * has for `beforeStop`, and what to call each time the process has started.
+   * Takes the folder with the launcher's own modules, the one in it that starts an app, what makes the shared files of
+   * each process, the milliseconds that the app has for `beforeStop`, and what to call each time the process has started.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, files: UserFilesConnection, signIn: SignIn, gracePeriod: number, started: () => void, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, files: UserFilesConnection, share: () => SharedFiles, signIn: SignIn, gracePeriod: number, started: () => void, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
     this.#relay = relay;
     this.#files = files;
+    this.#share = share;
     this.#signIn = signIn;
     this.#gracePeriod = gracePeriod;
     this.#started = started;
@@ -125,6 +130,7 @@ export class AppProcess {
         windowsHide: true,
       } as Parameters<typeof fork>[2]);
       this.#running = child;
+      const shared = this.#shared = this.#share();
       this.#tell({ type: 'start', app: this.app });
       const late = setTimeout(() => child.kill('SIGKILL'), this.#startLimit);
       for (const stream of [child.stdout, child.stderr]) stream?.on('data', (text) => this.#log.write(text));
@@ -148,6 +154,7 @@ export class AppProcess {
       // After the last output and the last message.
       child.on('close', (code) => {
         clearTimeout(late);
+        shared.stop();
         if (this.#running === child) this.#process = this.#running = undefined;
         this.#log.line(`${name} stopped (${code ?? 'by force'})`);
         reject(new Error(`${name} does not start`));
@@ -160,6 +167,7 @@ export class AppProcess {
   #receive(message: FromApp): void {
     if (message.type === 'produce') return this.#produce(message);
     if (message.type === 'files') return this.#useFiles(message);
+    if (message.type === 'share') return this.#shareFile(message);
     if (message.type === 'stopped') return this.#stopped?.();
     const answer = 'id' in message ? this.#answers.get(message.id) : undefined;
     // The browser can have gone already.
@@ -200,6 +208,13 @@ export class AppProcess {
     if (use !== 'list') this.#rules.name(name);
     if (use === 'write') this.#rules.text(text);
     void this.#files.use(this.app.package, files, use, name, text).then((outcome) => this.#tell({ type: 'filed', id, ...outcome }));
+  }
+
+  /** Only an interface that its author declared. What the app asks for is checked where it is done. */
+  #shareFile({ type, id, share, ...use }: FromApp & { type: 'share' }): void {
+    if (!this.app.wiring.fileShares.includes(share)) throw new Error('a file share that it did not declare');
+    if (!['offer', 'withdraw', 'fetch'].includes(use.use)) throw new Error('not a use of a file share');
+    void this.#shared!.use(use).then((outcome) => this.#tell({ type: 'shared', id, ...outcome }));
   }
 
   #break({ response, done }: AppAnswer): void {
