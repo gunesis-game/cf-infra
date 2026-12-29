@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -111,7 +111,11 @@ test('an app gives a file to one on another computer, straight over WebRTC', asy
   const bob = await Computer.start(t, ann.page);
   await open(bob);
   const ask = async (computer: Computer, values: Record<string, string>): Promise<string> => (await computer.browser.send(computer.url(`/notes/?${new URLSearchParams(values)}`), own)).text;
-  const folder = (computer: Computer): string => join(computer.home, 'folders/demo', readdirSync(join(computer.home, 'folders/demo'))[0]);
+  // As the app knows it. Windows can have two names for one folder.
+  const folder = (computer: Computer): string => {
+    const all = realpathSync.native(join(computer.home, 'folders/demo'));
+    return join(all, readdirSync(all)[0]);
+  };
   const size = 40_000_000;
   const offer = await ask(ann, { use: 'offer', size: String(size) });
   const path = join(folder(bob), 'got.bin');
