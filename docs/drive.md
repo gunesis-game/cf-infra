@@ -1,6 +1,6 @@
 # Drive
 
-**Status: the owner decided the idea on 2026-12-30, and most of the flow below. The manifest, private and shared files, WebRTC and Google Drive are built the same day, in code and tests ([cf-infra#8](https://github.com/gunesis-game/cf-infra/issues/8)), with contract 0.14.1. They are not uploaded yet. [Not built](#not-built) are R2, which needs an exception of its own, and the way back from the backup of the manifest.**
+**Status: the owner decided the idea on 2026-12-30, and most of the flow below. The manifest, private and shared files, WebRTC and Google Drive were built the same day ([cf-infra#8](https://github.com/gunesis-game/cf-infra/issues/8)), with contract 0.14.1, and are online since then. They are tested against imitations, and [not tried yet](#tried) with the real relay and Google. [Not built](#not-built) are R2, which needs an exception of its own, and the way back from the backup of the manifest.**
 
 The code: `src/relay/manifest.ts` (the one that counts), `src/relay/drive-channel.ts` (what the launchers ask), `src/relay/drive-files.ts` (the contents in Google Drive), `src/launcher/drive/user-drive.ts` (where the contents of a file come from), `src/launcher/drive/manifest-copy.ts`, `src/launcher/drive/content-cache.ts`, `src/launcher/drive/peer-files.ts` and `src/launcher/drive/copy/` (WebRTC), `src/launcher/drive/drive-transfer.ts` (Google Drive), `src/launcher/drive/drive-care.ts` (tidying), `src/launcher/drive/app-files.ts` (what an app asks) and `src/launcher/app/relayed-user-files.ts` and `relayed-shared-user-files.ts` (what an app gets). The connection to Google Drive is in `src/relay/drive-tokens.ts` (the consent and Google's token), `src/relay/drive-seal.ts` (what the relay seals), `src/worker/relay-connector.ts` (passes the sealed copy on), `src/launcher/drive/drive-consent.ts` and `src/launcher/local-server.ts` (the consent after the sign-in), `src/launcher/drive/drive-requests.ts` (sends the messages) and `src/relay-platform.ts` (the secrets). The tests are `test/drive-channel.test.ts`, `test/launcher/drive.test.ts`, `test/launcher/app-files.test.ts` and `test/launcher/shared-user-files.test.ts`.
 
@@ -398,6 +398,7 @@ The owner approved the manifest and the other rules for Drive on 2026-12-30: exc
 ## Tried
 
 - **WebRTC between two launchers on one computer**, on Windows, on 2026-12-30: 40 MB in 0.8 seconds, and small files in about 0.2, with the setup messages through our relay and nothing from Google Drive. `test/launcher/shared-user-files.test.ts` does it each time. Both Cloudflare and Google are imitated there.
+- **Not tried: saving and reading files with the real relay and Google**, since this version is online.
 - **Not tried: two real computers in different networks**, and what the Windows firewall does then. If they cannot connect, the file comes from Google Drive.
 - **Not tried: whether the real relay stays quick for everyone** while a large file goes to Google Drive.
 
