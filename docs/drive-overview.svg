@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1540 3306" width="1540" height="3306" role="img" aria-labelledby="title desc">
+<title id="title">Drive, from the sign-in to tidying</title>
+<desc id="desc">The messages between an app, its launcher, the browser, Cloudflare Access with our Worker, the relay, Google and another launcher: signing in, connecting, agreeing to Google Drive, saving a file, reading it over WebRTC or from Google Drive, and tidying. docs/drive.md says the same in words.</desc>
+<style>
+text { font: 16px "Segoe UI", system-ui, sans-serif; fill: #ddd; text-anchor: middle }
+.head { font-size: 18px; font-weight: 600; fill: #fff }
+.band { fill: #242424; stroke: #666 }
+.bandt { font-weight: 600; fill: #fff }
+.sub { fill: #1f2d28; stroke: #3f6b5a }
+.subt { font-size: 15px; fill: #bfe3d3 }
+.say { stroke: #191919; stroke-width: 6px; paint-order: stroke }
+.note { fill: #3c3489; stroke: #8f86e0 }
+.notet { font-size: 15px; fill: #e4e1ff }
+.lane { stroke: #555; stroke-dasharray: 6 6 }
+.line { fill: none; stroke: #aaa; stroke-width: 2 }
+.relay { stroke: #8f86e0 }
+.peer { stroke: #3ecf8e; stroke-width: 5 }
+</style>
+<defs><marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#aaa" stroke-width="1.6"/></marker><marker id="relay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#8f86e0" stroke-width="1.6"/></marker><marker id="peer" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#3ecf8e" stroke-width="1.6"/></marker></defs>
+<rect width="1540" height="3306" fill="#191919"/>
+<path class="lane" d="M110 80V3286"/>
+<path class="lane" d="M330 80V3286"/>
+<path class="lane" d="M550 80V3286"/>
+<path class="lane" d="M770 80V3286"/>
+<path class="lane" d="M990 80V3286"/>
+<path class="lane" d="M1210 80V3286"/>
+<path class="lane" d="M1430 80V3286"/>
+<rect x="22" y="24" width="176" height="56" rx="8" fill="#444" stroke="#999" stroke-opacity=".6"/>
+<text class="head" x="110" y="58">App</text>
+<rect x="242" y="24" width="176" height="56" rx="8" fill="#444" stroke="#999" stroke-opacity=".6"/>
+<text class="head" x="330" y="58">Launcher</text>
+<rect x="462" y="24" width="176" height="56" rx="8" fill="#444" stroke="#999" stroke-opacity=".6"/>
+<text class="head" x="550" y="58">Browser</text>
+<rect x="682" y="24" width="176" height="56" rx="8" fill="#3c3489" stroke="#999" stroke-opacity=".6"/>
+<text class="head" x="770" y="58">Access, Worker</text>
+<rect x="902" y="24" width="176" height="56" rx="8" fill="#3c3489" stroke="#999" stroke-opacity=".6"/>
+<text class="head" x="990" y="58">Relay</text>
+<rect x="1122" y="24" width="176" height="56" rx="8" fill="#0b5345" stroke="#999" stroke-opacity=".6"/>
+<text class="head" x="1210" y="58">Google</text>
+<rect x="1342" y="24" width="176" height="56" rx="8" fill="#444" stroke="#999" stroke-opacity=".6"/>
+<text class="head" x="1430" y="58">Another launcher</text>
+<rect class="band" x="24" y="134" width="1492" height="42" rx="6"/>
+<text class="bandt" x="770" y="161">1. Sign in with Cloudflare Access</text>
+<path class="line " d="M330 210H548" marker-end="url(#plain)"/>
+<text class="say" x="440" y="201">Open the sign-in</text>
+<path class="line " d="M550 254H768" marker-end="url(#plain)"/>
+<text class="say" x="660" y="245">Sign in</text>
+<path class="line " d="M770 298H1208" marker-end="url(#plain)"/>
+<text class="say" x="990" y="289">Sign in with Google</text>
+<path class="line " d="M1210 342H772" marker-end="url(#plain)"/>
+<text class="say" x="990" y="333">Verified email address</text>
+<path class="line " d="M770 386H332" marker-end="url(#plain)"/>
+<text class="say" x="550" y="377">One-time code, to 127.0.0.1</text>
+<path class="line " d="M330 430H768" marker-end="url(#plain)"/>
+<text class="say" x="550" y="421">Swap the code for tokens</text>
+<rect class="band" x="24" y="488" width="1492" height="42" rx="6"/>
+<text class="bandt" x="770" y="515">2. Connect to the relay, again at least every hour</text>
+<path class="line " d="M330 564H768" marker-end="url(#plain)"/>
+<text class="say" x="550" y="555">WebSocket, with the token and the sealed copy of step 3</text>
+<path class="line " d="M770 608H988" marker-end="url(#plain)"/>
+<text class="say" x="880" y="599">Verified user, sealed copy</text>
+<rect class="note" x="890" y="632" width="200" height="34" rx="6"/>
+<text class="notet" x="990" y="654">Kept with the connection</text>
+<path class="line relay" d="M330 700H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="691">changes: which ones did I miss?</text>
+<path class="line relay" d="M990 744H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="735">Entries of the manifest</text>
+<rect class="band" x="24" y="802" width="1492" height="42" rx="6"/>
+<text class="bandt" x="770" y="829">3. Agree to Google Drive, once, and again when Google ends the permission</text>
+<path class="line relay" d="M330 878H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="869">start</text>
+<path class="line relay" d="M990 922H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="913">Address at Google</text>
+<path class="line " d="M330 966H548" marker-end="url(#plain)"/>
+<text class="say" x="440" y="957">Open it</text>
+<path class="line " d="M550 1010H1208" marker-end="url(#plain)"/>
+<text class="say" x="880" y="1001">The user agrees</text>
+<path class="line " d="M1210 1054H332" marker-end="url(#plain)"/>
+<text class="say" x="770" y="1045">One-time code, to 127.0.0.1</text>
+<path class="line relay" d="M330 1098H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="1089">connect, with the code</text>
+<path class="line relay" d="M990 1142H1208" marker-end="url(#relay)"/>
+<text class="say" x="1100" y="1133">Code and client secret</text>
+<path class="line relay" d="M1210 1186H992" marker-end="url(#relay)"/>
+<text class="say" x="1100" y="1177">Token, email address</text>
+<rect class="note" x="890" y="1210" width="200" height="34" rx="6"/>
+<text class="notet" x="990" y="1232">Same user? Seal the token</text>
+<path class="line relay" d="M990 1278H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="1269">Sealed copy, which only the relay can open</text>
+<rect class="band" x="24" y="1336" width="1492" height="42" rx="6"/>
+<text class="bandt" x="770" y="1363">4. An app saves a file</text>
+<path class="line " d="M110 1412H328" marker-end="url(#plain)"/>
+<text class="say" x="220" y="1403">save or write</text>
+<rect class="note" x="225" y="1436" width="210" height="34" rx="6"/>
+<text class="notet" x="330" y="1458">Keep it under its SHA-256</text>
+<path class="line relay" d="M330 1504H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="1495">put: the contents, in parts</text>
+<path class="line relay" d="M990 1548H1208" marker-end="url(#relay)"/>
+<text class="say" x="1100" y="1539">Into the user’s Drive</text>
+<path class="line relay" d="M1210 1592H992" marker-end="url(#relay)"/>
+<text class="say" x="1100" y="1583">SHA-256 of all of it</text>
+<path class="line relay" d="M990 1636H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="1627">Receipt</text>
+<path class="line relay" d="M330 1680H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="1671">save: the path, the receipt and the revision that was changed</text>
+<rect class="note" x="885" y="1704" width="210" height="34" rx="6"/>
+<text class="notet" x="990" y="1726">Compare it, if shared</text>
+<path class="line relay" d="M990 1772H1428" marker-end="url(#relay)"/>
+<text class="say" x="1210" y="1763">The change of the manifest, to every launcher</text>
+<path class="line relay" d="M990 1816H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="1807">New revision</text>
+<path class="line " d="M330 1860H112" marker-end="url(#plain)"/>
+<text class="say" x="220" y="1851">New revision</text>
+<rect class="band" x="24" y="1918" width="1492" height="42" rx="6"/>
+<text class="bandt" x="770" y="1945">5. An app reads a file</text>
+<path class="line " d="M110 1994H328" marker-end="url(#plain)"/>
+<text class="say" x="220" y="1985">read or fetch</text>
+<path class="line relay" d="M330 2038H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="2029">changes: is my manifest up to date?</text>
+<path class="line relay" d="M990 2082H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="2073">What changed</text>
+<rect class="note" x="225" y="2106" width="210" height="34" rx="6"/>
+<text class="notet" x="330" y="2128">Contents here? Then done</text>
+<rect class="sub" x="24" y="2180" width="1492" height="34" rx="6"/>
+<text class="subt" x="770" y="2202">First: straight from another launcher that has the contents</text>
+<path class="line relay" d="M330 2248H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="2239">who has this?</text>
+<path class="line relay" d="M990 2292H1428" marker-end="url(#relay)"/>
+<text class="say" x="1210" y="2283">Who has this SHA-256?</text>
+<path class="line relay" d="M1430 2336H992" marker-end="url(#relay)"/>
+<text class="say" x="1210" y="2327">I do</text>
+<path class="line relay" d="M990 2380H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="2371">One that has it</text>
+<path class="line relay" d="M330 2424H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="2415">offer: how to reach me</text>
+<path class="line relay" d="M990 2468H1428" marker-end="url(#relay)"/>
+<text class="say" x="1210" y="2459">How to reach the first one</text>
+<path class="line relay" d="M1430 2512H992" marker-end="url(#relay)"/>
+<text class="say" x="1210" y="2503">How to reach me</text>
+<path class="line relay" d="M990 2556H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="2547">How to reach it</text>
+<path class="line peer" d="M1430 2600H332" marker-end="url(#peer)"/>
+<text class="say" x="880" y="2591">The file, encrypted, over WebRTC. Nothing of it goes through Cloudflare</text>
+<rect class="sub" x="24" y="2650" width="1492" height="34" rx="6"/>
+<text class="subt" x="770" y="2672">If that does not work: from the Google Drive of who saved it last, while they are connected</text>
+<path class="line relay" d="M330 2718H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="2709">read, in parts</text>
+<path class="line relay" d="M990 2762H1208" marker-end="url(#relay)"/>
+<text class="say" x="1100" y="2753">Read a part</text>
+<path class="line relay" d="M1210 2806H992" marker-end="url(#relay)"/>
+<text class="say" x="1100" y="2797">The part</text>
+<path class="line relay" d="M990 2850H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="2841">The part</text>
+<rect class="note" x="225" y="2874" width="210" height="34" rx="6"/>
+<text class="notet" x="330" y="2896">Check the SHA-256</text>
+<path class="line " d="M330 2942H112" marker-end="url(#plain)"/>
+<text class="say" x="220" y="2933">The file, its revision</text>
+<rect class="band" x="24" y="3000" width="1492" height="42" rx="6"/>
+<text class="bandt" x="770" y="3027">6. Tidy, a minute after a change and after connecting</text>
+<path class="line relay" d="M330 3076H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="3067">tidy</text>
+<path class="line relay" d="M990 3120H1208" marker-end="url(#relay)"/>
+<text class="say" x="1100" y="3111">Unneeded into the bin</text>
+<path class="line relay" d="M990 3164H1208" marker-end="url(#relay)"/>
+<text class="say" x="1100" y="3155">Backup of the manifest</text>
+<path class="line relay" d="M990 3208H332" marker-end="url(#relay)"/>
+<text class="say" x="660" y="3199">What is missing in Google Drive</text>
+<path class="line relay" d="M330 3252H988" marker-end="url(#relay)"/>
+<text class="say" x="660" y="3243">put again, if it is here</text>
+</svg>

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AnswerHead } from '../relay/answer-head.ts';
 import { FirstAnswer } from '../relay/first-answer.ts';
 import type { MessageAnswer } from '../relay/message-answer.ts';
+import type { ManifestEntry } from '../relay/manifest-entry.ts';
 import type { ReceivedMessage } from '../relay/received-message.ts';
 import { RelayFrames } from '../relay/relay-frames.ts';
 import type { SentMessage } from '../relay/sent-message.ts';
@@ -50,6 +51,8 @@ export class RelayConnection {
   #hour = { start: -Infinity, count: 0 };
   #sent = -Infinity;
   readonly #takers = new Set<MessageTaker>();
+  /** What to call after each new connection, and for each change of the manifest of Drive. */
+  #follower: { connected(): void; changed(change: { manifest: string; entry: ManifestEntry }): void } | undefined;
   /** How many messages are being answered here. */
   #answering = 0;
 
@@ -63,9 +66,10 @@ export class RelayConnection {
 
   /**
    * Sends a message of an app here, as the user who is signed in. Returns the first answer, or undefined if nobody is
-   * subscribed to the channel. Throws an error if no answer came.
+   * subscribed to the channel. Throws an error if no answer came within `limit` milliseconds. `quiet` if that is nothing
+   * for the log.
    */
-  async send(channel: string, senderApp: string, state: string | Uint8Array): Promise<MessageAnswer | undefined> {
+  async send(channel: string, senderApp: string, state: string | Uint8Array, { limit = this.#answerLimit, quiet = false } = {}): Promise<MessageAnswer | undefined> {
     const id = ++this.#count;
     const answer = new FirstAnswer();
     let late: NodeJS.Timeout | undefined;
@@ -76,12 +80,12 @@ export class RelayConnection {
       this.#sent = Date.now();
       const socket = await this.#open();
       this.#waiting.set(id, answer);
-      late = setTimeout(() => answer.fail(new Error('it took too long')), this.#answerLimit);
+      late = setTimeout(() => answer.fail(new Error('it took too long')), limit);
       const message: SentMessage = { id, channel, senderApp, text: typeof state === 'string' };
       this.#expect(socket, this.#frames.encode(message, body));
       return await answer.promise;
     } catch (error) {
-      this.#log.line(`a message of ${senderApp} got no answer: ${(error as Error).message}`);
+      if (!quiet) this.#log.line(`a message of ${senderApp} got no answer: ${(error as Error).message}`);
       throw error;
     } finally {
       clearTimeout(late);
@@ -93,6 +97,11 @@ export class RelayConnection {
   subscribe(taker: MessageTaker): void {
     this.#takers.add(taker);
     void this.#check();
+  }
+
+  /** Takes the copy of the manifest of Drive, which hears of every change from the relay. */
+  follow(follower: { connected(): void; changed(change: { manifest: string; entry: ManifestEntry }): void }): void {
+    this.#follower = follower;
   }
 
   get #subscriptions(): Subscription[] {
@@ -178,6 +187,7 @@ export class RelayConnection {
     setTimeout(() => reject(new Error('the relay does not answer')), this.#answerLimit);
     await promise;
     this.#log.line('connected to the relay');
+    this.#follower?.connected();
     return socket;
   }
 
@@ -191,6 +201,7 @@ export class RelayConnection {
   #receive(message: unknown): void {
     const { head, body } = this.#frames.decode(message)!;
     if (head.refused !== undefined) return this.#takers.forEach((taker) => taker.refuse(head.refused as string[]));
+    if (head.changed !== undefined) return this.#follower?.changed(head.changed as { manifest: string; entry: ManifestEntry });
     if (head.channel !== undefined) return void this.#answer(head as unknown as ReceivedMessage, body);
     this.#waiting.get(head.id as number)?.receive(head, body);
   }

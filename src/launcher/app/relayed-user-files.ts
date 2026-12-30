@@ -1,5 +1,6 @@
 import type { Context } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/context.ts';
 import type { StopContext } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/stop-context.ts';
+import type { UserFile } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/user-file.ts';
 import type { UserFiles } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/user-files.ts';
 import type { KnownContexts } from './known-contexts.ts';
 import type { MessageSender } from './message-sender.ts';
@@ -22,23 +23,34 @@ export class RelayedUserFiles implements UserFiles {
     this.#rules = rules;
   }
 
-  async read(context: Context | StopContext, name: string): Promise<string | undefined> {
+  async read(context: Context | StopContext, path: string): Promise<string | undefined> {
     this.#contexts.state(context);
-    return (await this.#sender.files(this.#files, 'read', this.#rules.name(name))).text;
+    return (await this.#sender.files(this.#files, { use: 'read', path: this.#rules.path(path) })).text;
   }
 
-  async write(context: Context | StopContext, name: string, text: string): Promise<void> {
+  async write(context: Context | StopContext, path: string, text: string): Promise<void> {
     this.#contexts.state(context);
-    await this.#sender.files(this.#files, 'write', this.#rules.name(name), this.#rules.text(text));
+    await this.#sender.files(this.#files, { use: 'write', path: this.#rules.path(path), text: this.#rules.text(text) });
   }
 
-  async list(context: Context | StopContext): Promise<readonly string[]> {
+  async fetch(context: Context | StopContext, path: string, target: string, maxBytes: number): Promise<boolean> {
     this.#contexts.state(context);
-    return [...(await this.#sender.files(this.#files, 'list')).names ?? []];
+    const { revision } = await this.#sender.files(this.#files, { use: 'fetch', path: this.#rules.path(path), target, maxBytes: this.#rules.bytes(maxBytes) });
+    return revision !== undefined;
   }
 
-  async remove(context: Context | StopContext, name: string): Promise<void> {
+  async save(context: Context | StopContext, path: string, source: string): Promise<void> {
     this.#contexts.state(context);
-    await this.#sender.files(this.#files, 'remove', this.#rules.name(name));
+    await this.#sender.files(this.#files, { use: 'save', path: this.#rules.path(path), source });
+  }
+
+  async list(context: Context | StopContext): Promise<readonly UserFile[]> {
+    this.#contexts.state(context);
+    return (await this.#sender.files(this.#files, { use: 'list' })).files!.map(({ path, size }) => ({ path, size }));
+  }
+
+  async remove(context: Context | StopContext, path: string): Promise<void> {
+    this.#contexts.state(context);
+    await this.#sender.files(this.#files, { use: 'remove', path: this.#rules.path(path) });
   }
 }

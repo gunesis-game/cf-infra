@@ -7,29 +7,32 @@ import { AppFolders } from './app-folders.ts';
 import { AppProcess } from './app-process.ts';
 import { AppPrograms } from './app-programs.ts';
 import { AppRunner } from './app-runner.ts';
-import { Browser } from './browser.ts';
 import { BrowserKeys } from './browser-keys.ts';
-import { DriveConsent } from './drive-consent.ts';
-import { FileCopier } from './file-copier.ts';
-import { FileOffers } from './file-offers.ts';
-import { FolderPaths } from './folder-paths.ts';
+import { Browser } from './browser.ts';
+import { AppFiles } from './drive/app-files.ts';
+import { ContentCache } from './drive/content-cache.ts';
+import { DriveCare } from './drive/drive-care.ts';
+import { DriveConsent } from './drive/drive-consent.ts';
+import { DriveRequests } from './drive/drive-requests.ts';
+import { DriveTransfer } from './drive/drive-transfer.ts';
+import { FolderPaths } from './drive/folder-paths.ts';
+import { ManifestCopy } from './drive/manifest-copy.ts';
+import { PeerFiles } from './drive/peer-files.ts';
+import { UserDrive } from './drive/user-drive.ts';
 import { HomeFolder } from './home-folder.ts';
 import { Installer } from './installer.ts';
-import { Launcher } from './launcher.ts';
 import { LauncherCommands } from './launcher-commands.ts';
+import { Launcher } from './launcher.ts';
 import { LocalServer } from './local-server.ts';
 import { LogFile } from './log-file.ts';
 import { PageFiles } from './page-files.ts';
 import { Question } from './question.ts';
 import { RelayConnection } from './relay-connection.ts';
-import { RemoteFiles } from './remote-files.ts';
 import type { Settings } from './settings.ts';
-import { SharedFiles } from './shared-files.ts';
 import { SignIn } from './sign-in.ts';
 import { StartPage } from './start-page.ts';
 import { Starter } from './starter.ts';
 import { Subscribers } from './subscribers.ts';
-import { UserFilesConnection } from './user-files-connection.ts';
 
 const file = process.argv[1];
 const options = process.argv.slice(2);
@@ -77,21 +80,35 @@ if (options.includes('--stop')) {
   const files = new PageFiles(page, signIn);
   // Only the WebSocket of Node.js takes headers. The sealed copy of Google Drive goes with the connection, for the relay.
   const socket = (token: string, user: string): WebSocket => {
-    const sealed = drive.copy(user);
+    const sealed = consent.copy(user);
     const headers = { authorization: `Bearer ${token}`, ...(sealed === undefined ? {} : { 'x-drive': sealed }) };
     return new WebSocket(`${page.replace(/^http/, 'ws')}/relay`, { headers } as unknown as string[]);
   };
   const relay = new RelayConnection(socket, signIn, log);
-  const drive = new DriveConsent(home, relay, signIn);
-  const server = new LocalServer(port, keys, signIn, drive, new StartPage(), gracePeriod, log);
-  const userFiles = new UserFilesConnection(relay);
-  const [offers, copier] = [new FileOffers(() => remote.offered()), new FileCopier()];
-  const remote = new RemoteFiles(relay, offers, stun, codeDir, log);
+  const consent = new DriveConsent(home, relay, signIn);
+  const server = new LocalServer(port, keys, signIn, consent, new StartPage(), gracePeriod, log);
+  const requests = new DriveRequests(relay);
+  const [cache, transfer] = [new ContentCache(home), new DriveTransfer(requests)];
+  const manifest = new ManifestCopy(home.in('manifest.db'), requests, (before, now) => void care.changed(before, now));
+  const care = new DriveCare(signIn, requests, manifest, cache, transfer, (user) => consent.copy(user) !== undefined, log);
+  // The project that was installed last has the library for WebRTC. This launcher can run from an older one.
+  const webRtc = (): string => home.in('projects', home.read('current')!);
+  const peers = new PeerFiles(requests, cache, webRtc, stun, codeDir, log);
+  const drive = new UserDrive(manifest, cache, peers, transfer, requests, log);
+  relay.subscribe(peers);
+  relay.follow({
+    connected: () => {
+      // So that others can ask this launcher for what it has.
+      manifest.current().catch((error: Error) => log.line(`the manifest is not up to date: ${error.message}`));
+      care.later();
+    },
+    changed: (change) => manifest.receive(change),
+  });
   const programs = new AppPrograms();
   const runner = new AppRunner((app, events, after) => {
     const appLog = new LogFile(home.in('logs', `${app.name}.log`));
-    const share = (): SharedFiles => new SharedFiles(app.folder, new FolderPaths(Object.values(app.folders)), home.in('incoming'), offers, copier, remote, appLog);
-    return new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), appLog, relay, userFiles, share, signIn, gracePeriod, app.wiring.childProcesses && programs.of(app), { ...events, started: () => subscribers.add(app) }, after);
+    const files = (): AppFiles => new AppFiles(app, new FolderPaths(Object.values(app.folders)), drive, cache, signIn, appLog);
+    return new AppProcess(app, codeDir, join(codeDir, 'launcher/run-app.mjs'), appLog, relay, requests, files, signIn, gracePeriod, app.wiring.childProcesses && programs.of(app), { ...events, started: () => subscribers.add(app) }, after);
   }, () => subscribers.update());
   const subscribers = new Subscribers(relay, runner, log);
   const launcher = new Launcher(

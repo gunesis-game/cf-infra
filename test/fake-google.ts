@@ -7,17 +7,18 @@ export class FakeGoogle {
   account: string | undefined;
   /** Whether the user says no. */
   refuse = false;
-  /** The Drive of the user. */
+  /** The Drive of the first account that connects it. */
   readonly files = new FakeDrive();
-  /** What Drive answers. */
-  drive: (request: Request) => Response | Promise<Response> = this.files.handle;
+  readonly #drives = new Map<string, FakeDrive>();
+  /** What every Drive answers instead. */
+  drive: ((request: Request) => Response | Promise<Response>) | undefined;
   /** The requests to the Drive API, without the token. */
   readonly requests: { method: string; url: string; type: string | null; body: string }[] = [];
   /** How often a token was renewed. */
   renewals = 0;
   readonly #codes = new Map<string, string>();
   readonly #refresh = new Map<string, string>();
-  readonly #access = new Set<string>();
+  readonly #access = new Map<string, string>();
   #count = 0;
 
   /** What Google does when the browser opens the address of the consent: it goes back with a code. */
@@ -28,6 +29,13 @@ export class FakeGoogle {
     const code = `g-code-${++this.#count}`;
     this.#codes.set(code, this.account ?? hint);
     return `${back}?${new URLSearchParams({ code, state })}`;
+  }
+
+  /** The Drive of an account. */
+  of(email: string): FakeDrive {
+    const drive = this.#drives.get(email) ?? (this.#drives.size === 0 ? this.files : new FakeDrive());
+    this.#drives.set(email, drive);
+    return drive;
   }
 
   /** Takes the permission back, as the user can in their account. */
@@ -45,9 +53,10 @@ export class FakeGoogle {
     const request = new Request(url, init);
     if (url === 'https://oauth2.googleapis.com/token') return this.#token(new URLSearchParams(await request.text()));
     if (!url.startsWith('https://www.googleapis.com/')) throw new Error(`the relay may not call ${url}`);
-    if (!this.#access.has(request.headers.get('authorization')?.replace('Bearer ', '') ?? '')) return Response.json({ error: 'invalid' }, { status: 401 });
+    const email = this.#access.get(request.headers.get('authorization')?.replace('Bearer ', '') ?? '');
+    if (email === undefined) return Response.json({ error: 'invalid' }, { status: 401 });
     this.requests.push({ method: request.method, url, type: request.headers.get('content-type'), body: await request.clone().text() });
-    return this.drive(request);
+    return (this.drive ?? this.of(email).handle)(request);
   };
 
   #token(form: URLSearchParams): Response {
@@ -64,7 +73,8 @@ export class FakeGoogle {
     }
     if (email === undefined) return Response.json({ error: 'invalid_grant' }, { status: 400 });
     const token = `g-access-${++this.#count}`;
-    this.#access.add(token);
+    this.#access.set(token, email);
+    this.of(email);
     if (form.get('grant_type') === 'refresh_token') return Response.json({ access_token: token, expires_in: 3599 });
     const refresh = `g-refresh-${++this.#count}`;
     this.#refresh.set(refresh, email);

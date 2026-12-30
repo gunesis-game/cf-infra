@@ -15,6 +15,8 @@ import type { RelayConnector } from './relay-connector.ts';
 export class ChannelEntrance {
   /** What the addresses of channels start with. */
   readonly path = '/channels/';
+  /** The relay answers this one itself, for the files of the users (docs/drive.md). */
+  readonly #own = 'drive';
   readonly #relay: RelayConnector;
   readonly #frames = new RelayFrames();
   readonly #sizeLimit = 1024 * 1024;
@@ -28,6 +30,7 @@ export class ChannelEntrance {
 
   async send(request: Request, identity: Identity): Promise<Response> {
     const channel = this.#channel(new URL(request.url).pathname);
+    if (channel === this.#own) throw new Refusal(403, 'only the launcher sends to this channel');
     const text = this.#textTypes.test(request.headers.get('content-type') ?? '');
     const answer = await this.#ask({ id: 1, channel, text }, await this.#body(request), identity);
     if (answer === undefined) throw new Refusal(503, 'nobody is subscribed to this channel');

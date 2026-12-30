@@ -53,7 +53,7 @@ Step 7 runs only with the input `publish` of the workflow. [Cost admission](cost
 
 ## Publishing
 
-There are two Workers. `cf-infra-relay` has the [relay](data-relay.md#the-relay) and no address (`src/relay-platform.ts`). It is uploaded first, and only when its code or the secrets of [Google Drive](drive-channel.md) changed, because that ends every connection. Those secrets are bindings of the type `secret_text`, which Cloudflare never shows again; the Worker only keeps a hash of everything that was uploaded. `cf-infra` has static files and one address, `apps.gunesis.net`. The files are uploaded through the Cloudflare API, which only asks for those that it does not have yet.
+There are two Workers. `cf-infra-relay` has the [relay](relay.md#how-it-works) and no address (`src/relay-platform.ts`). It is uploaded first, and only when its code or the secrets of [Google Drive](drive.md#google-drive) changed, because that ends every connection. Those secrets are bindings of the type `secret_text`, which Cloudflare never shows again; the Worker only keeps a hash of everything that was uploaded. `cf-infra` has static files and one address, `apps.gunesis.net`. The files are uploaded through the Cloudflare API, which only asks for those that it does not have yet.
 
 1. **Check Access.** Both applications and the policy must be exactly as the **Setup Cloudflare** workflow (`scripts/setup-cloudflare.ts`) makes them. Delivery never creates or changes anything of Access. An application covers a host name, not a Worker, because Access on a Worker refuses WebSockets.
 2. **Check the addresses.** Access covers only `apps.gunesis.net`, so the Worker may have no other. The run stops if it has one, or if that address belongs to another Worker.
@@ -65,7 +65,7 @@ It never deletes anything, and never takes over a Worker or an address that it d
 
 ### The Worker
 
-Cloudflare serves the static files itself and starts the Worker (`src/worker/`) only for other paths. It answers `/identity`: who is signed in, as `{ user, email }`. It also connects launchers to the relay, at `/relay`, and passes on what programs [send to a channel over HTTP](channel-entrance.md), at `/channels/<name>`.
+Cloudflare serves the static files itself and starts the Worker (`src/worker/`) only for other paths. It answers `/identity`: who is signed in, as `{ user, email }`. It also connects launchers to the relay, at `/relay`, and passes on what programs [send to a channel over HTTP](relay.md#sending-over-http), at `/channels/<name>`.
 
 - It checks the token that Access adds to each request: its signature, the organisation, the application that the path belongs to, and the time. Cloudflare gives a Worker with static files no `ctx.access`, so it has to do this itself.
 - `user` is the Access user ID. A service token has no user and email, so it gets `401`.
@@ -73,16 +73,16 @@ Cloudflare serves the static files itself and starts the Worker (`src/worker/`) 
 
 ## What an app gets
 
-The launcher implements the interfaces on the computer of the user, see [Running an app](data-relay.md#running-an-app).
+The launcher implements the interfaces on the computer of the user, see [Running an app](launcher.md#running-an-app).
 
 | Contract | Implementation |
 | --- | --- |
-| `Bootstrap`, `GroupChannel`, `HubChannel` | Created on the first request or message, in a process of its own. Its constructor gets what it takes: `Mount`, and the objects below for its own interfaces. An app on a [channel](data-relay.md#messages-and-channels) also gets the messages there, from when [a user opened it](data-relay.md#when-an-app-is-subscribed). |
-| `StateProducer` | Sends what the app gives it to its channel, through the [relay](data-relay.md#the-relay), and returns the answer |
+| `Bootstrap`, `GroupChannel`, `HubChannel` | Created on the first request or message, in a process of its own. Its constructor gets what it takes: `Mount`, and the objects below for its own interfaces. An app on a [channel](relay.md#messages-and-channels) also gets the messages there, from when [a user opened it](relay.md#when-an-app-is-subscribed). |
+| `StateProducer` | Sends what the app gives it to its channel, through the [relay](relay.md#how-it-works), and returns the answer |
 | `StateConsumer` | Returns what was sent with a message, as text or bytes |
-| `Folder` | The path of a [folder](data-relay.md#the-folders-of-an-app) on the user's computer that only this app can use |
-| `FileShare` | Copies [files](file-share.md) between the folders of two apps, on the same computer or straight between two computers |
-| `ChildProcesses` | The permission to start the [programs that the author named](data-relay.md#the-programs-of-an-app), which the launcher watches. Only on Windows |
+| `Folder` | The path of a [folder](launcher.md#the-folders-of-an-app) on the user's computer that only this app can use |
+| `UserFiles`, `SharedUserFiles` | Keeps the [files](drive.md) of a user, and those that belong to everyone on a channel, and brings them to every launcher that may have them |
+| `ChildProcesses` | The permission to start the [programs that the author named](launcher.md#the-programs-of-an-app), which the launcher watches. Only on Windows |
 | `Mount` | `http://<app>.localhost:4100` followed by the declared path exactly as it is. The host that the author wrote is never used. Locked: every attempt to change it throws an error. |
 | `Context` | `request`, `identity`, `senderApp` and `logger`, made for each request and message. `senderApp` is also undefined for a message that came over HTTP |
 | `Identity` | What the Worker says about the user who signed in to the launcher, or for a message, about the one where it was sent, or who signed in to the program that sent it |
@@ -104,27 +104,27 @@ Limits read from the Cloudflare docs on 2026-12-13. Nothing here needs a paid fe
 | Variables | 5 KB each | at most 2,500 bytes, enough to remember about 100 apps |
 | Logs | 0.5 GB per day | only when the keys of Access cannot be read |
 
-- The [relay](data-relay.md#cost-and-quotas) has its own limits and estimate.
+- The [relay](relay.md#cost-and-quotas) has its own limits and estimate.
 - The estimate is not a limit: someone who is signed in could ask `/identity` without end. The owner accepted that for this page only.
 - If the account returns to the free plan, remove `limits` from the upload metadata.
 - The daily runs make no Cloudflare calls at all. Publishing an unchanged page makes only read calls.
 
 ## Is the contract enough?
 
-Assessed for version 0.9.2.
+Assessed for version 0.14.1.
 
 **For an HTTP app with sign-in and logs: yes.** The launcher implements every interface that it uses.
 
 **For unattended CI/CD: yes.** A published app names its contract version, the contract package checks it, and the way the root creates and uses an app is specified. The contract checks nothing in an app's dependencies, so an app can comply and still not run.
 
-**For apps that exchange messages, or keep something: yes.** Messages go over [channels](data-relay.md#messages-and-channels), and an app that asks for a folder gets one. What is sent and kept, and keeping that consistent, is up to the authors.
+**For apps that exchange messages, or keep something: yes.** [Files](drive.md) of any size can follow the user or be shared. Messages go over [channels](relay.md#messages-and-channels), and an app that asks for a folder gets one. What is sent and kept, and keeping that consistent, is up to the authors.
 
-[Running an app subscribes it](data-relay.md#when-an-app-is-subscribed), and delivery publishes all of them alike. The contract leaves to cf-infra when that is.
+[Running an app subscribes it](relay.md#when-an-app-is-subscribed), and delivery publishes all of them alike. The contract leaves to cf-infra when that is.
 
-**For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, configuration and secrets, or files too large to keep in memory ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the launcher here.
+**For apps that need more: no.** There is nothing for scheduled work, work after the response, service callers, or configuration and secrets ([cf-infra-app#7](https://github.com/gunesis-game/cf-infra-app/issues/7)). Each needs an interface in cf-infra-app first, then an implementation in the launcher here.
 
 What this repository has to decide when such an interface exists:
 
 - **Work after the response:** the launcher may stop the process of an app, so it has to know what is still running.
 - **Service callers:** whether Access accepts service tokens. Today the Worker answers them with `401`.
-- **Scheduled work, configuration and secrets, large files:** where they run or are kept, within the limits of [AGENTS.md](../AGENTS.md).
+- **Scheduled work, configuration and secrets:** where they run or are kept, within the limits of [AGENTS.md](../AGENTS.md).

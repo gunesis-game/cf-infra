@@ -15,8 +15,8 @@ export interface AppWiring {
   readonly folders: readonly string[];
   /** The names of the interfaces with files of the user that the app asks for. */
   readonly userFiles: readonly string[];
-  /** The names of the interfaces with which the app offers and fetches files. */
-  readonly fileShares: readonly string[];
+  /** The names of the interfaces with files that belong to everyone on `channel`, which is there if there are any. */
+  readonly sharedUserFiles: readonly string[];
   /** The name of the interface with which the app asks to start other programs, and what its author named. Not there if it does not ask. */
   readonly childProcesses?: { readonly name: string; readonly programs: readonly NamedProgram[] };
 }

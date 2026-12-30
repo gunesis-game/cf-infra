@@ -21,9 +21,9 @@ With `publish`, **Deliver** uploads what differs:
 
 - the Worker `cf-infra`, with static files: the page, the bootstrap scripts, and the [registry](docs/delivery.md#the-registry) with the launcher and the apps;
 - that Worker at `apps.gunesis.net`, and nowhere else;
-- the Worker `cf-infra-relay`, with the [relay](docs/data-relay.md#the-relay) and without an address, and the secrets of [Google Drive](docs/drive-channel.md).
+- the Worker `cf-infra-relay`, with the [relay](docs/relay.md#how-it-works) and without an address, and the secrets of [Google Drive](docs/drive.md#google-drive). Its storage has the manifest of [Drive](docs/drive.md).
 
-It never changes anything of Access, and never deletes a Worker. If one package fails or does not comply, the others are still handled, users keep the version that they have, and the run ends as failed. Details: [docs/delivery.md](docs/delivery.md). How apps run: [docs/data-relay.md](docs/data-relay.md).
+It never changes anything of Access, and never deletes a Worker. If one package fails or does not comply, the others are still handled, users keep the version that they have, and the run ends as failed. Details: [docs/delivery.md](docs/delivery.md). How apps run: [docs/launcher.md](docs/launcher.md). How they send messages: [docs/relay.md](docs/relay.md). How they keep files: [docs/drive.md](docs/drive.md).
 
 ## Setup
 
@@ -42,13 +42,13 @@ Needed before anything can be delivered, in this order:
    | Workers Scripts: Edit | account | delivery only, not the setup |
 
 2. **Who may sign in.** The repository secret `ACCESS_USER_EMAILS`: the email addresses, separated by commas, at most 25. Never put them anywhere else, because this repository and its logs are public.
-3. **Which programs on the internet may have users sign in**, if any, to [send to a channel](docs/channel-entrance.md). The repository secret `ACCESS_RETURN_ADDRESSES`: the exact `https` addresses where each program wants users back after the sign-in, separated by commas. Its documentation says which. Programs on the user's own computer need none.
-4. **Google Drive**, for the [channel `drive`](docs/drive-channel.md#secrets-and-setup). A Google OAuth client of the type web application, whose only return address is `http://127.0.0.1:4100/drive-connected`, with the Drive API turned on, and the people of `ACCESS_USER_EMAILS` as test users. The repository secrets `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, and `DRIVE_SEAL_KEY` (32 random bytes in base64). **Deliver** gives them only to `cf-infra-relay`, as secrets.
+3. **Which programs on the internet may have users sign in**, if any, to [send to a channel](docs/relay.md#sending-over-http). The repository secret `ACCESS_RETURN_ADDRESSES`: the exact `https` addresses where each program wants users back after the sign-in, separated by commas. Its documentation says which. Programs on the user's own computer need none.
+4. **Google Drive**, for the [channel `drive`](docs/drive.md#secrets-and-setup). A Google OAuth client of the type web application, whose only return address is `http://127.0.0.1:4100/drive-connected`, with the Drive API turned on, and the people of `ACCESS_USER_EMAILS` as test users. The repository secrets `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, and `DRIVE_SEAL_KEY` (32 random bytes in base64). **Deliver** gives them only to `cf-infra-relay`, as secrets.
 5. **Run Setup Cloudflare.** It stops with an error if something is missing, or if the account has something in the way that it did not create. Otherwise it:
    - turns on WebSockets and HTTPS for the domain, and refuses connections older than TLS 1.2;
    - creates the Google-only policy `cf-infra-apps`;
    - protects `apps.gunesis.net` with Access, with Managed OAuth so that the launcher can sign in;
-   - protects `apps.gunesis.net/channels/*` in the same way, for [programs that send to a channel](docs/channel-entrance.md);
+   - protects `apps.gunesis.net/channels/*` in the same way, for [programs that send to a channel](docs/relay.md#sending-over-http);
    - reads everything back to check it.
 
 To add or remove people or programs, change the secret and run the workflow again.

@@ -6,15 +6,14 @@ import type { AnswerTarget } from './answer-target.ts';
 import type { AppAnswer } from './app-answer.ts';
 import type { FromApp } from './app/from-app.ts';
 import type { ToApp } from './app/to-app.ts';
-import { UserFileRules } from './app/user-file-rules.ts';
+import type { AppFiles } from './drive/app-files.ts';
+import type { DriveRequests } from './drive/drive-requests.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LogFile } from './log-file.ts';
 import type { ProcessEvents } from './process-events.ts';
 import { ProgramWatch } from './program-watch.ts';
 import type { RelayConnection } from './relay-connection.ts';
-import type { SharedFiles } from './shared-files.ts';
 import type { SignIn } from './sign-in.ts';
-import type { UserFilesConnection } from './user-files-connection.ts';
 import type { FromWatch } from './watch/from-watch.ts';
 import type { ProgramPlace } from './watch/program-place.ts';
 
@@ -29,11 +28,10 @@ export class AppProcess {
   readonly #main: string;
   readonly #log: LogFile;
   readonly #relay: RelayConnection;
-  readonly #files: UserFilesConnection;
-  readonly #share: () => SharedFiles;
+  readonly #requests: DriveRequests;
+  readonly #createFiles: () => AppFiles;
   readonly #signIn: SignIn;
   readonly #gracePeriod: number;
-  readonly #rules = new UserFileRules();
   /** The programs that its author named, or nothing if the app does not ask to start any. */
   readonly #programs: readonly ProgramPlace[] | undefined;
   readonly #events: ProcessEvents;
@@ -45,8 +43,8 @@ export class AppProcess {
   /** Resolves when the latest process has ended, and everything that it started. */
   #closed: Promise<void> | undefined;
   #busy = false;
-  /** Of the running process. Its offers end with it. */
-  #shared: SharedFiles | undefined;
+  /** Of the running process. */
+  #files: AppFiles | undefined;
   #retiring: Promise<void> | undefined;
   /** What to call when the last request is done, and when `beforeStop` has settled, while the app stops. */
   #idle: (() => void) | undefined;
@@ -54,18 +52,18 @@ export class AppProcess {
   #count = 0;
 
   /**
-   * Takes the folder with the launcher's own modules, the one in it that starts an app, what makes the shared files of
-   * each process, the milliseconds that the app has for `beforeStop`, the programs that it may start, and what to call.
+   * Takes the folder with the launcher's own modules, the one in it that starts an app, what makes the files of each
+   * process, the milliseconds that the app has for `beforeStop`, the programs that it may start, and what to call.
    * The process does not start before `after`. Requests wait for it.
    */
-  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, files: UserFilesConnection, share: () => SharedFiles, signIn: SignIn, gracePeriod: number, programs: readonly ProgramPlace[] | undefined, events: ProcessEvents, after: Promise<void>) {
+  constructor(app: InstalledApp, codeDir: string, main: string, log: LogFile, relay: RelayConnection, requests: DriveRequests, createFiles: () => AppFiles, signIn: SignIn, gracePeriod: number, programs: readonly ProgramPlace[] | undefined, events: ProcessEvents, after: Promise<void>) {
     this.app = app;
     this.#codeDir = codeDir;
     this.#main = main;
     this.#log = log;
     this.#relay = relay;
-    this.#files = files;
-    this.#share = share;
+    this.#requests = requests;
+    this.#createFiles = createFiles;
     this.#signIn = signIn;
     this.#gracePeriod = gracePeriod;
     this.#programs = programs;
@@ -149,7 +147,7 @@ export class AppProcess {
         windowsHide: true,
       } as Parameters<typeof fork>[2]);
       this.#running = child;
-      const shared = this.#shared = this.#share();
+      const files = this.#files = this.#createFiles();
       const closed = Promise.withResolvers<void>();
       this.#closed = closed.promise;
       const watch = this.#programs === undefined || child.pid === undefined ? undefined : this.#watch(child, child.pid, this.#programs);
@@ -180,7 +178,7 @@ export class AppProcess {
       // After the last output and the last message.
       child.on('close', async (code) => {
         clearTimeout(late);
-        shared.stop();
+        files.stop();
         if (this.#running === child) this.#process = this.#running = undefined;
         this.#log.line(`${name} stopped (${code ?? 'by force'})`);
         reject(new Error(`${name} does not start`));
@@ -230,7 +228,6 @@ export class AppProcess {
   #receive(message: FromApp): void {
     if (message.type === 'produce') return this.#produce(message);
     if (message.type === 'files') return this.#useFiles(message);
-    if (message.type === 'share') return this.#shareFile(message);
     if (message.type === 'stopped') return this.#stopped?.();
     const answer = 'id' in message ? this.#answers.get(message.id) : undefined;
     // The browser can have gone already.
@@ -256,28 +253,20 @@ export class AppProcess {
   #produce({ id, channel, state }: FromApp & { type: 'produce' }): void {
     if (!this.app.wiring.producers.some((producer) => producer.channel === channel)) throw new Error('a message for a channel that it did not declare');
     if (typeof state !== 'string' && !(state instanceof Uint8Array)) throw new Error('a message that is not text or bytes');
-    // The launcher's own, for the files of the user. An app gets them through the contract.
-    if (channel === this.#files.channel) return this.#tell({ type: 'produced', id, error: `only the launcher sends to the channel "${channel}"` });
+    // The launcher's own, for files. An app gets them through the contract.
+    if (channel === this.#requests.channel) return this.#tell({ type: 'produced', id, error: `only the launcher sends to the channel "${channel}"` });
     this.#relay.send(channel, this.app.package, state).then(
       (answer) => this.#tell({ type: 'produced', id, answer }),
       (error: Error) => this.#tell({ type: 'produced', id, error: error.message }),
     );
   }
 
-  /** Only the interfaces that its author declared, and only what the contract allows, which the app's process checked already. */
-  #useFiles({ id, files, use, name, text }: FromApp & { type: 'files' }): void {
-    if (!this.app.wiring.userFiles.includes(files)) throw new Error('files of an interface that it did not declare');
-    if (!['read', 'write', 'list', 'remove'].includes(use)) throw new Error('not a use of files');
-    if (use !== 'list') this.#rules.name(name);
-    if (use === 'write') this.#rules.text(text);
-    void this.#files.use(this.app.package, files, use, name, text).then((outcome) => this.#tell({ type: 'filed', id, ...outcome }));
-  }
-
-  /** Only an interface that its author declared. What the app asks for is checked where it is done. */
-  #shareFile({ type, id, share, ...use }: FromApp & { type: 'share' }): void {
-    if (!this.app.wiring.fileShares.includes(share)) throw new Error('a file share that it did not declare');
-    if (!['offer', 'withdraw', 'fetch'].includes(use.use)) throw new Error('not a use of a file share');
-    void this.#shared!.use(use).then((outcome) => this.#tell({ type: 'shared', id, ...outcome }));
+  /** Only the interfaces that its author declared. What the app asks for is checked where it is done. */
+  #useFiles({ type, id, files, ...use }: FromApp & { type: 'files' }): void {
+    const { userFiles, sharedUserFiles } = this.app.wiring;
+    if (![...userFiles, ...sharedUserFiles].includes(files)) throw new Error('files of an interface that it did not declare');
+    if (!['read', 'write', 'fetch', 'save', 'list', 'remove'].includes(use.use)) throw new Error('not a use of files');
+    void this.#files!.use(files, use).then((outcome) => this.#tell({ type: 'filed', id, ...outcome }));
   }
 
   #break({ response, done }: AppAnswer): void {

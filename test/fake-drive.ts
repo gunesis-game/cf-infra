@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /** A file or folder, as Drive keeps it. */
 interface FakeFile {
   id: string;
@@ -24,13 +26,25 @@ export class FakeDrive {
   lag = 0;
   /** How long every answer takes, in milliseconds, as over the internet. */
   latency = 0;
-  readonly #uploads = new Map<string, { id?: string; metadata?: Record<string, unknown>; size: number; parts: Uint8Array[] }>();
+  readonly #uploads = new Map<string, { metadata: Record<string, unknown>; size: number; parts: Uint8Array[] }>();
   #count = 0;
 
-  /** The text of the file of this name that counts, as the relay finds it. */
+  /** The text of the file of this name that is not in the bin. */
   text(name: string): string | undefined {
     const file = this.#find((one) => one.name === name && !one.trashed)[0];
     return file && new TextDecoder().decode(this.revisions.get(file.revision));
+  }
+
+  /** Whether contents with this text are there, and not in the bin. */
+  has(text: string): boolean {
+    return this.text(createHash('sha256').update(text).digest('hex')) === text;
+  }
+
+  /** The user changes a file in Drive itself. */
+  overwrite(name: string, text: string): void {
+    const file = this.#find((one) => one.name === name)[0];
+    file.revision = `rev-${++this.#count}`;
+    this.revisions.set(file.revision, Buffer.from(text));
   }
 
   /** Makes everything older by this many milliseconds, as if that time had passed. */
@@ -51,12 +65,11 @@ export class FakeDrive {
     if (request.method === 'GET' && path === '/drive/v3/files') return this.#list(url.searchParams);
     if (request.method === 'POST' && path === '/drive/v3/files') return this.#folder(await request.json() as Record<string, unknown>);
     if (path === '/upload/drive/v3/files' && url.searchParams.has('upload_id')) return this.#put(request, url.searchParams.get('upload_id')!);
-    if (request.method === 'POST' && path === '/upload/drive/v3/files') return this.#start(request, undefined, await request.json() as Record<string, unknown>);
+    if (request.method === 'POST' && path === '/upload/drive/v3/files') return this.#start(request, await request.json() as Record<string, unknown>);
     const upload = /^\/upload\/drive\/v3\/files\/([^/]+)$/.exec(path);
-    if (request.method === 'PATCH' && upload) return this.#start(request, upload[1]);
-    const revision = /^\/drive\/v3\/files\/([^/]+)\/revisions\/([^/]+)$/.exec(path);
-    if (request.method === 'GET' && revision && url.searchParams.get('alt') === 'media') return this.#download(request, revision[1], revision[2]);
+    if (request.method === 'PATCH' && upload && url.searchParams.get('uploadType') === 'media') return this.#replace(upload[1], new Uint8Array(await request.arrayBuffer()));
     const file = /^\/drive\/v3\/files\/([^/]+)$/.exec(path);
+    if (request.method === 'GET' && file && url.searchParams.get('alt') === 'media') return this.#download(request, file[1]);
     if (request.method === 'PATCH' && file) return this.#change(file[1], url.searchParams, await request.json() as Record<string, unknown>);
     return Response.json({ error: { code: 400, message: `not faked: ${request.method} ${path}` } }, { status: 400 });
   };
@@ -73,24 +86,36 @@ export class FakeDrive {
     if (query.get('orderBy') === 'createdTime') found.sort((a, b) => a.created - b.created);
     const size = Number(query.get('pageSize') ?? 100);
     const start = Number(query.get('pageToken') ?? 0);
-    const page = found.slice(start, start + size).map(({ id, appProperties, revision, created }) => ({ id, appProperties, createdTime: new Date(created).toISOString(), headRevisionId: revision, size: String(this.revisions.get(revision)?.length ?? 0) }));
+    const page = found.slice(start, start + size).map(({ id, appProperties, revision, created }) => ({ id, appProperties, createdTime: new Date(created).toISOString(), ...this.#sums(revision) }));
     return Response.json(start + size < found.length ? { files: page, nextPageToken: String(start + size) } : { files: page });
   }
 
   #folder(metadata: Record<string, unknown>): Response {
     const id = `folder-${++this.#count}`;
-    this.files.set(id, { id, name: String(metadata.name), mimeType: String(metadata.mimeType), parents: [], appProperties: metadata.appProperties as Record<string, string>, trashed: false, revision: '', modified: this.#count, created: Date.now() });
+    this.files.set(id, { id, name: String(metadata.name), mimeType: String(metadata.mimeType), parents: metadata.parents as string[] ?? [], appProperties: metadata.appProperties as Record<string, string>, trashed: false, revision: '', modified: this.#count, created: Date.now() });
     return Response.json({ id });
   }
 
-  #start(request: Request, id: string | undefined, metadata?: Record<string, unknown>): Response {
-    if (id !== undefined && !this.files.has(id)) return Response.json({ error: { code: 404 } }, { status: 404 });
+  #start(request: Request, metadata: Record<string, unknown>): Response {
     const upload = `upload-${++this.#count}`;
-    this.#uploads.set(upload, { id, metadata, size: Number(request.headers.get('x-upload-content-length')), parts: [] });
+    this.#uploads.set(upload, { metadata, size: Number(request.headers.get('x-upload-content-length')), parts: [] });
     return new Response(null, { headers: { location: `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=${upload}` } });
   }
 
-  /** The file only changes when the last part has come. */
+  #replace(id: string, content: Uint8Array): Response {
+    const file = this.files.get(id);
+    if (file === undefined) return Response.json({ error: { code: 404 } }, { status: 404 });
+    file.revision = `rev-${++this.#count}`;
+    this.revisions.set(file.revision, content);
+    return Response.json({ id });
+  }
+
+  #sums(revision: string): { size?: string; sha256Checksum?: string } {
+    const content = this.revisions.get(revision);
+    return content === undefined ? {} : { size: String(content.length), sha256Checksum: createHash('sha256').update(content).digest('hex') };
+  }
+
+  /** The file is only there when the last part has come. */
   async #put(request: Request, id: string): Promise<Response> {
     const upload = this.#uploads.get(id);
     if (upload === undefined) return Response.json({ error: { code: 404 } }, { status: 404 });
@@ -102,18 +127,15 @@ export class FakeDrive {
     this.#uploads.delete(id);
     const revision = `rev-${++this.#count}`;
     this.revisions.set(revision, content);
-    if (upload.id !== undefined) {
-      Object.assign(this.files.get(upload.id)!, { revision, modified: this.#count });
-      return Response.json({ id: upload.id });
-    }
     const { name, mimeType, parents, appProperties } = upload.metadata as { name: string; mimeType: string; parents: string[]; appProperties: Record<string, string> };
     const file = `file-${++this.#count}`;
     this.files.set(file, { id: file, name, mimeType, parents, appProperties, trashed: false, revision, modified: this.#count, created: Date.now() });
-    return Response.json({ id: file });
+    return Response.json({ id: file, ...this.#sums(revision) });
   }
 
-  #download(request: Request, id: string, revision: string): Response {
-    const content = this.files.get(id)?.trashed === false ? this.revisions.get(revision) : undefined;
+  /** Also from the bin. */
+  #download(request: Request, id: string): Response {
+    const content = this.revisions.get(this.files.get(id)?.revision ?? '');
     if (content === undefined) return Response.json({ error: { code: 404 } }, { status: 404 });
     const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('range') ?? '') ?? [];
     return new Response(content.slice(Number(from), Number(to) + 1), { status: 206 });

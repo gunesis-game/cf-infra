@@ -56,6 +56,8 @@ test('the body of a request becomes a message, and the answer its response', asy
     assert.equal(got.at(-1).text, text, type);
   }
   assert.equal((await send('/channels/notes')).status, 418);
+  // Programs do not get at the files of the users.
+  assert.equal((await send('/channels/drive', { body: '{"changes":{"after":0}}' })).status, 403);
   assert.equal(got.at(-1).body, '');
 });
 

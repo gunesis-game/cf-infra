@@ -4,6 +4,8 @@ import { DriveChannel } from './drive-channel.ts';
 import { DriveFiles } from './drive-files.ts';
 import { DriveSeal } from './drive-seal.ts';
 import type { DriveSecrets } from './drive-secrets.ts';
+import { DriveTokens } from './drive-tokens.ts';
+import { Manifest } from './manifest.ts';
 import { Relay } from './relay.ts';
 import type { RelaySocket } from './relay-socket.ts';
 import type { RelayState } from './relay-state.ts';
@@ -25,7 +27,7 @@ export class RelayObject extends Relay {
     super(state, () => {
       const { 0: webSocket, 1: socket } = new WebSocketPair();
       return { socket, response: new Response(null, { status: 101, webSocket } as ResponseInit) };
-    }, new DailyCount(state, messagesPerDay), new DriveChannel(secrets, fetcher, new DriveFiles(fetcher, seal), seal));
+    }, new DailyCount(state, messagesPerDay), new DriveChannel(new DriveTokens(secrets, fetcher, seal), new DriveFiles(), seal, new Manifest(state)));
   }
 }
 

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Identity } from '@gunesis-game/pnpm-plugin-cf-infra/src/contract/identity.ts';
 import type { BrowserKeys } from './browser-keys.ts';
-import type { DriveConsent } from './drive-consent.ts';
+import type { DriveConsent } from './drive/drive-consent.ts';
 import type { InstalledApp } from './installed-app.ts';
 import type { LauncherActions } from './launcher-actions.ts';
 import type { LogFile } from './log-file.ts';

@@ -27,17 +27,17 @@ export class App implements Bootstrap {
 
   async handle(context: Context): Promise<Response> {
     const url = new URL(context.request.url);
-    const name = url.searchParams.get('name') ?? 'note.md';
+    const path = url.searchParams.get('path') ?? 'note.md';
     try {
-      if (url.searchParams.has('drive')) return await this.#drive.produce(context, '{"list":{"app":"@a/other","files":"Notes"}}\\n') ?? new Response('nobody');
+      if (url.searchParams.has('drive')) return await this.#drive.produce(context, '{"changes":{"after":0}}\\n') ?? new Response('nobody');
       if (url.searchParams.has('list')) return Response.json(await this.#journal.list(context));
-      if (url.searchParams.has('remove')) return new Response(String(await this.#journal.remove(context, name)));
+      if (url.searchParams.has('remove')) return new Response(String(await this.#journal.remove(context, path)));
       if (context.request.method === 'POST') {
         const size = url.searchParams.get('size');
-        await this.#journal.write(context, name, size === null ? await context.request.text() : 'x'.repeat(Number(size)));
+        await this.#journal.write(context, path, size === null ? await context.request.text() : 'x'.repeat(Number(size)));
         return new Response('written');
       }
-      const text = await this.#journal.read(context, name);
+      const text = await this.#journal.read(context, path);
       return new Response(text?.length === 10_000_000 ? 'ten million' : text ?? 'none');
     } catch (error) {
       return new Response(\`\${(error as { reason?: string }).reason ?? 'no reason'}: \${(error as Error).message}\`, { status: 500 });
@@ -65,15 +65,15 @@ test('connects Google Drive right after the sign-in, and an app keeps files of t
   assert.deepEqual(await send(''), [200, 'none']);
   assert.deepEqual(await send('', { method: 'POST', body: 'tea' }), [200, 'written']);
   assert.deepEqual(await send(''), [200, 'tea']);
-  assert.equal(google.files.text('note.md'), 'tea');
-  assert.deepEqual(await send('?list'), [200, '["note.md"]']);
+  assert.ok(google.files.has('tea'));
+  assert.deepEqual(await send('?list'), [200, '[{"path":"note.md","size":3}]']);
   // In parts, as large as the contract allows, and not larger.
-  assert.deepEqual(await send('?name=big.txt&size=10000000', { method: 'POST' }), [200, 'written']);
-  assert.deepEqual(await send('?name=big.txt'), [200, 'ten million']);
-  assert.deepEqual(await send('?name=big.txt&size=10000001', { method: 'POST' }), [500, 'no reason: a file has at most 10 000 000 bytes as UTF-8']);
-  assert.deepEqual(await send('?name=Big', { method: 'POST' }), [500, 'no reason: "Big" is not a name of a file: at most 32 lowercase letters, digits and single hyphens, with at most one extension']);
-  assert.deepEqual(await send('?remove&name=big.txt'), [200, 'undefined']);
-  assert.deepEqual(await send('?list'), [200, '["note.md"]']);
+  assert.deepEqual(await send('?path=big/x.txt&size=10000000', { method: 'POST' }), [200, 'written']);
+  assert.deepEqual(await send('?path=big/x.txt'), [200, 'ten million']);
+  assert.deepEqual(await send('?path=big/x.txt&size=10000001', { method: 'POST' }), [500, 'no reason: a text has at most 10 000 000 bytes as UTF-8']);
+  assert.deepEqual(await send('?path=Big', { method: 'POST' }), [500, 'no reason: "Big" is not a path of a file: parts joined by "/", each with at most 32 lowercase letters, digits and single hyphens, with at most one extension']);
+  assert.deepEqual(await send('?remove&path=big/x.txt'), [200, 'undefined']);
+  assert.deepEqual(await send('?list'), [200, '[{"path":"note.md","size":3}]']);
   // The app cannot use Google Drive in another way, nor reach the files of other apps.
   const [status, text] = await send('?drive');
   assert.equal(status, 500);
@@ -84,6 +84,7 @@ test('connects Google Drive right after the sign-in, and an app keeps files of t
   google.expire();
   // The launcher waits a second before it connects again.
   await wait(1100);
+  rmSync(join(computer.home, 'contents'), { recursive: true });
   assert.deepEqual(await send(''), [200, 'tea']);
   assert.equal(google.renewals, 1);
 });
@@ -98,7 +99,7 @@ test('the apps work when the user says no to Drive, and Drive can be connected l
   assert.ok(!existsSync(join(computer.home, 'drive.json')));
   await computer.enter();
   const refused = await computer.browser.send(computer.url('/notes/'), { method: 'POST', body: 'tea', ...own });
-  assert.deepEqual([refused.status, refused.text], [500, 'not-allowed: the files of the user are not available: not-allowed']);
+  assert.deepEqual([refused.status, refused.text], [500, 'not-allowed: the files are not available: not-allowed']);
 
   // A link from another website cannot finish it.
   assert.equal((await computer.browser.open(computer.local('/drive-connected?code=g-code-1&state=made-up'))).status, 502);
@@ -108,8 +109,8 @@ test('the apps work when the user says no to Drive, and Drive can be connected l
   assert.equal((await computer.browser.send(computer.url('/notes/'), { method: 'POST', body: 'tea', ...own })).status, 200);
   // When the Drive is full, the app is told so, and can still read.
   google.files.space = 5;
-  const full = await computer.browser.send(computer.url('/notes/?name=more'), { method: 'POST', body: 'more tea', ...own });
-  assert.deepEqual([full.status, full.text], [500, 'full: the files of the user are not available: full']);
+  const full = await computer.browser.send(computer.url('/notes/?path=more'), { method: 'POST', body: 'more tea', ...own });
+  assert.deepEqual([full.status, full.text], [500, 'full: the files are not available: full']);
   assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'tea');
 });
 
@@ -135,7 +136,7 @@ test('a launch takes the user to Google again when what they agreed to has ended
   assert.match(await computer.open(), /Google Drive is connected/);
   google.drive = () => new Response(null, { status: 500 });
   assert.match(await computer.open(), /Google Drive is connected/);
-  google.drive = google.files.handle;
+  google.drive = undefined;
   assert.equal(consents, 1);
 
   await computer.stop();

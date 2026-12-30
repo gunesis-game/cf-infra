@@ -2,6 +2,7 @@ import type { Channel } from './channel.ts';
 import { closeCodes } from './close-codes.ts';
 import type { DailyCount } from './daily-count.ts';
 import type { DriveChannel } from './drive-channel.ts';
+import type { DriveConnection } from './drive-connection.ts';
 import { RelayFrames } from './relay-frames.ts';
 import type { RelayMember } from './relay-member.ts';
 import type { RelaySocket } from './relay-socket.ts';
@@ -12,8 +13,9 @@ import type { Subscription } from './subscription.ts';
 /**
  * Passes messages and answers between computers. All connections are alike. A message goes to every computer where an
  * app is subscribed to its channel, and an answer to the connection that sent the message.
- * Keeps nothing but the connections themselves and the count of the day, because Cloudflare removes the relay from
- * memory while nobody sends. The channel `drive` is the one exception: the relay answers it itself.
+ * Keeps nothing of them but the connections themselves and the count of the day, because Cloudflare removes the relay
+ * from memory while nobody sends. The channel `drive` is the one exception: the relay answers it itself, and keeps the
+ * manifest of its files.
  */
 export class Relay {
   readonly #state: RelayState;
@@ -83,7 +85,7 @@ export class Relay {
     this.#remember(socket, { ...member, count: member.count + 1 });
     if (head.subscriptions !== undefined) return this.#subscribe(socket, head);
     if (!Number.isSafeInteger(head.id)) return this.#refuse(socket);
-    if (head.channel === this.#drive.name) return this.#toDrive(socket, member, head.id as number, body);
+    if (head.channel === this.#drive.name) return this.#toDrive(socket, head.id as number, body);
     // The relay's own values come last, so that a message cannot replace them.
     const passed = this.#frames.encode({ ...head, from: member.id, identity: member.identity }, body);
     const subscribers = this.#subscribed().filter((other) => this.#member(other).subscribed!.channels.some(({ name }) => name === head.channel));
@@ -111,12 +113,27 @@ export class Relay {
     return new Response(null, { status: 429 });
   }
 
-  /** Answers like a subscriber would. Nobody else gets the message. */
-  async #toDrive(socket: RelaySocket, { identity, drive }: RelayMember, id: number, state: Uint8Array): Promise<void> {
-    const { answer: { status, headers, body }, access } = await this.#drive.answer(identity, drive, state);
+  /** Answers like a subscriber would, or lets another launcher answer that has a file. */
+  async #toDrive(socket: RelaySocket, id: number, state: Uint8Array): Promise<void> {
+    const others = (): DriveConnection[] => this.#find(({ follows }) => follows === true).filter((other) => other !== socket).map((other) => this.#driveConnection(other));
+    const answer = await this.#drive.answer(this.#driveConnection(socket), others, id, state);
+    if (answer !== undefined) this.#send(socket, this.#frames.encode({ id, answer: { status: answer.status, headers: answer.headers } }, answer.body));
+  }
+
+  #driveConnection(socket: RelaySocket): DriveConnection {
+    const { id, identity, drive } = this.#member(socket);
     // The connection can have ended while Google answered.
-    if (access !== undefined && socket.readyState === 1) this.#remember(socket, { ...this.#member(socket), drive: access ?? undefined });
-    this.#send(socket, this.#frames.encode({ id, answer: { status, headers } }, body));
+    const remember = (change: Partial<RelayMember>): void => {
+      if (socket.readyState === 1) this.#remember(socket, { ...this.#member(socket), ...change });
+    };
+    return {
+      id,
+      identity,
+      access: drive,
+      keep: (access) => remember({ drive: access }),
+      follow: () => remember({ follows: true }),
+      send: (head, body) => this.#send(socket, this.#frames.encode(head, body)),
+    };
   }
 
   #refuse(socket: RelaySocket): void {

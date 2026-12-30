@@ -66,21 +66,21 @@ test('an app finishes its work in beforeStop before a planned stop, within the g
   const slow = send('?slow');
   await replace('two', false);
   assert.equal(await send(), 'two');
-  assert.equal(google.files.text('bye.md'), 'one ann@example.test 3000');
+  assert.ok(google.files.has('one ann@example.test 3000'));
   // The request that was running could finish, but the context of the stop was refused once beforeStop had settled.
   assert.equal(await slow, 'the stop that this context belongs to is over: beforeStop() settled, or the grace period ended');
-  assert.equal(google.files.text('late.md'), undefined);
+  assert.equal(google.files.has('late'), false);
 
   // An app without beforeStop is replaced as before.
   await replace('three', true);
   assert.equal(await send(), 'three');
-  assert.equal(google.files.text('bye.md'), 'one ann@example.test 3000');
+  assert.ok(google.files.has('one ann@example.test 3000'));
 
   // One that does not finish is stopped when the grace period is over, and the new version waits for that.
   assert.equal(await send('?hang'), 'three');
   await replace('four', false);
   assert.equal(await send(), 'four');
-  assert.equal(google.files.text('bye.md'), 'three ann@example.test 3000');
+  assert.ok(google.files.has('three ann@example.test 3000'));
   assert.match(readFileSync(join(computer.home, 'logs/demo.log'), 'utf8'), /demo is stopped, because it did not finish within the grace period of 3000 ms/);
 });
 
@@ -92,5 +92,5 @@ test('an app gets beforeStop when the launcher stops', async (t) => {
   await computer.enter();
   assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'one');
   await computer.stop();
-  assert.equal(google.files.text('bye.md'), 'one ann@example.test 3000');
+  assert.ok(google.files.has('one ann@example.test 3000'));
 });
