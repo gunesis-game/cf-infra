@@ -16,7 +16,7 @@ Nothing of the contract is repeated here, neither its interfaces nor its checks 
 
 ## Steps
 
-1. **Scan** (`src/registry.ts`): list the npm packages of the organisation that owns this repository, and take the `latest` version of each.
+1. **Scan** (`src/registry.ts`): list the npm packages of the organisation that owns this repository, and take the `latest` version of each. GitHub sometimes answers without `latest`, or with one that is no longer there: 6 of 450 answers on 2026-12-31, also for packages that were hours old. So a package is read up to five times, two seconds apart, before that counts as a failure.
 2. **Skip what is unchanged** (`src/delivery.ts`): the Worker has a variable with a hash of every release and of this repository's sources, and with the version of each app on the page. If nothing changed, only Access and the addresses are verified.
 3. **Install** (`src/app-installer.ts`): in a temporary folder, with the registry and supply-chain settings of the contract package, without package scripts and without the Cloudflare token.
 4. **Check** (`src/contract-checker.ts`): run the contract package's own `check`, which reads the published package without changing or running it. A package without the `cfInfra` field in its `package.json` is not an app, and is ignored. `check` refuses apps made for a newer contract than the one pinned here, and for an older one that a later change broke. For an app that complies, its `wiring` then says which class to create, and what its constructor takes.

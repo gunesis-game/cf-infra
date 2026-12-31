@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import type { Release } from './release.ts';
 
 /** Reads the organisation's npm packages from GitHub Packages. */
@@ -5,12 +6,16 @@ export class Registry {
   readonly #owner: string;
   readonly #token: string;
   readonly #fetch: typeof fetch;
+  /** In milliseconds, before a package is read again. */
+  readonly #pause: number;
   readonly #pageSize = 100;
+  readonly #attempts = 5;
 
-  constructor(owner: string, token: string, fetcher: typeof fetch) {
+  constructor(owner: string, token: string, fetcher: typeof fetch, pause = 2000) {
     this.#owner = owner.toLowerCase();
     this.#token = token;
     this.#fetch = fetcher;
+    this.#pause = pause;
   }
 
   /** The names, with scope, of every npm package in the organisation that the token can read. */
@@ -25,13 +30,19 @@ export class Registry {
     }
   }
 
-  /** The version that the registry calls "latest", or the given one. */
+  /**
+   * The version that the registry calls "latest", or the given one. GitHub sometimes answers without "latest", or with
+   * one that is no longer there, and correctly a moment later. So this reads again before it gives up.
+   */
   async release(name: string, wanted?: string): Promise<Release> {
-    const document = await this.document(name);
-    const version = wanted ?? document['dist-tags']?.latest;
-    const integrity = document.versions?.[version]?.dist?.integrity;
-    if (typeof version !== 'string' || typeof integrity !== 'string') throw new Error(`the registry has no version ${wanted ?? '"latest"'} of ${name}`);
-    return { name, version, integrity };
+    for (let attempt = 1; ; attempt++) {
+      const document = await this.document(name);
+      const version = wanted ?? document['dist-tags']?.latest;
+      const integrity = document.versions?.[version]?.dist?.integrity;
+      if (typeof version === 'string' && typeof integrity === 'string') return { name, version, integrity };
+      if (attempt === this.#attempts) throw new Error(`the registry has no version ${wanted ?? '"latest"'} of ${name}`);
+      await wait(this.#pause);
+    }
   }
 
   /** What the registry says about every version of a package. */
