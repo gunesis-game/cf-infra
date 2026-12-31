@@ -59,7 +59,7 @@ Ann keeps the script, and runs it again whenever she wants to start the apps. An
 - **An existing Node.js or pnpm** on the computer is neither used nor changed. Everything that ours downloads is in our folder.
 - **Windows does not run scripts by default**, also not with **Run with PowerShell** in the File Explorer. `-ExecutionPolicy Bypass` allows this one script and changes no setting. A company can forbid it with a group policy.
 - **Smart App Control**, if it is on, stops a downloaded `.ps1` file that is opened from the File Explorer, until the user removes the mark that Windows puts on downloads.
-- **Removing everything:** the same script with `-Remove` on Windows or `--remove` on Linux.
+- **Removing everything:** the same script with `-Remove` on Windows or `--remove` on Linux. The folders of the apps stay. On Windows, `rd` of `cmd` removes the folders, because Windows PowerShell 5.1 cannot remove paths of more than 259 characters, which packages can have. It leaves what a junction leads to. If a program still uses something after about ten seconds, the script says what is left, and can be run again.
 
 ### The Node.js version
 
@@ -207,6 +207,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 - Move to contract 0.13.0, and let apps [start the programs that they name](#the-programs-of-an-app) ([cf-infra#6](https://github.com/gunesis-game/cf-infra/issues/6)). Done on 2026-12-29, and online since the same day. Not tried yet with a real app that starts programs.
 - End programs from the Microsoft Store that an app did not name too ([cf-infra#7](https://github.com/gunesis-game/cf-infra/issues/7)). Done on 2026-12-30, and online since the same day.
 - Move to contract 0.14.1, with [Drive](drive.md) as one thing for private and shared files of any kind ([cf-infra#8](https://github.com/gunesis-game/cf-infra/issues/8)). Done on 2026-12-30, and online since the same day, without R2. [Not tried yet](drive.md#tried) with the real relay and Google.
+- Remove everything on Windows also when a package has paths of more than 259 characters ([cf-infra#9](https://github.com/gunesis-game/cf-infra/issues/9)). Done on 2026-12-31, and not online yet.
 
 ## Sources
 

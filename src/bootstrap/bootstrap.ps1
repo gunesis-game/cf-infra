@@ -29,6 +29,13 @@ function Get-Removable {
   elseif (Test-Path -LiteralPath $base) { Get-Item -Force -LiteralPath $base }
 }
 
+# Folders with cmd, because Windows PowerShell cannot remove paths of more than 259 characters. What a junction leads to stays.
+# Says nothing if something is still there, so look afterwards.
+function Remove-Rest($Item) {
+  if ($Item.PSIsContainer) { & $env:ComSpec /d /c "rd /s /q `"\\?\$($Item.FullName)`" 2>nul" }
+  else { Remove-Item -Force -LiteralPath $Item.FullName -ErrorAction SilentlyContinue }
+}
+
 function Start-Launcher([string[]]$Options) {
   $modules = Join-Path (Join-Path $projects ([IO.File]::ReadAllText($current)).Trim()) 'node_modules'
   & (Join-Path $modules '.bin\node.exe') --disable-warning=ExperimentalWarning (Join-Path $modules '@gunesis-game\cf-infra-launcher\launcher\start.mjs') @Options
@@ -76,10 +83,14 @@ try {
     if (Test-Path -LiteralPath $current) {
       Start-Launcher '--stop'
       if ($LASTEXITCODE -ne 0) { throw 'The apps were not stopped, so nothing was removed.' }
+      # First, because running this again after it stopped halfway cannot start the launcher.
+      Remove-Item -Force -LiteralPath $current
     }
     for ($try = 1; $rest = @(Get-Removable); $try++) {
+      if ($try -gt 10) { throw "Windows could not remove $($rest.FullName -join ', '). Close what still uses it, and run this again." }
       # Windows keeps a program until it has really stopped.
-      try { $rest | Remove-Item -Recurse -Force } catch { if ($try -ge 10) { throw }; Start-Sleep -Seconds 1 }
+      if ($try -gt 1) { Start-Sleep -Seconds 1 }
+      foreach ($item in $rest) { Remove-Rest $item }
     }
     if (Test-Path -LiteralPath $folders) { Write-Host "Everything is removed, except the folders of the apps, in $folders" }
     else { Write-Host 'Everything is removed.' }

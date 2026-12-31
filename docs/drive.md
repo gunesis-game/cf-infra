@@ -341,7 +341,7 @@ Nobody can subscribe to `drive`: the relay refuses that, as it refuses a second 
 
 ## What the contract says
 
-cf-infra-app has it since 0.14.0 ([cf-infra-app#29](https://github.com/gunesis-game/cf-infra-app/issues/29)), and its README and interfaces are what counts. It says nothing of WebRTC, R2, Google or Cloudflare. What is to do here is in [issue 8](https://github.com/gunesis-game/cf-infra/issues/8). `UserFiles` takes any file, `SharedUserFiles` is new, and `FileShare` is gone.
+cf-infra-app has it since 0.14.0 ([cf-infra-app#29](https://github.com/gunesis-game/cf-infra-app/issues/29)), and its README and interfaces are what counts. It says nothing of WebRTC, R2, Google or Cloudflare. `UserFiles` takes any file, `SharedUserFiles` is new, and `FileShare` is gone.
 
 `check` of 0.14 refuses every app that was made for an earlier version. So an app is only delivered again after its author has published it with the new contract.
 
