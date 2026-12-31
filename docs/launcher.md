@@ -207,7 +207,7 @@ Tried on 2026-12-13 with Node 24 on Windows, and removed again: an app in a proc
 - Move to contract 0.13.0, and let apps [start the programs that they name](#the-programs-of-an-app) ([cf-infra#6](https://github.com/gunesis-game/cf-infra/issues/6)). Done on 2026-12-29, and online since the same day. Not tried yet with a real app that starts programs.
 - End programs from the Microsoft Store that an app did not name too ([cf-infra#7](https://github.com/gunesis-game/cf-infra/issues/7)). Done on 2026-12-30, and online since the same day.
 - Move to contract 0.14.1, with [Drive](drive.md) as one thing for private and shared files of any kind ([cf-infra#8](https://github.com/gunesis-game/cf-infra/issues/8)). Done on 2026-12-30, and online since the same day, without R2. [Not tried yet](drive.md#tried) with the real relay and Google.
-- Remove everything on Windows also when a package has paths of more than 259 characters ([cf-infra#9](https://github.com/gunesis-game/cf-infra/issues/9)). Done on 2026-12-31, and not online yet.
+- Remove everything on Windows also when a package has paths of more than 259 characters ([cf-infra#9](https://github.com/gunesis-game/cf-infra/issues/9)). Done on 2026-12-31, and online since the same day.
 
 ## Sources
 
