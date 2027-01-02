@@ -1,9 +1,10 @@
 /** Entry point of the launcher. It only creates the classes and connects them. */
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { AppFolders } from './app-folders.ts';
+import { AppPackages } from './app-packages.ts';
 import { AppProcess } from './app-process.ts';
 import { AppPrograms } from './app-programs.ts';
 import { AppRunner } from './app-runner.ts';
@@ -91,9 +92,8 @@ if (options.includes('--stop')) {
   const [cache, transfer] = [new ContentCache(home), new DriveTransfer(requests)];
   const manifest = new ManifestCopy(home.in('manifest.db'), requests, (before, now) => void care.changed(before, now));
   const care = new DriveCare(signIn, requests, manifest, cache, transfer, (user) => consent.copy(user) !== undefined, log);
-  // The project that was installed last has the library for WebRTC. This launcher can run from an older one.
-  const webRtc = (): string => home.in('projects', home.read('current')!);
-  const peers = new PeerFiles(requests, cache, webRtc, stun, codeDir, log);
+  const installer = new Installer(home, signIn, page, log);
+  const peers = new PeerFiles(requests, cache, installer.folder, stun, codeDir, log);
   const drive = new UserDrive(manifest, cache, peers, transfer, requests, log);
   relay.subscribe(peers);
   relay.follow({
@@ -114,17 +114,18 @@ if (options.includes('--stop')) {
   const launcher = new Launcher(
     signIn,
     files,
-    new Installer(home, signIn, page, log),
+    installer,
+    new AppPackages(),
     new AppFolders(home),
     runner,
     subscribers,
-    async (folder) => {
+    async () => {
       // The apps can still use the relay while they stop.
       await runner.stop();
       relay.close();
       end();
-      const node = join(folder, 'node_modules/.bin', process.platform === 'win32' ? 'node.exe' : 'node');
-      const start = join(folder, 'node_modules', itself.name, 'launcher/start.mjs');
+      const node = join(installer.folder, 'node_modules/.bin', process.platform === 'win32' ? 'node.exe' : 'node');
+      const start = join(installer.folder, 'node_modules', itself.name, 'launcher/start.mjs');
       spawn(existsSync(node) ? node : process.execPath, ['--disable-sigusr1', '--disable-warning=ExperimentalWarning', start, '--background', '--restarted'], {
         detached: true,
         // Other users of the computer can see the options of a program, but not its environment.
@@ -143,7 +144,7 @@ if (options.includes('--stop')) {
     },
     log,
     itself,
-    relative(home.in('projects'), codeDir).split(sep)[0],
+    codeDir,
   );
 
   const command = (name: string): string => {
@@ -161,7 +162,7 @@ if (options.includes('--stop')) {
     await server.listen(launcher);
     await commands.receive(command);
     // Copies that were not done when an earlier launcher ended suddenly.
-    home.keepOnly('incoming', []);
+    home.empty('incoming');
     launcher.update();
     setInterval(() => launcher.update(), 24 * 60 * 60 * 1000);
     if (before === undefined) {

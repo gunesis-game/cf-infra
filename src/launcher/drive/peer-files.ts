@@ -18,7 +18,7 @@ export class PeerFiles implements MessageTaker {
   readonly list = [];
   readonly #requests: DriveRequests;
   readonly #cache: ContentCache;
-  readonly #project: () => string;
+  readonly #project: string;
   readonly #stun: string;
   readonly #codeDir: string;
   readonly #log: LogFile;
@@ -35,10 +35,10 @@ export class PeerFiles implements MessageTaker {
   #fetching = 0;
 
   /**
-   * Takes what returns the folder of the project that has the WebRTC library now, the address of a STUN server or nothing, and the
-   * folder with the launcher's own modules.
+   * Takes the folder of the project that has the WebRTC library, the address of a STUN server or nothing, and the folder with
+   * the launcher's own modules.
    */
-  constructor(requests: DriveRequests, cache: ContentCache, project: () => string, stun: string, codeDir: string, log: LogFile) {
+  constructor(requests: DriveRequests, cache: ContentCache, project: string, stun: string, codeDir: string, log: LogFile) {
     this.#requests = requests;
     this.#cache = cache;
     this.#project = project;
@@ -72,7 +72,7 @@ export class PeerFiles implements MessageTaker {
   }
 
   async #copy(file: { address: string }, place: string, path: string, size: number): Promise<boolean> {
-    const process = this.#start({ type: 'start', project: this.#project(), stun: this.#stun, path, size, address: file.address });
+    const process = this.#start({ type: 'start', project: this.#project, stun: this.#stun, path, size, address: file.address });
     try {
       const answer = await this.#requests.others({ offer: { ...file, place, sdp: await process.description } }, this.#patience.offer);
       if (typeof answer?.sdp !== 'string') throw new Error('the other launcher did not answer');
@@ -101,7 +101,7 @@ export class PeerFiles implements MessageTaker {
   /** Returns what the other side needs to connect. The copy then goes on by itself. */
   #send(path: string, address: string, remote: string): Promise<string> {
     this.#sending++;
-    const process = this.#start({ type: 'start', project: this.#project(), stun: this.#stun, path, address, remote });
+    const process = this.#start({ type: 'start', project: this.#project, stun: this.#stun, path, address, remote });
     process.done
       .catch((error: Error) => this.#log.line(`a file was not sent to another launcher: ${error.message}`))
       .finally(() => this.#sending--);

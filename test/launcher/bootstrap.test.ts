@@ -43,7 +43,13 @@ test(`${name} installs, starts and removes everything`, { timeout: 600_000, skip
   assert.doesNotMatch(second.text, /Downloading/);
   assert.equal((await computer.browser.open(computer.address(second.text))).status, 200);
 
-  assert.equal((await run()).failed, false);
+  // What an update that was cut off can leave behind.
+  await computer.stop();
+  rmSync(join(computer.project, 'node_modules', computer.launcher.name), { recursive: true });
+  const repaired = await run();
+  assert.equal(repaired.failed, false, repaired.text);
+  assert.match(await computer.settled((await computer.browser.open(computer.address(repaired.text))).text), /open\?app=demo/);
+
   const wrong = await run(windows ? '-Unknown' : '--unknown');
   assert.equal(wrong.failed, true, wrong.text);
 

@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { check, wiring } from '@gunesis-game/pnpm-plugin-cf-infra/pnpmfile.mjs';
@@ -46,12 +47,29 @@ export class Computer {
   /** What the bootstrap script does, with the pnpm and the Node.js that run this test. */
   async install(): Promise<void> {
     this.installPnpm();
-    const first = join(this.home, 'projects/first');
-    mkdirSync(first, { recursive: true });
-    writeFileSync(join(first, 'package.json'), this.projects().first());
-    writeFileSync(join(first, 'launcher.tgz'), this.launcher.content);
-    await new Pnpm().run(first, 'install', '--prod');
-    writeFileSync(join(this.home, 'current'), 'first');
+    mkdirSync(this.project, { recursive: true });
+    writeFileSync(join(this.project, 'package.json'), this.projects().first());
+    writeFileSync(join(this.project, 'launcher.tgz'), this.launcher.content);
+    // With the same settings as later, because pnpm makes everything again for another store.
+    await promisify(execFile)(process.env.npm_execpath!, ['install', '--prod', '--ignore-scripts'], { cwd: this.project, env: this.environment() });
+  }
+
+  get project(): string {
+    return join(this.home, 'project');
+  }
+
+  /** Every version of our own packages that is installed, also the ones that are only there because they ran. */
+  installed(): string[] {
+    return readdirSync(join(this.project, 'node_modules/.pnpm')).filter((name) => name.startsWith('@gunesis-game+')).map((name) => name.slice('@gunesis-game+'.length)).sort();
+  }
+
+  /** Waits until these are the only ones, because the launcher removes the others in the background. */
+  async cleaned(...names: string[]): Promise<void> {
+    const wanted = JSON.stringify(names.sort());
+    for (let count = 0; JSON.stringify(this.installed()) !== wanted; count++) {
+      if (count > 150) throw new Error(`installed: ${this.installed().join(', ')}, and not ${wanted}`);
+      await wait(100);
+    }
   }
 
   installPnpm(): void {
@@ -136,8 +154,7 @@ export class Computer {
   /** The same, with what the user types. Without anything, nobody can be asked. */
   async answer(typed: string, ...options: string[]): Promise<{ text: string; failed: boolean }> {
     return new Promise((resolve) => {
-      const project = join(this.home, 'projects', readFileSync(join(this.home, 'current'), 'utf8'));
-      const start = join(project, 'node_modules', this.launcher.name, 'launcher/start.mjs');
+      const start = join(this.project, 'node_modules', this.launcher.name, 'launcher/start.mjs');
       const child = execFile(process.execPath, ['--disable-warning=ExperimentalWarning', start, ...options], { env: this.environment() }, (error, stdout, stderr) => resolve({ text: stdout + stderr, failed: error !== null }));
       child.stdin!.on('error', () => {});
       child.stdin!.end(typed);
@@ -146,7 +163,7 @@ export class Computer {
 
   /** Resolves once the launcher has ended, which first stops its apps as planned. */
   async stop(): Promise<void> {
-    if (existsSync(join(this.home, 'current'))) await this.run('--stop');
+    if (existsSync(join(this.project, 'node_modules', this.launcher.name))) await this.run('--stop');
     // The launcher has the port until it ends.
     for (let count = 0; count < 100 && await this.#listening(); count++) await wait(100);
     await wait(500);

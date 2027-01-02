@@ -112,7 +112,17 @@ Our workflow publishes a registry and a project, and pnpm installs that:
 
 `wiring` comes from the function of that name in the contract package: what the constructor takes, the [channel](relay.md#messages-and-channels) that the app is on, if any, the channels that it sends to, the interface that gives it what was sent, and its folders.
 
-3. The launcher requests the list when it starts, and once a day while it runs. It saves the files of the project in a folder of its own, `projects/<hash>`, and runs `pnpm install --frozen-lockfile` there (`src/launcher/installer.ts`). Then the apps run from that folder. If pnpm fails, what ran before goes on. Old projects are removed at the next start.
+3. The launcher requests the list when it starts, and once a day while it runs. It saves the files of the project in the folder `project`, and runs `pnpm install --frozen-lockfile` there (`src/launcher/installer.ts`). Then the apps run from that folder. If pnpm fails, what ran before goes on.
+
+**There is one project, with one `node_modules`, and pnpm decides which versions are in it.** The launcher keeps no copies of it.
+
+- **An update does not change what runs.** pnpm adds a folder for each new version, next to the one of the earlier version, and then changes the links. A program that runs, also Node.js itself, goes on with its own files.
+- **Only the apps that an update changes start again**, each by itself: when its package is new, when something that it depends on is new, also indirectly, or when delivery lists it differently. `src/launcher/app-packages.ts` finds what an app depends on through the links of pnpm. A restart of the launcher starts all of them again.
+- **Earlier versions are removed by `pnpm prune` and `pnpm store prune`**, after an update or a start, but only once nothing uses them: not while an app still works, and not while the launcher itself is an earlier version. Then it happens after a later update or the next start. Until then they take space.
+- **pnpm must not do that by itself.** It would after a week, also with a version that runs, so the launcher turns that off with `modulesCacheMaxAge`.
+- If the computer stops halfway through an update and the launcher is not complete, the bootstrap script installs it again.
+- **What a file manager shows is too much.** pnpm links the files of `node_modules` to its own folder, and most programs count both. Measured on 2027-01-02, when there still was a project for every update: eight of them and pnpm's folder showed 12.8 GB, and used 1.65 GB.
+- **The global virtual store of pnpm is not used.** With it, `node_modules` only has links to one folder for all projects, but there is only one project. Its paths are longer: with the packages of that day, 4,663 files would have a path of more than 259 characters, which many Windows programs cannot open, against 110 before.
 
 - Users never contact GitHub Packages. It needs a GitHub token even for public packages, and would give users packages that nobody checked.
 - pnpm gets the token of the launcher for our registry in an environment variable. It is never in a file, and no scripts of packages run.

@@ -266,8 +266,8 @@ test('replaces the app that is subscribed, and never runs two', async (t) => {
   await until(async () => (await send(computer, 'version')).text === 'nobody');
   // What is in the folders of an app stays when the app is gone.
   assert.deepEqual(readdirSync(join(computer.home, 'folders')).sort(), ['another', 'notebook']);
-  // Every update of the list starts the apps from another folder.
-  assert.equal(starts(computer), 'one two two ');
+  // An update that does not change an app does not start it again.
+  assert.equal(starts(computer), 'one two ');
   // A new version of an app can be on another channel.
   const moved = await computer.app(undefined, 'another', board('another'));
   await computer.publish([apps[0], moved]);

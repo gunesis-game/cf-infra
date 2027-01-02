@@ -13,8 +13,9 @@ $ProgressPreference = 'SilentlyContinue'
 
 $base = Join-Path $env:LOCALAPPDATA 'cf-infra'
 $folders = Join-Path $base 'folders'
-$projects = Join-Path $base 'projects'
-$current = Join-Path $base 'current'
+$project = Join-Path $base 'project'
+$node = Join-Path $project 'node_modules\.bin\node.exe'
+$start = Join-Path $project 'node_modules\@gunesis-game\cf-infra-launcher\launcher\start.mjs'
 $pnpm = Join-Path $base 'pnpm\pnpm.exe'
 
 # For the launcher, and for pnpm, which then keeps everything in our folder.
@@ -36,10 +37,9 @@ function Remove-Rest($Item) {
   else { Remove-Item -Force -LiteralPath $Item.FullName -ErrorAction SilentlyContinue }
 }
 
-function Start-Launcher([string[]]$Options) {
-  $modules = Join-Path (Join-Path $projects ([IO.File]::ReadAllText($current)).Trim()) 'node_modules'
-  & (Join-Path $modules '.bin\node.exe') --disable-warning=ExperimentalWarning (Join-Path $modules '@gunesis-game\cf-infra-launcher\launcher\start.mjs') @Options
-}
+function Test-Launcher { (Test-Path -LiteralPath $node) -and (Test-Path -LiteralPath $start) }
+
+function Start-Launcher([string[]]$Options) { & $node --disable-warning=ExperimentalWarning $start @Options }
 
 function Install-Pnpm {
   $processor = $env:PROCESSOR_ARCHITECTURE
@@ -66,25 +66,25 @@ function Install-Pnpm {
   }
 }
 
-# The launcher and its Node.js. The launcher installs the next projects itself, with the apps.
+# The launcher and its Node.js. The launcher then updates the project itself, with the apps.
 function Install-FirstProject {
-  $first = Join-Path $projects 'first'
-  New-Item -ItemType Directory -Force -Path $first | Out-Null
-  [IO.File]::WriteAllText((Join-Path $first 'package.json'), '@@PROJECT@@')
-  [IO.File]::WriteAllBytes((Join-Path $first 'launcher.tgz'), [Convert]::FromBase64String('@@LAUNCHER@@'))
-  Push-Location -LiteralPath $first
+  # What is left if the computer stopped during an update.
+  if (Test-Path -LiteralPath $project) { Remove-Rest (Get-Item -Force -LiteralPath $project) }
+  New-Item -ItemType Directory -Force -Path $project | Out-Null
+  [IO.File]::WriteAllText((Join-Path $project 'package.json'), '@@PROJECT@@')
+  [IO.File]::WriteAllBytes((Join-Path $project 'launcher.tgz'), [Convert]::FromBase64String('@@LAUNCHER@@'))
+  Push-Location -LiteralPath $project
   try { & $pnpm install --prod --ignore-scripts } finally { Pop-Location }
   if ($LASTEXITCODE -ne 0) { throw 'The launcher could not be installed.' }
-  [IO.File]::WriteAllText($current, 'first')
 }
 
 try {
   if ($Remove) {
-    if (Test-Path -LiteralPath $current) {
+    if (Test-Launcher) {
       Start-Launcher '--stop'
       if ($LASTEXITCODE -ne 0) { throw 'The apps were not stopped, so nothing was removed.' }
       # First, because running this again after it stopped halfway cannot start the launcher.
-      Remove-Item -Force -LiteralPath $current
+      Remove-Rest (Get-Item -Force -LiteralPath $project)
     }
     for ($try = 1; $rest = @(Get-Removable); $try++) {
       if ($try -gt 10) { throw "Windows could not remove $($rest.FullName -join ', '). Close what still uses it, and run this again." }
@@ -97,7 +97,7 @@ try {
     exit 0
   }
   if (-not (Test-Path -LiteralPath $pnpm)) { Install-Pnpm }
-  if (-not (Test-Path -LiteralPath $current)) { Install-FirstProject }
+  if (-not (Test-Launcher)) { Install-FirstProject }
   Start-Launcher
   exit $LASTEXITCODE
 } catch {

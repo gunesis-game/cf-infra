@@ -9,6 +9,9 @@ umask 077
 
 folder="${XDG_DATA_HOME:-$HOME/.local/share}/cf-infra"
 pnpm="$folder/pnpm/pnpm"
+project="$folder/project"
+node="$project/node_modules/.bin/node"
+start="$project/node_modules/@gunesis-game/cf-infra-launcher/launcher/start.mjs"
 
 # For the launcher, and for pnpm, which then keeps everything in our folder.
 export CF_INFRA_HOME="$folder"
@@ -21,10 +24,9 @@ fail() {
   exit 1
 }
 
-start_launcher() {
-  modules="$folder/projects/$(cat "$folder/current")/node_modules"
-  "$modules/.bin/node" --disable-warning=ExperimentalWarning "$modules/@gunesis-game/cf-infra-launcher/launcher/start.mjs" "$@"
-}
+has_launcher() { [ -e "$node" ] && [ -e "$start" ]; }
+
+start_launcher() { "$node" --disable-warning=ExperimentalWarning "$start" "$@"; }
 
 install_pnpm() {
   [ "$(uname -s)" = Linux ] || fail "the apps do not run on $(uname -s)."
@@ -49,21 +51,22 @@ install_pnpm() {
   trap - EXIT
 }
 
-# The launcher and its Node.js. The launcher installs the next projects itself, with the apps.
+# The launcher and its Node.js. The launcher then updates the project itself, with the apps.
 install_first_project() {
-  mkdir -p "$folder/projects/first"
-  cat > "$folder/projects/first/package.json" <<'PROJECT'
+  # What is left if the computer stopped during an update.
+  rm -rf "$project"
+  mkdir -p "$project"
+  cat > "$project/package.json" <<'PROJECT'
 @@PROJECT@@
 PROJECT
-  base64 -d > "$folder/projects/first/launcher.tgz" <<'LAUNCHER'
+  base64 -d > "$project/launcher.tgz" <<'LAUNCHER'
 @@LAUNCHER@@
 LAUNCHER
-  (cd "$folder/projects/first" && "$pnpm" install --prod --ignore-scripts) || fail 'the launcher could not be installed.'
-  printf first > "$folder/current"
+  (cd "$project" && "$pnpm" install --prod --ignore-scripts) || fail 'the launcher could not be installed.'
 }
 
 if [ "${1:-}" = --remove ]; then
-  if [ -f "$folder/current" ]; then start_launcher --stop || fail 'the apps were not stopped, so nothing was removed.'; fi
+  if has_launcher; then start_launcher --stop || fail 'the apps were not stopped, so nothing was removed.'; fi
   # What is in the folders of apps belongs to those apps.
   if [ -d "$folder/folders" ]; then
     find "$folder" -mindepth 1 -maxdepth 1 ! -name folders -exec rm -rf {} +
@@ -77,5 +80,5 @@ fi
 [ $# = 0 ] || fail "\"$1\" is not an option. There is only --remove."
 
 [ -x "$pnpm" ] || install_pnpm
-[ -f "$folder/current" ] || install_first_project
+has_launcher || install_first_project
 start_launcher

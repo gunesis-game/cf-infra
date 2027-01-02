@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
@@ -223,8 +223,42 @@ test('updates apps while it runs, and removes old ones', async (t) => {
   assert.equal((await pending).text, 'one');
   await computer.stop();
   await computer.open();
-  // The project with the latest apps, which the launcher runs from now.
-  assert.deepEqual(readdirSync(join(computer.home, 'projects')), [readFileSync(join(computer.home, 'current'), 'utf8')]);
+  // There is one project, with one version of everything.
+  const launcher = `cf-infra-launcher@${computer.launcher.version}`;
+  await computer.cleaned(launcher, 'demo@1.0.2', 'lib@1.0.0');
+  // Also without a start.
+  await computer.publish([await computer.app(source('return new Response("three");'))]);
+  await computer.update();
+  await computer.enter();
+  assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'three');
+  await computer.cleaned(launcher, 'demo@1.0.3', 'lib@1.0.0');
+  assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'three');
+});
+
+test('an update only starts the apps again that it changes, also if only a dependency is new', async (t) => {
+  const computer = await Computer.start(t);
+  const body = source('return new Response(`${process.pid}${suffix}`);', "import { suffix } from '@gunesis-game/lib';");
+  const other = await computer.app(body, 'other');
+  await computer.publish([await computer.app(body), other]);
+  await computer.open();
+  const answer = async (name: string): Promise<string> => (await computer.browser.open(computer.url('/notes/', name))).text;
+  const first = { demo: await answer('demo'), other: await answer('other') };
+  assert.match(first.other, /^\d+!$/);
+
+  await computer.publish([await computer.app(body), other]);
+  await computer.update();
+  const second = { demo: await answer('demo'), other: await answer('other') };
+  assert.notEqual(second.demo, first.demo);
+  assert.equal(second.other, first.other);
+
+  const { root } = await computer.fixtures.installed();
+  const lib = join(root, 'node_modules/@gunesis-game/lib');
+  computer.fixtures.manifest(lib, (manifest) => Object.assign(manifest, { version: '1.1.0' }));
+  computer.fixtures.write(lib, { 'suffix.js': "export const suffix = '?';\n" });
+  await computer.page.registry.publish(lib);
+  await computer.publish([other]);
+  await computer.update();
+  assert.match(await answer('other'), /^\d+\?$/);
 });
 
 test('keeps what runs when an update cannot be installed', async (t) => {
@@ -257,8 +291,7 @@ test('updates itself at the start, and then goes on', async (t) => {
     assert.ok(count < 100);
     await wait(100);
   }
-  const project = join(computer.home, 'projects', readFileSync(join(computer.home, 'current'), 'utf8'));
-  assert.equal(JSON.parse(readFileSync(join(project, 'node_modules', next.name, 'package.json'), 'utf8')).version, next.version);
+  assert.equal(JSON.parse(readFileSync(join(computer.project, 'node_modules', next.name, 'package.json'), 'utf8')).version, next.version);
   // In the same tab, without a second one.
   assert.match(await computer.settled(), /open\?app=demo/);
   assert.equal(log().match(/open this address/g)?.length, 1);
@@ -275,14 +308,26 @@ test('tells the user about a new launcher, and restarts when the user wants that
   assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'fine');
   // Twice, because a launcher that was restarted can do it again.
   for (const newer of [1, 2]) {
-    await computer.publish([app], await Computer.pack(computer.page, computer.port, { newer }));
+    const before = computer.installed();
+    const next = await Computer.pack(computer.page, computer.port, { newer });
+    await computer.publish([app], next);
+    // As if pnpm last removed something long ago, because it does that by itself after a week.
+    const state = join(computer.project, 'node_modules/.modules.yaml');
+    const old = readFileSync(state, 'utf8').replace(/("prunedAt": )"[^"]*"/, '$1"Mon, 01 Jan 2024 00:00:00 GMT"');
+    assert.match(old, /2024/);
+    writeFileSync(state, old);
     assert.match(await computer.update(), ready);
+    // The launcher that runs is still there, and starts the app from its own files.
+    await wait(1000);
+    for (const name of before) assert.ok(computer.installed().includes(name), name);
+    assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'fine');
     const { text } = await computer.browser.send(computer.local('/restart'), { method: 'POST', ...own });
     assert.match(text, /starts again/);
     await wait(3000);
     assert.doesNotMatch(await computer.settled(), ready);
     // The browser is still known.
     assert.equal((await computer.browser.send(computer.url('/notes/'), own)).text, 'fine');
+    await computer.cleaned(`cf-infra-launcher@${next.version}`, 'demo@1.0.1', 'lib@1.0.0');
   }
 });
 

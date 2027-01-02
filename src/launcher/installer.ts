@@ -9,15 +9,16 @@ import type { LogFile } from './log-file.ts';
 import type { SignIn } from './sign-in.ts';
 
 /**
- * Lets pnpm install the project of the page: the launcher, Node.js and the apps. Every other project gets a folder of
- * its own, so that what runs is never changed. The bootstrap script installs pnpm and the first project.
+ * Lets pnpm install the project of the page: the launcher, Node.js and the apps. There is one project, and pnpm updates
+ * it while they run: what runs stays in the folder of its own version until `clean`. The bootstrap script installs pnpm
+ * and the first project.
  */
 export class Installer {
   readonly #home: HomeFolder;
   readonly #signIn: SignIn;
   readonly #page: string;
   readonly #log: LogFile;
-  readonly #folder = 'projects';
+  readonly #folder = 'project';
 
   constructor(home: HomeFolder, signIn: SignIn, page: string, log: LogFile) {
     this.#home = home;
@@ -26,29 +27,34 @@ export class Installer {
     this.#log = log;
   }
 
-  /** Returns the name of the project. The next start uses it. */
+  /** Returns a name that is different for every project. */
   async install(project: AppList['project']): Promise<string> {
-    const name = createHash('sha256').update(JSON.stringify(project)).digest('hex').slice(0, 16);
-    for (const [file, content] of Object.entries(project)) this.#home.write(join(this.#folder, name, file), content);
+    for (const [file, content] of Object.entries(project)) this.#home.write(join(this.#folder, file), content);
+    // Otherwise pnpm removes earlier versions by itself after a week, also when they run. In minutes, so 100 years.
+    await this.#pnpm({ ...await this.#access(), PNPM_CONFIG_MODULES_CACHE_MAX_AGE: '52560000' }, 'install', '--prod', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile');
+    return createHash('sha256').update(JSON.stringify(project)).digest('hex').slice(0, 16);
+  }
+
+  get folder(): string {
+    return this.#home.in(this.#folder);
+  }
+
+  /** Removes every version that the project does not have any more. Only call this while none of them runs. */
+  async clean(): Promise<void> {
+    // It looks at our registry too, to check the lockfile.
+    await this.#pnpm(await this.#access(), 'prune', '--prod', '--ignore-scripts', '--ignore-pnpmfile');
+    await this.#pnpm({}, 'store', 'prune');
+  }
+
+  /** Lets pnpm use our registry as the user. */
+  async #access(): Promise<Record<string, string>> {
     this.#home.write('npmrc', `${this.#page.replace(/^https?:/, '')}/npm/:_authToken=\${PAGE_TOKEN}\n`);
-    const token = { PNPM_CONFIG_NPMRC_AUTH_FILE: this.#home.in('npmrc'), PAGE_TOKEN: await this.#signIn.token() };
-    await this.#pnpm(this.folder(name), token, 'install', '--prod', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile');
-    this.#home.write('current', name);
-    return name;
+    return { PNPM_CONFIG_NPMRC_AUTH_FILE: this.#home.in('npmrc'), PAGE_TOKEN: await this.#signIn.token() };
   }
 
-  folder(name: string): string {
-    return this.#home.in(this.#folder, name);
-  }
-
-  /** Removes the projects with other names, and what only they needed. Only call this while no app runs. */
-  async clean(names: string[]): Promise<void> {
-    if (this.#home.keepOnly(this.#folder, names)) await this.#pnpm(this.#home.path, {}, 'store', 'prune');
-  }
-
-  async #pnpm(folder: string, env: Record<string, string>, ...options: string[]): Promise<void> {
+  async #pnpm(env: Record<string, string>, ...options: string[]): Promise<void> {
     const program = this.#home.in('pnpm', process.platform === 'win32' ? 'pnpm.exe' : 'pnpm');
-    const child = spawn(program, [...options, '--reporter=ndjson'], { cwd: folder, env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    const child = spawn(program, [...options, '--reporter=ndjson'], { cwd: this.folder, env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     const ended = once(child, 'close');
     const errors: string[] = [];
     for await (const line of createInterface({ input: child.stderr })) {

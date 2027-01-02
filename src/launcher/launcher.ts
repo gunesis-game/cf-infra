@@ -1,6 +1,8 @@
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AppFolders } from './app-folders.ts';
 import type { AppList } from './app-list.ts';
+import type { AppPackages } from './app-packages.ts';
 import type { AppProcess } from './app-process.ts';
 import type { AppRunner } from './app-runner.ts';
 import type { InstalledApp } from './installed-app.ts';
@@ -17,21 +19,24 @@ export class Launcher implements LauncherActions {
   readonly #signIn: SignIn;
   readonly #files: PageFiles;
   readonly #installer: Installer;
+  readonly #packages: AppPackages;
   readonly #folders: AppFolders;
   readonly #runner: AppRunner;
   readonly #subscribers: Subscribers;
-  readonly #restart: (folder: string) => void;
+  readonly #restart: () => void;
   /** Whether the launcher was restarted already. Then only the user can do it again, so that it never goes on without end. */
   readonly #restarted: boolean;
   readonly #stop: () => void;
   readonly #log: LogFile;
-  /** The package that this launcher is, and the name of the project that it runs from. */
+  /** The package that this launcher is, and the folder that it runs from. */
   readonly #itself: { readonly name: string; readonly version: string };
-  readonly #own: string;
+  readonly #codeDir: string;
   #updating: Promise<void> | undefined;
   #again = false;
-  /** The folder of a newer launcher or Node.js, which is installed but does not run yet. */
-  #newer: string | undefined;
+  /** Whether a newer launcher or Node.js is installed, which does not run yet. */
+  #newer = false;
+  /** The name of the last project for which earlier versions were removed. */
+  #cleaned: string | undefined;
   /** pnpm first waits for every other pnpm of the user, so nobody waits for this except the next update. */
   #cleaning: Promise<void> | undefined;
 
@@ -39,19 +44,21 @@ export class Launcher implements LauncherActions {
     signIn: SignIn,
     files: PageFiles,
     installer: Installer,
+    packages: AppPackages,
     folders: AppFolders,
     runner: AppRunner,
     subscribers: Subscribers,
-    restart: (folder: string) => void,
+    restart: () => void,
     restarted: boolean,
     stop: () => void,
     log: LogFile,
     itself: { readonly name: string; readonly version: string },
-    own: string,
+    codeDir: string,
   ) {
     this.#signIn = signIn;
     this.#files = files;
     this.#installer = installer;
+    this.#packages = packages;
     this.#folders = folders;
     this.#runner = runner;
     this.#subscribers = subscribers;
@@ -60,7 +67,7 @@ export class Launcher implements LauncherActions {
     this.#stop = stop;
     this.#log = log;
     this.#itself = itself;
-    this.#own = own;
+    this.#codeDir = codeDir;
   }
 
   get busy(): boolean {
@@ -68,7 +75,7 @@ export class Launcher implements LauncherActions {
   }
 
   get outdated(): boolean {
-    return this.#newer !== undefined;
+    return this.#newer;
   }
 
   get processes(): ReadonlyMap<string, AppProcess> {
@@ -98,7 +105,7 @@ export class Launcher implements LauncherActions {
   }
 
   restart(): void {
-    if (this.#newer !== undefined) this.#restart(this.#newer);
+    if (this.#newer) this.#restart();
   }
 
   stop(): void {
@@ -109,19 +116,27 @@ export class Launcher implements LauncherActions {
     if (await this.#signIn.identity() === undefined) return;
     const list = await this.#files.list();
     await this.#cleaning;
-    const name = await this.#installer.install(list.project);
-    const folder = this.#installer.folder(name);
-    const first = this.processes.size === 0;
-    this.#newer = this.#differs(list) ? folder : undefined;
+    const project = await this.#installer.install(list.project);
+    const { folder } = this.#installer;
+    this.#newer = this.#differs(list);
     // Only before any app runs, because it ends what the user is doing. Otherwise the page has a button for it.
-    if (first && !this.#restarted) this.restart();
+    if (this.processes.size === 0 && !this.#restarted) this.restart();
     for (const app of list.apps) {
-      this.#runner.run({ ...app, folder, entry: join(folder, 'node_modules', app.package, app.entry), folders: this.#folders.of(app) });
+      this.#runner.run({ ...app, folder, packages: this.#packages.of(folder, app.package), entry: join(folder, 'node_modules', app.package, app.entry), folders: this.#folders.of(app) });
     }
     this.#runner.keepOnly(new Set(list.apps.map(({ name }) => name)));
     this.#subscribers.update();
     this.problems = [];
-    if (first) this.#cleaning = this.#installer.clean([name, this.#own]).catch((error: Error) => this.#log.line(`cleaning: ${error.message}`));
+    // Not while an earlier version of anything runs. The next update or start tries again.
+    if (project === this.#cleaned || this.#newer || !this.#installed() || this.waiting.size > 0) return;
+    this.#cleaning = this.#runner.ended().then(() => this.#installer.clean()).then(() => {
+      this.#cleaned = project;
+    }, (error: Error) => this.#log.line(`cleaning: ${error.message}`));
+  }
+
+  /** Whether this launcher runs from the project. The one of the bootstrap script has the same version in another folder. */
+  #installed(): boolean {
+    return realpathSync.native(join(this.#installer.folder, 'node_modules', this.#itself.name)) === this.#codeDir;
   }
 
   /** Whether the project has another launcher or another Node.js than the ones that run now. */

@@ -39,20 +39,15 @@ export class HomeFolder {
     rmSync(this.in(name), { recursive: true, force: true });
   }
 
-  /** Removes everything in a folder except the given names. Something that is in use stays until a later time. Returns whether it removed anything. */
-  keepOnly(folder: string, names: Iterable<string>): boolean {
-    const kept = new Set(names);
-    let removed = false;
+  /** Removes everything in a folder. Something that is in use stays until a later time. */
+  empty(folder: string): void {
     for (const name of existsSync(this.in(folder)) ? readdirSync(this.in(folder)) : []) {
-      if (kept.has(name)) continue;
       try {
         this.remove(join(folder, name));
-        removed = true;
       } catch {
-        // Windows does not remove a program that is running.
+        // Windows does not remove a file that is open.
       }
     }
-    return removed;
   }
 
   /** Different for every folder, for names that the whole computer shares. */

@@ -40,6 +40,11 @@ export class AppRunner {
   async stop(): Promise<void> {
     this.waiting.clear();
     for (const process of this.processes.values()) this.#end(process);
+    await this.ended();
+  }
+
+  /** Resolves when every earlier version that was replaced or removed until now has ended. */
+  async ended(): Promise<void> {
     await Promise.all(this.#ended.values());
   }
 

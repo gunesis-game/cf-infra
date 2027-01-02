@@ -22,7 +22,7 @@ test('bootstrap.ps1 removes paths of more than 259 characters, and not what a ju
   // With characters that mean something to cmd.
   const parent = join(new Fixtures(t).dir({}), 'a & b');
   const home = join(parent, 'cf-infra');
-  const long = join(home, 'projects/first/node_modules', 'x'.repeat(120), 'y'.repeat(120), 'file.txt');
+  const long = join(home, 'project/node_modules', 'x'.repeat(120), 'y'.repeat(120), 'file.txt');
   assert.ok(long.length > 259);
   write(long);
   const readOnly = join(home, 'store/read-only.txt');
@@ -49,8 +49,7 @@ test('bootstrap.ps1 can remove the rest after it stopped halfway', { skip }, asy
   t.after(() => end());
   const parent = new Fixtures(t).dir({});
   const home = join(parent, 'cf-infra');
-  const modules = join(home, 'projects/first/node_modules');
-  write(join(home, 'current'), 'first');
+  const modules = join(home, 'project/node_modules');
   write(join(modules, '@gunesis-game/cf-infra-launcher/launcher/start.mjs'));
   mkdirSync(join(modules, '.bin'));
   try {
@@ -59,8 +58,8 @@ test('bootstrap.ps1 can remove the rest after it stopped halfway', { skip }, asy
     copyFileSync(process.execPath, join(modules, '.bin/node.exe'));
   }
   // Windows does not remove the folder that a program works in.
-  const used = join(home, 'projects/used');
-  mkdirSync(used);
+  const used = join(home, 'store/used');
+  mkdirSync(used, { recursive: true });
   const program = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: used, stdio: 'ignore' });
   const ended = new Promise((resolve) => program.on('exit', resolve));
   end = async () => {
