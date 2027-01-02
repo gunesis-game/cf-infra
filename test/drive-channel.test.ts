@@ -378,6 +378,21 @@ test('puts contents that no file has into the bin, says what is missing, and wri
   assert.equal(await first.read('many'), 'many 12');
 });
 
+test('reads only the rows of the file in question, however many files there are', async () => {
+  const relay = new FakeRelay();
+  const launcher = await Launcher.ready(relay);
+  await launcher.save('day', 'mine');
+  assert.equal(await launcher.read('day'), 'mine');
+  await launcher.tidy();
+  const plans = [...relay.storage.sql.plans];
+  const used = (start: string): string[] => plans.filter(([query]) => query.startsWith(start)).map(([, plan]) => plan);
+  // Tidying does this for each file.
+  assert.deepEqual(used('UPDATE'), ['SEARCH entries USING INDEX entries_kept (keeper=? AND address=?)']);
+  assert.deepEqual(used('SELECT drive'), ['SEARCH entries USING PRIMARY KEY (user=? AND scope=? AND files=? AND path=?)']);
+  // Everything of one user, a few times for each tidying.
+  assert.match(plans.find(([query]) => query.includes('WHERE keeper = ? ORDER'))![1], /^SEARCH entries USING INDEX entries_kept \(keeper=\?\)/);
+});
+
 test('keeps everything in one folder, also when many are saved at the same time', async () => {
   const relay = new FakeRelay();
   const { files } = relay.google;

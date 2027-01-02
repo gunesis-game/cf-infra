@@ -125,7 +125,8 @@ export class Manifest {
         address TEXT NOT NULL, size INTEGER NOT NULL, change INTEGER NOT NULL, keeper TEXT NOT NULL, email TEXT NOT NULL, at INTEGER NOT NULL, drive TEXT NOT NULL,
         PRIMARY KEY (user, scope, files, path)) WITHOUT ROWID`);
       sql.exec('CREATE INDEX IF NOT EXISTS entries_change ON entries (change)');
-      sql.exec('CREATE INDEX IF NOT EXISTS entries_keeper ON entries (keeper)');
+      // With the address, because tidying looks up each file of a user, and would otherwise read all of them for each.
+      sql.exec('CREATE INDEX IF NOT EXISTS entries_kept ON entries (keeper, address)');
       this.#ready = true;
     }
     return sql.exec(query, ...values).toArray();

@@ -354,7 +354,7 @@ Cloudflare's docs on 2026-12-30. Our ceiling is half of what is included. For on
 | Save it | 120 messages, which is 6 requests | 16,100 requests a day |
 | Its entry in the manifest | Under 10 rows written, and less than 3 KB with the addresses of its parts | 50,000 rows a day, and 2.5 GB. That is half of what the Free plan has a day, and half of the storage that is included |
 | Its copy in R2 | 60 writes and 0.5 GB, or nothing if R2 has the contents already | 500,000 writes a month, and 5 GB at a time |
-| Tidying and the backup of the manifest | One message for a group of changes, and a few calls to Google | None that matters |
+| Tidying and the backup of the manifest | One message for a group of changes, and a few calls to Google. About 6 rows read for each file that the user keeps, so 60,000 for 10,000 files | 2.5 million rows read a day, half of what the Free plan has. Workers Paid includes 25 billion a month |
 | Read it over WebRTC | A few messages, whatever the size, and one from every connected launcher that has the file | None that matters |
 | Read it from R2 | 60 messages and 60 reads | 5 million reads a month |
 
@@ -363,6 +363,8 @@ All of it is $0 below the ceilings. The space in R2 is the one that is reached f
 Above the free 10 GB, R2 costs $0.0185 for each GB a month, and nothing stops it but our own code. The space in Google Drive is that of each user, 15 GB for a free account. Google never bills the default tier of its API, and slows it down instead.
 
 Bringing contents to and from Google keeps the relay waiting, which is billed as duration, and parts adapt between 256 KiB and 4 MiB to how quick that is. The real numbers have to be looked at in the first days.
+
+**Rows read were the first number that grew too fast.** Cloudflare counted 26,000 on 2026-12-30, 1.5 million the next day and 16.3 million on 2027-01-01, with 669 files. Tidying looked up each file of the user and read all of them each time, about 450,000 rows in all, up to once a minute. That was $0, and 0.14% of what Workers Paid includes, but over the 5 million a day of the Free plan, and with twice the files it is four times as much. An index now finds the rows of one file directly. How much that saves with the real Cloudflare was not measured yet. Nothing stops the relay at the ceiling for rows read, so this number has to be looked at with the others.
 
 ### What the messages cost
 
